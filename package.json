@@ -25,8 +25,7 @@
     "lint": "biome check .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "factory": "factory",
-    "packet": "packet"
+    "zymase": "zymase"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
@@ -37,6 +36,6 @@
     "@types/node": "24.19.2",
     "typescript": "5.9.3",
     "vitest": "4.1.12",
-    "zymase-stable": "npm:@rjwebb/zymase@0.1.0"
+    "zymase-stable": "npm:@rjwebb/zymase@0.2.0"
   }
 }
