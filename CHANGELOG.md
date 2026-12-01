@@ -14,6 +14,10 @@
   to an `onEvent` callback.
 - New dependencies: `hono`, `@hono/node-server`, `react` and `react-dom`; the
   package also carries the built app in `ui/dist/`.
+- `zymase post` ends every issue body it writes (issues it opens or updates,
+  and every part of a split) with a footer saying the issue was drafted with
+  zymase by a Claude Code session. The footer is added once, at post time;
+  draft files are unchanged. See README.md "Writing task packets".
 
 ## 0.2.0
 

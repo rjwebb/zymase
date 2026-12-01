@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { READ_DENIALS, REQUIRED_SECTIONS, readDenials, SECTION_ORDER } from "../lib/factory.mjs";
+import {
+  READ_DENIALS,
+  REQUIRED_SECTIONS,
+  readDenials,
+  readPacket,
+  SECTION_ORDER,
+} from "../lib/factory.mjs";
 import {
   DRAFT_SCHEMA,
   firstPartPath,
@@ -18,7 +24,9 @@ import {
   readDraft,
   renderDraft,
   resolveParts,
+  withFooter,
   withIssue,
+  ZYMASE_FOOTER,
 } from "../lib/packet.mjs";
 import { loadStationConfig } from "./station-config.mjs";
 
@@ -71,6 +79,37 @@ describe("draft file", () => {
     expect(handWritten.title).toBe("Hand title");
     expect(handWritten.issue).toBeNull();
     expect(handWritten.missing).toEqual(REQUIRED_SECTIONS.slice(1));
+  });
+});
+
+describe("the posted issue's footer", () => {
+  const body = readDraft(renderDraft({ title: "t", sections: good })).body;
+
+  it("is appended after the body, with the exact wording", () => {
+    const posted = withFooter(body);
+    expect(posted.startsWith(body.trimEnd())).toBe(true);
+    expect(posted.endsWith(`${ZYMASE_FOOTER}\n`)).toBe(true);
+    expect(posted.trimEnd().split("\n").slice(-3)).toEqual([
+      "---",
+      "<!-- zymase-footer -->",
+      "<sub>Drafted with [zymase](https://github.com/rjwebb/zymase), by a Claude Code session.</sub>",
+    ]);
+    expect(posted).toContain(
+      "Drafted with [zymase](https://github.com/rjwebb/zymase), by a Claude Code session.",
+    );
+  });
+
+  it("is added once, however many times it is applied", () => {
+    expect(withFooter(withFooter(body))).toBe(withFooter(body));
+  });
+
+  it("leaves the packet readable, adding no section", () => {
+    const before = readPacket(body);
+    const after = readPacket(withFooter(body));
+    expect(after.missing).toEqual(before.missing);
+    expect(after.repeated).toEqual(before.repeated);
+    expect(Object.keys(after.packet)).toEqual(Object.keys(before.packet));
+    expect(after.packet["Found by"].startsWith(good["Found by"])).toBe(true);
   });
 });
 
