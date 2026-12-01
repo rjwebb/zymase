@@ -1,0 +1,131 @@
+# Decisions
+
+The station's design decisions, newest last. Issue numbers before zymase had
+its own repository refer to [rjwebb/bobnet](https://github.com/rjwebb/bobnet),
+where the station began under `scripts/`.
+
+## Packets: Scope, Reproduction and Validation are checked by the station
+
+Nov 23, 2026, rjwebb/bobnet#273.
+
+The station checks a packet's Scope, Reproduction and Validation itself. Scope
+is the paths in backticks under it; a run that changes a file outside them
+escalates, and a Scope with no path escalates before a session. After a
+`PR_READY` claim the station runs the `pnpm` commands in backticks under
+Reproduction and Validation that are tests, lint, typecheck or checks, written
+as plain words, and they must pass like its own checks. It runs nothing else
+from an issue body, so issue text cannot start a deploy, a browser run or a
+test generator. It does not run the Reproduction on `main` first, since a
+test-first packet's reproduction passes there until the session writes the
+test.
+
+## Everything that runs a session's code runs in a sandbox
+
+Nov 29, 2026, rjwebb/bobnet#322.
+
+Everything the factory runs that executes code a session wrote runs in a
+sandbox. The session's own Bash sandbox is turned on by the station's
+settings, with no command exempt and no way to run one outside it; its Edit
+and Write reach only the worktree, its `pnpm exec` only `vitest`, `tsc` and
+`biome`, and its reads none of the operator's credentials. The station's
+checks (lint, typecheck, test, the config's checks and the packet's commands)
+run under `srt`, the sandbox Claude Code's Bash tool is built on, with no
+network but local ports and the session's stripped environment; a machine
+that cannot start it ends the run before any session.
+
+The paths that decide what a passing check means escalate like specs do: the
+station's own code, agent settings and `CLAUDE.md`, the lint, type and test
+configuration, the test harness, package scripts, deleted test files and added
+skips. A rename counts at both of its paths. A packet with a repeated section,
+or a Scope glob that matches every directory, escalates before a session. The
+run's branch is `factory/<n>-<slug>`, a prefix no person's branch uses.
+
+## Each check gets its own sandbox rules
+
+Nov 29, 2026, rjwebb/bobnet#335.
+
+Each of the station's checks gets its own `srt` filesystem rules. Lint and the
+read-only checks may write only the run's `sandbox/` directory, so they can
+only report. Typecheck, test and the packet's commands may also write build
+output in the worktree, but not `.git` or `.claude`, and fail if they leave a
+tracked or untracked file changed. No check writes to the package manager's
+store or cache. A `.gitignore` change (Biome reads it) and an added
+`biome-ignore` comment escalate, since either changes what lint checks. srt
+keeps one sandbox per process, so a step that needs different rules stops the
+checks' sandbox and starts it again after.
+
+In bobnet the same decision added a blind-test generator step, run with a
+masked Claude credential in a separate sandbox; that step is bobnet's and is
+not part of zymase.
+
+## A station config per repository
+
+Nov 30, 2026, rjwebb/bobnet#359.
+
+`factory` and `packet` work on the git checkout they run in and on its GitHub
+repository (`gh repo view`), and keep in their code only what holds in any
+repository: the generic escalation rules (CI, agent settings, lint, type and
+test configuration, dependencies and package scripts, the station config
+itself), the home-directory credentials and `.env` files no session or check
+may read, the lint, typecheck and test checks, and the generic session rules.
+
+What is particular to a repository is in its `.factory/config.json`: extra
+escalating paths, secret paths, checks, packet commands never run, the
+operator steps command and a rules file for the prompt. A missing file means
+the generic defaults alone; a malformed field stops the run. The config is
+read from the checkout the station runs in, not the run's worktree, so a
+session cannot change the rules it is judged by, and a change to the config or
+its rules file escalates. The functions that use it take it as an argument, so
+the tests pass a fixture config or none. This is what let the station leave
+bobnet as its own package (rjwebb/bobnet#364) without editing its code.
+
+## The package manager comes from one table
+
+Nov 30, 2026, rjwebb/bobnet#360.
+
+The station's package-manager commands come from one table,
+`PACKAGE_MANAGERS` in `lib/package-manager.mjs`, keyed by the manager detected
+in the repository: the install, the session's allowed and denied commands, the
+store and cache its sandbox may write to, the lockfile, configuration files
+and `package.json` field whose change escalates, and the binary and workspace
+flags of the packet commands the station runs.
+
+The manager is the one the root `package.json`'s `packageManager` field and
+the root lockfile (`pnpm-lock.yaml`, `package-lock.json` or `yarn.lock`) agree
+on; either alone also names it. A field and a lockfile that disagree, more
+than one lockfile, neither, or a manager with no entry stops `factory` and
+every `packet` subcommand with exit 1 before they do anything, since a guess
+would run the wrong install and let the session use the wrong commands. pnpm
+is the only entry.
+
+## Suppressions, skips and tools escalate whichever tools a repository uses
+
+Nov 30, 2026, rjwebb/bobnet#361.
+
+The station escalates a weakened check whichever linter, type checker or test
+runner the repository uses. An added `biome-ignore` or `eslint-disable`
+comment (any form) in any file but Markdown escalates, and so does
+`@ts-ignore`, `@ts-expect-error` or `@ts-nocheck` in a TypeScript file (`.ts`,
+`.tsx`, `.mts`, `.cts`). In a test file, vitest's and Playwright's `.skip(`,
+`.only(`, `.todo(`, `.fixme(`, `.skipIf(` and `.runIf(`, Jest's `xit(`,
+`xtest(`, `xdescribe(`, `fit(` and `fdescribe(`, and `node:test`'s
+`{ skip: … }`, `{ only: … }` and `{ todo: … }` options escalate. The lint,
+type and test configuration that escalates includes `eslint.config.*`,
+`.eslintrc*`, `jest.config.*` and a `package.json`'s `eslintConfig` and `jest`
+fields, beside Biome's, vitest's, TypeScript's and Playwright's files.
+
+A packet may name `tsc` for the station to run, and `vitest` or `jest` only
+when the root `package.json` lists it in `dependencies` or `devDependencies`.
+The session runs `vitest` and `tsc` through `pnpm exec`, and lints only
+through the `lint` script.
+
+## The station is its own package
+
+Nov 30, 2026, rjwebb/bobnet#364.
+
+The station is published as `@rjwebb/zymase`, with `factory` and `packet` as
+its two binaries, so any repository can install it as a dev dependency instead
+of copying bobnet's `scripts/`. It was extracted from bobnet with its history
+(`git filter-repo`), and 0.1.0 is bobnet's station unchanged but for the
+command names in its text (`factory`, not `pnpm factory`). The pnpm, Biome and
+vitest assumptions it still carries are lifted later in this repository.

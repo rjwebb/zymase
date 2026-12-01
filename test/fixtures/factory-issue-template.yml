@@ -1,0 +1,78 @@
+name: Factory task
+description: A bug or change written as a task packet, for `pnpm factory <issue>` to work on.
+labels: ["factory"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The #1 sections, plus what a headless session needs in order to work alone and to
+        stop without a change when it should. `pnpm factory` reads the sections by heading and
+        escalates when a required one is empty, so write each as if no one can be asked.
+  - type: textarea
+    id: what-happens
+    attributes:
+      label: What happens
+      description: The observed behaviour, from the user's or caller's point of view.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The cause, pointing at the code (file and route or function) and at the spec section that records the current behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: suggested-fix
+    attributes:
+      label: Suggested fix
+      description: The code change, then the spec update and the e2e tests under `e2e/tests/` that check the behaviour that changes.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: The files and directories the change may touch, each as a path from the repository root in backticks (a directory may end in `/`; `*` and `**` work as in a glob), including tests and generated files. A run that changes a file outside them escalates, and a Scope with no path escalates without a session.
+    validations:
+      required: true
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: Non-goals
+      description: What must not change, including nearby problems to leave for another issue. Operator steps (`pnpm register-client` for a new app) are the operator's, after the PR and before the merge; the session does not run them, and their being pending is no reason to escalate.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: A command or test that fails on `main` today, and what it shows. For a new feature, the test that will prove it. The station runs its `pnpm` test, lint, typecheck and check commands in backticks after the change, and they must pass.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation
+      description: The checks that prove it done, beyond lint, typecheck and test (which always run), for example a named `pnpm e2e` spec. The station runs the `pnpm` test, lint, typecheck and check commands written in backticks as plain words; `pnpm e2e` is left to CI.
+    validations:
+      required: true
+  - type: textarea
+    id: no-op-rules
+    attributes:
+      label: No-op rules
+      description: When to stop without a change, for example "the reproduction passes on main" or "the fix needs a spec decision".
+    validations:
+      required: true
+  - type: textarea
+    id: blocked-by
+    attributes:
+      label: Blocked by
+      description: Issues that must be closed first, as `#123`, one per line. Leave empty when nothing blocks it.
+  - type: textarea
+    id: found-by
+    attributes:
+      label: Found by
+      description: What surfaced it (a test suite, a review, a user report) and the commit or session it came from.
+    validations:
+      required: true

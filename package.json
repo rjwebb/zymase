@@ -1,0 +1,40 @@
+{
+  "name": "@rjwebb/zymase",
+  "version": "0.1.0",
+  "description": "A factory station: Claude Code sessions that work GitHub issues from task packets (factory) and help write those packets (packet).",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rjwebb/zymase.git"
+  },
+  "packageManager": "pnpm@10.16.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "factory": "bin/factory.mjs",
+    "packet": "bin/packet.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.83",
+    "commander": "15.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

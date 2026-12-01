@@ -1,0 +1,437 @@
+# zymase
+
+A factory station for GitHub repositories. `factory` works one GitHub issue,
+written as a task packet, through one headless Claude Code session to exactly
+one terminal state: `PR_READY`, `NO_OP`, `ESCALATE` or `RETRYABLE_FAILURE`.
+`packet` drafts, revises, checks and posts those packets.
+
+Version 0.1.0 is the station as it ran inside bobnet, moved out unchanged
+apart from the command names. It still assumes a pnpm repository that lints
+with a `lint` script, type-checks with `typecheck`, tests with `test` (vitest),
+and keeps a factory issue template at `.github/ISSUE_TEMPLATE/factory.yml`
+(see [Requirements](#requirements)).
+
+## Installing
+
+Add it as a dev dependency of the repository it works on, at an exact version:
+
+```sh
+pnpm add --save-dev --save-exact @rjwebb/zymase
+```
+
+and give the two commands package scripts, so they run from anywhere in the
+checkout:
+
+```json
+{
+  "scripts": {
+    "factory": "factory",
+    "packet": "packet"
+  }
+}
+```
+
+The rest of this README runs them as `pnpm factory` and `pnpm packet`.
+`pnpm exec factory` works without the scripts.
+
+### Requirements
+
+- Node 24 or later.
+- pnpm, named by the root `package.json`'s `packageManager` field, a root
+  `pnpm-lock.yaml`, or both. It is the only package manager the station
+  supports so far (see "Factory runs").
+- Root `lint`, `typecheck` and `test` package scripts, which the station runs
+  as its checks.
+- The factory issue template at `.github/ISSUE_TEMPLATE/factory.yml`. Its
+  sections are the packet's sections (`SECTION_ORDER` in `lib/factory.mjs`),
+  and `packet draft` gives it to the session.
+- `claude` (Claude Code), signed in with `/login`, and `gh`, signed in.
+- To run the checks sandboxed: `sandbox-exec` on macOS (built in), or
+  `bubblewrap`, `socat` and `ripgrep` on Linux.
+
+## Station config
+
+What is particular to a repository is in its `.factory/config.json`, read from
+the checkout the command runs in (`loadConfig()` in `lib/factory.mjs`), never
+from a run's worktree, so a session cannot change the rules it is judged by.
+Every field is optional. Without the file the generic rules alone apply, and a
+malformed field stops the run with a message naming it.
+
+```json
+{
+  "escalate": [
+    { "kind": "deploy config", "paths": ["**/wrangler.toml"] },
+    { "kind": "migration", "paths": ["**/migrations/"] },
+    { "kind": "station or agent settings", "paths": ["scripts/"] }
+  ],
+  "denyRead": [".dev.vars", "**/.dev.vars", ".certs/"],
+  "checks": [
+    { "name": "config", "args": ["run", "check-config", "--allow-operator-steps"], "readOnly": true }
+  ],
+  "skipCommands": [
+    { "command": "e2e", "reason": "a browser test: CI's e2e job runs it" },
+    { "command": "register-client", "reason": "an operator step, for after the PR" }
+  ],
+  "operatorSteps": { "cmd": "node", "args": ["scripts/check-config.mjs", "--json"] },
+  "rules": ".factory/rules.md"
+}
+```
+
+- `escalate`: `[{ kind, paths }]`, paths and globs whose change escalates
+  (step 5 of "Factory runs"), in addition to the generic ones.
+- `denyRead`: repository-relative secret paths and globs the session and the
+  checks may not read (steps 3 and 4).
+- `checks`: `[{ name, args, readOnly }]`, station checks run after lint,
+  typecheck and test, `args` being the words after the package manager's
+  binary (`pnpm <args>`). A `readOnly` one writes nothing but the run's
+  `sandbox/` directory. `lint`, `typecheck`, `test` and `operator-steps` are
+  the station's own names and cannot be used.
+- `skipCommands`: `[{ command, reason }]`, the first word after `pnpm` of a
+  packet command the station never runs, and why.
+- `operatorSteps`: `{ cmd, args }`, a command whose JSON output's
+  `operatorSteps` list becomes the PR's operator checklist (step 6).
+- `rules`: a Markdown file of rules added to the session's prompt after the
+  generic ones, for what a session in this repository must or must not do.
+  It must exist when named. Only `factory`'s session gets it.
+
+A change to `.factory/config.json` or its rules file always escalates.
+
+## Factory runs
+
+`pnpm factory <issue>` works one GitHub issue, written with the factory issue
+template, to exactly one terminal state: `PR_READY`, `NO_OP`, `ESCALATE` or
+`RETRYABLE_FAILURE`.
+
+The station works on the repository it runs in (the nearest directory above
+the current one holding `.git`, and its name from `gh repo view`), with the
+station config above.
+
+The station also detects the repository's package manager
+(`detectPackageManager()` in `lib/package-manager.mjs`) from the root
+`package.json`'s `packageManager` field (the name before `@`) and which of
+`pnpm-lock.yaml`, `package-lock.json` and `yarn.lock` is at the root: the
+field alone, a single lockfile alone, or the field with that manager's
+lockfile. Every command, file and directory below that names pnpm comes from
+the manager's entry in `PACKAGE_MANAGERS` there, and pnpm is the only entry.
+When the field and the lockfile name different managers, when there is more
+than one lockfile, when there is neither, or when the manager has no entry,
+`factory` exits 1 with a message naming what it found, before any `gh` call,
+worktree or session.
+
+1. It reads the issue and its comments. A closed issue, or one whose "Blocked
+   by" names an open issue, is `NO_OP`. An empty required section, a section
+   that appears twice (outside code fences; a reader and the station could act
+   on different copies), a Scope that names no path in backticks, or a Scope
+   glob that begins with `*` (it matches a file in every directory) is
+   `ESCALATE`. No session runs.
+2. It makes a worktree, `.claude/worktrees/factory-<n>`, on a new
+   `factory/<n>-<slug>` branch from `origin/main`, and installs dependencies.
+   The `factory/` prefix is the station's alone, so it never touches a branch
+   you made. An earlier run's worktree, or a local `factory/<n>-…` branch for
+   the same issue number, stops the run with exit 1 and a message naming them.
+   `--force` removes them first: the worktree with `git worktree remove
+   --force` (discarding any uncommitted work in it) and each branch with `git
+   branch -D`, and notes the earlier run's open PRs. It does this only on a
+   real run that gets past step 1, and leaves earlier records in
+   `.factory/runs/` in place.
+   It then starts the sandbox its checks run in (step 4), from
+   `@anthropic-ai/sandbox-runtime` (`srt`), the sandbox Claude Code's own
+   Bash tool is built on. A machine that cannot sandbox ends the run as
+   `RETRYABLE_FAILURE` before any session; the station never runs a check
+   outside the sandbox.
+3. One headless Claude Code session works there with `CLAUDE.md`, the station's
+   rules (reproduce first, stay in scope, never loosen tests, stopping without
+   a change is a good outcome), the config's rules file, and a fixed tool list.
+   It can:
+   - read the worktree and the run's images directory
+     (`.factory/runs/<run>/images`);
+   - edit and write files inside the worktree only;
+   - delete and rename tracked files (`git rm`, `git mv`) and commit;
+   - run the package scripts (`pnpm run`, `pnpm --filter <package> run`),
+     `vitest` and `tsc` through `pnpm exec`, and `pnpm add`, `install` and
+     `remove` (pnpm's entry; `sessionAllowedTools()` in `lib/factory.mjs`
+     builds the list from it).
+
+   It cannot:
+   - push, call `gh`, or run `npx`, `pnpm dlx` or any other binary through
+     `pnpm exec`;
+   - remove untracked files;
+   - edit, delete or move files in the worktree's `.claude/`;
+   - read a `.env` file, the config's `denyRead` paths, or the operator's
+     credentials under the home directory (`HOME_CREDENTIALS` in
+     `lib/factory.mjs`: SSH and GPG keys, the gh, wrangler, npm, cloud and
+     container logins, and Claude Code's own).
+
+   The settings the station passes to the session (`--settings`) turn its
+   Bash sandbox on with no command exempt and no way to run one outside it.
+   The sandbox lets the session reach the npm registry, write to the package
+   manager's store and cache (pnpm's, from `pnpm store path` and `pnpm config
+   get cache-dir`, so `pnpm add` works), and listen on local ports for test
+   servers. The same settings turn off hooks and project MCP servers.
+   `pnpm run` and `Edit` still let the session run arbitrary code inside that
+   sandbox, which is why the station decides the state from the facts it
+   checks itself (step 5) and does not trust the claim.
+
+   The session starts with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`,
+   `TERM`, `TMPDIR`, the locale variables (`LANG`, `LC_*`) and the `XDG_*`
+   variables, so nothing it runs sees the operator's tokens (`GH_TOKEN`, cloud
+   API tokens, …) or any `ANTHROPIC_*` or `CLAUDE_*` variable. It logs in with
+   your stored Claude Code login (`claude`, then `/login`), not an
+   `ANTHROPIC_API_KEY` in the environment. The station itself keeps its full
+   environment for `git` and `gh`.
+
+   When the fix changes behaviour a spec records, the session updates the spec
+   and the tests that check that behaviour with the code, and the PR's
+   reviewer reads them together. A turn that runs past two hours is stopped.
+   It ends with a structured claim: state, summary, reproduction before and
+   after, checks run, and what it is unsure of.
+
+   Before the session starts, the station downloads the images in the issue's
+   body and comments (markdown `![alt](url)` and HTML `<img>`) into the run
+   directory, with your `gh` token, lists the files and where each came from
+   at the end of the prompt, and passes the directory with `--add-dir`; the
+   session opens them with `Read`. Only `https` images on GitHub's hosts
+   (`github.com/user-attachments/…` and `*.githubusercontent.com`) are fetched,
+   outside code fences, at most 10 per issue and 10 MB each; a failed download
+   only warns, and the prompt says which images could not be fetched. The
+   prompt carries the issue body's text, not the comments'.
+4. On a `PR_READY` claim the station runs `lint`, `typecheck`, `test` and the
+   config's `checks` itself, then the packet's commands: each `pnpm` command
+   in backticks under Reproduction and Validation that runs a test, lint,
+   typecheck or check script (at the root or under `--filter <package>`) or
+   `tsc`, or `vitest` or `jest` when the root `package.json` depends on it,
+   written as plain words, with no quotes, pipes, variables, `<placeholders>`
+   or ellipsis (`…`, `...`). It leaves out the config's `skipCommands`, a
+   repeat of its own checks and anything else, and lists them in the evidence.
+
+   Each of these runs code the session wrote, so each runs in the sandbox
+   started in step 2:
+   - no network but local ports;
+   - `lint` and the `readOnly` checks write nothing but the run's `sandbox/`
+     directory, so they can only report;
+   - `typecheck`, `test` and the packet's commands may also write build
+     output in the worktree, but not its `.claude/` or `.git`, and a check
+     that leaves a tracked or untracked file changed fails;
+   - none writes to pnpm's store or cache, which only the install writes to;
+   - no reads of `HOME_CREDENTIALS` or the main checkout's `.env` files and
+     `denyRead` paths;
+   - the session's stripped environment, with `TMPDIR` and `XDG_CONFIG_HOME`
+     in the run's `sandbox/` directory (srt sets the sandboxed `TMPDIR` from
+     the station's `CLAUDE_CODE_TMPDIR`, which the station points there; srt
+     also always leaves `/tmp/claude` writable);
+   - at most 30 minutes per command.
+
+   So does the config's `operatorSteps` command that lists the pending
+   operator steps (step 6). The output of a check, with the sandbox's own
+   lines for anything it refused, goes to `check-<name>.log` in the run's
+   directory. The station sends failures back to the same session
+   (`--repairs <n>` rounds, default 1) while the run's budget lasts. Its own
+   `git` calls in the worktree run with no hooks and no filesystem monitor.
+5. The state is decided from facts, not the claim: `PR_READY` needs commits, a
+   clean tree and every check passing. Any change to the following makes it
+   `ESCALATE`, for a human to look at, even when a check also failed:
+   - the config's `escalate` paths;
+   - `.github/`, any `.claude/` directory, `CLAUDE.md` or `.mcp.json`;
+   - the station config, `.factory/config.json`, and its rules file;
+   - the lint, type and test configuration (`biome.json`, any `.gitignore`,
+     which Biome reads, `vitest*.config.*`, `tsconfig*.json`,
+     `playwright*.config.*`, `eslint.config.*`, `.eslintrc*`,
+     `jest.config.*`, `.nvmrc`, the package manager's configuration files,
+     pnpm's `.npmrc` and `pnpm-workspace.yaml`, and a `package.json`'s
+     `eslintConfig` or `jest` field);
+   - dependencies: the package manager's lockfile (`pnpm-lock.yaml`), or the
+     `dependencies`, `devDependencies`, `peerDependencies`,
+     `optionalDependencies` or package manager's own field (`pnpm`) of a
+     `package.json`;
+   - a `package.json`'s `scripts` or `bin`;
+   - the tests themselves: a deleted `*.test.*` or `*.spec.*` file, or an
+     added `.skip(`, `.only(`, `.todo(`, `.fixme(` or the like, Jest's
+     `xit(`, `xtest(`, `xdescribe(`, `fit(` or `fdescribe(`, or `node:test`'s
+     `{ skip: … }`, `{ only: … }` or `{ todo: … }` options;
+   - lint: an added `biome-ignore` or `eslint-disable` comment, in any file
+     but Markdown, or `@ts-ignore`, `@ts-expect-error` or `@ts-nocheck` in a
+     TypeScript file.
+
+   So does a changed file outside the packet's Scope: the paths in backticks
+   under Scope, from the repository root, where a path is a file, a directory
+   (with or without a trailing `/`) whose files it holds, or a glob with `*`
+   and `**`. A renamed file counts at its old path and its new one. A spec or
+   a test changed alongside the code does not escalate by itself.
+6. The issue, the session's events, each check's output, `evidence.md` and
+   `result.json` go to `.factory/runs/<n>-<time>/`, with the issue's images in
+   its `images/` and the list of them (URL, source, and the file or why it was
+   skipped) in `issue.json`. With `--post`, a `PR_READY` run, or an `ESCALATE`
+   with commits, is pushed and opened as a draft PR with the evidence as its
+   description; any other run comments on the issue. The issue gets a
+   `factory:<state>` label either way. The evidence ends with the operator
+   steps the config's `operatorSteps` command lists as pending, as a
+   checklist to do before the merge.
+   With `--force`, a run with a PR to open first closes the earlier run's open
+   PRs ("Superseded by a new factory run."), since GitHub opens no second PR
+   from the same head, pushes with `--force-with-lease`, opens the new PR,
+   comments its URL on each closed PR, and deletes the earlier run's remote
+   branches whose names differ from the new branch. A run with no PR to open
+   leaves the earlier PRs and remote branches alone.
+
+Without `--post` nothing leaves the machine, and a run with a PR to open prints
+one shell command line, with every value quoted, that pushes the branch and
+opens the draft PR with the same title `--post` uses. When `--force` found
+earlier open PRs or remote branches, the line does what `--post` does with
+`--force`, in the same order, joined by `&&`: `gh pr close` for each earlier
+PR, `git push --force-with-lease`, `gh pr create`, and `git push origin
+--delete` for each earlier remote branch with another name. `--dry-run` checks
+the packet and prints its Scope paths, the packet commands the station will
+and will not run, the image URLs it would fetch with their sources (it
+downloads nothing), and the session's command line, rules and prompt; with
+`--force` it also prints what it would remove, and removes nothing. `--budget
+<usd>` caps the run's spend across the session and its repair rounds (default
+5): each turn gets what is left, and no repair round starts once it is spent.
+`--model` picks the model. The worktree stays for inspection; `git worktree
+remove .claude/worktrees/factory-<n>` when done, or rerun the issue with
+`--force` after revising its packet. Uses your Claude Code and `gh` logins.
+
+`pnpm factory --help` prints the overview and the options. The issue number is
+the only argument: an unknown option, an extra word (`pnpm factory draft 123`),
+a missing issue or a `--budget` or `--repairs` that is not a number exits 2
+with a message, before anything runs. Packets are drafted with `pnpm packet`,
+below.
+
+## Writing task packets
+
+`pnpm packet` drafts, revises, checks and posts the packets `pnpm factory`
+works from.
+
+```sh
+pnpm packet draft 123                    # a packet for issue #123
+pnpm packet draft "dead magic links show INVALID_TOKEN"   # one for a new issue
+pnpm packet revise 123 "comment"         # revise issue #123's draft with a comment
+pnpm packet check 123                    # or a draft file: lint a packet
+pnpm packet post .factory/packets/123.md # write it to its issue, or open a new one
+                                         # (every part, after asking, if it is split)
+pnpm packet --help                       # the overview and the subcommands
+pnpm packet draft --help                 # one subcommand's arguments and options
+```
+
+`-h` or `--help` prints help wherever it appears, and starts nothing. An unknown
+option, a missing or extra argument, or an issue for `revise` that is not a
+number exits 2 with a message, before any `gh` call or session.
+
+Every subcommand (`draft`, `revise`, `check` and `post`) detects the
+repository's package manager as `factory` does ("Factory runs"), and exits 1
+with a message naming what it found, before any session, file write or `gh`
+call, when the `packageManager` field and the lockfile name different managers,
+when there is more than one lockfile, when there is neither, or when the
+manager has no entry in `PACKAGE_MANAGERS`.
+
+`draft` runs one headless Claude Code session on the current checkout. It may
+read the code, the specs and the history and run tests with
+`pnpm --filter <package> test`, `pnpm --filter <package> exec vitest`,
+`pnpm exec vitest` and `pnpm run test`, and may not edit, commit or call `gh`.
+Its `Read`, `Glob` and `Grep` rules reach only the checkout and the issue's
+images directory (`.factory/packets/<issue>.images`), and never a `.env` or
+`.env.local` file or a `denyRead` path of the station config; the `*.example`
+files stay readable. `packet` works on the checkout it runs in and reads the
+same `.factory/config.json` as `factory`; `check` warns about a Scope that
+names `.github/`, `.claude/`, `.factory/` or a top-level directory the
+config's `escalate` names whole, since a change there always escalates.
+Its sessions start with the same reduced environment as `factory`'s.
+It fills every section, with Why pointing at the code and the spec section,
+runs the Reproduction it proposes to see whether it fails, and puts the
+decisions it guessed at into a list of questions. The Suggested fix and Scope
+name the e2e tests that check the behaviour the change touches. For each app
+or package in Scope it searches the `workspace:*` packages that its
+`package.json` lists for the names the change renames or removes, and adds
+each package with a match to Scope. Its Non-goals leave operator steps to the
+operator after the PR, and never make them a reason to escalate. The draft is
+written to `.factory/packets/<issue or slug>.md` for you to edit, and the
+reproduction's outcome is printed. At a terminal it then asks the questions
+one at a time (Enter keeps the draft's guess) and resumes the same session
+with your answers and the draft file as it stands, so edits you make to the
+file in the meantime are kept. The session folds the answers into the sections
+and asks only questions the answers open; this repeats until none is left, you
+skip them all, or five rounds have run. Then it prints the lint. `--no-ask`
+prints the questions instead of asking. `--budget <usd>` (default 2, per
+round) and `--model` work as for `factory`; `--force` drafts over an existing
+file. For an issue, `draft` downloads the images in its body and comments into
+`.factory/packets/<issue>.images/` and the session opens them with `Read`,
+with the same limits as `factory`'s (GitHub-hosted only, at most 10, 10 MB
+each, a failed download only warns). A draft from a description has no images.
+
+One packet is one pull request, so when an issue holds changes that can each
+be merged on its own, the session splits it into one packet per change, and
+prefers several small packets whenever the changes are independent. It never
+writes a packet that covers only the first part of the work: each part has
+its own Scope, Reproduction and Validation. Part 1 goes to
+`.factory/packets/<issue or slug>.md` and part n to
+`.factory/packets/<issue or slug>-<n>.md`, each with `part=<n> of=<total>` in
+its marker; a one-packet draft has neither. A part that has to wait for
+another names it under Blocked by as `#part-<n>`, and blockers come first.
+Elsewhere in its text a part may name any part of the split, later ones
+included.
+For an existing issue, part 1 replaces the issue's text and the others' Found
+by say they were split from it. All the parts share the issue's images and
+one list of questions. At a terminal, `draft` prints each part's file and
+title and the session's reason for the split, and asks whether to keep it
+(Enter keeps it); a no resumes the session to merge the parts into one
+packet. With `--no-ask` the split is kept, and
+`pnpm packet revise <issue> "make this one packet"` merges it later.
+
+A draft's question rounds and `revise` send every part's file as it stands to
+the session and write every part back. When an answer has fewer parts than
+before, the extra part files are deleted, except one whose marker names an
+issue because it was posted: that file is kept, its issue is left as it is,
+and a warning names both.
+
+`revise` takes a comment on an issue's draft, `.factory/packets/<issue>.md`.
+It resumes the issue's drafting session (the last one in the draft's session
+log, `.factory/packets/<issue>.jsonl`) with the comment and the draft file as
+it stands, so hand edits to the file are kept, and writes the revised draft
+back. Any questions the comment opens are asked as in `draft`'s rounds, then
+it prints the lint. The resumed session can still open the issue's images in
+`.factory/packets/<issue>.images/`, which `revise` does not download again.
+`--budget`, `--model` and `--no-ask` work as for `draft`.
+A draft for a new issue has no number to revise by, and a draft whose session
+cannot be resumed is drafted again with `pnpm packet draft <issue> --force`.
+
+`check` and `post` name empty required sections, which make the station
+escalate, and warn about sections a session cannot act on alone: a Why with
+no file, a Scope with no path in backticks (which the station escalates
+without a session), a Reproduction or Validation with no command in
+backticks, Non-goals of "none", No-op rules with no condition. `post` refuses
+a packet with an empty section, then replaces the issue's title and body
+(GitHub keeps the earlier text in the edit history) or opens a new issue, and
+labels it `factory`. When it opens an issue, it writes the issue's number into
+the draft's marker, so posting the same draft again updates that issue.
+
+Given any part of a split, `post` reads and lints every part first. If any
+part has an empty required section, it names each such part and section and
+posts nothing. Otherwise it lists the issue each part will update or open and
+asks before posting (Enter answers no). `--yes` skips the question, and is
+required when stdin or stdout is not a terminal. It posts the parts in order:
+part 1 to the draft's issue (or a new one if it has none), the others as new
+issues labelled `factory`, each with every `#part-<n>` replaced by that part's
+issue number, so `factory`'s Blocked-by check sees real issues. A part that
+names a later part is edited again once every part is posted, so that
+reference is filled in too. A part whose issue number `post` cannot read is
+named in a warning, and `post` exits 1. A draft that is not split is posted
+without a question.
+
+A draft file is the issue body under a
+`<!-- factory-packet issue=<n> part=<n> of=<total> -->` marker (`issue=` when
+it belongs to an issue, `part=` and `of=` when it is one part of a split) and
+a `# Title` line.
+
+## Developing
+
+```sh
+pnpm install
+pnpm run lint
+pnpm run typecheck
+pnpm run test
+```
+
+CI (`.github/workflows/ci.yml`) runs the same three on every push to `main`
+and every pull request. The tests use a station config fixture
+(`test/station-config.mjs`) and a copy of the factory issue template
+(`test/fixtures/factory-issue-template.yml`), not any one repository's.
+Design decisions are in [DECISIONS.md](DECISIONS.md).

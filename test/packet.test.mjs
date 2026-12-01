@@ -1,0 +1,468 @@
+// @ts-check
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import { READ_DENIALS, REQUIRED_SECTIONS, readDenials, SECTION_ORDER } from "../lib/factory.mjs";
+import {
+  DRAFT_SCHEMA,
+  firstPartPath,
+  lastSessionId,
+  lint,
+  packetSessionTools,
+  partPath,
+  partRefProblems,
+  partRefs,
+  readDraft,
+  renderDraft,
+  resolveParts,
+  withIssue,
+} from "../lib/packet.mjs";
+import { loadStationConfig } from "./station-config.mjs";
+
+/** A target repository's station config (test/station-config.mjs), read from .factory/config.json. */
+const station = loadStationConfig();
+
+const good = {
+  "What happens": "Opening a used magic link shows **INVALID_TOKEN**.",
+  Why: "`accounts/src/app.ts` passes Better Auth's code through; `accounts/API.md` › GET /sign-in.",
+  "Suggested fix": "Map the code to a sentence, and update the spec and its e2e test.",
+  Scope: "`accounts/src/app.ts`, `accounts/API.md`",
+  "Non-goals": "The magic-link flow itself.",
+  Reproduction:
+    '`pnpm --filter accounts exec vitest run -t "dead link"` fails: the page shows INVALID_TOKEN.',
+  Validation: "`pnpm e2e accounts-pages` in CI.",
+  "No-op rules": "Stop if the page already shows a sentence on main.",
+  "Found by": "A user report, commit 2f905ae.",
+};
+
+describe("draft file", () => {
+  it("round-trips, with the issue marker and title kept out of the body", () => {
+    const text = renderDraft({
+      title: "Dead magic links show a raw code",
+      sections: good,
+      issue: 12,
+    });
+    expect(
+      text.startsWith(
+        "<!-- factory-packet issue=12 -->\n# Dead magic links show a raw code\n\n## What happens\n",
+      ),
+    ).toBe(true);
+    const draft = readDraft(text);
+    expect(draft.issue).toBe(12);
+    expect(draft.title).toBe("Dead magic links show a raw code");
+    expect(draft.body.startsWith("## What happens")).toBe(true);
+    expect(draft.missing).toEqual([]);
+    expect(draft.packet).toEqual({ ...good, "Blocked by": "" });
+  });
+
+  it("puts sections in the template's order and leaves out an empty Blocked by", () => {
+    const text = renderDraft({ title: "t", sections: { ...good, "Blocked by": "#170" } });
+    const headings = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+    expect(headings).toEqual(SECTION_ORDER);
+    expect(renderDraft({ title: "t", sections: good })).not.toContain("## Blocked by");
+  });
+
+  it("reads a draft for a new issue, and one edited by hand without a marker", () => {
+    expect(readDraft(renderDraft({ title: "New", sections: good })).issue).toBeNull();
+    const handWritten = readDraft("# Hand title\n\n## What happens\n\nIt breaks.\n");
+    expect(handWritten.title).toBe("Hand title");
+    expect(handWritten.issue).toBeNull();
+    expect(handWritten.missing).toEqual(REQUIRED_SECTIONS.slice(1));
+  });
+});
+
+describe("a split draft", () => {
+  it("round-trips its part and the number of parts, with or without an issue", () => {
+    const first = renderDraft({ title: "One", sections: good, issue: 218, part: 1, of: 3 });
+    expect(first.split("\n")[0]).toBe("<!-- factory-packet issue=218 part=1 of=3 -->");
+    expect(readDraft(first)).toMatchObject({ issue: 218, part: 1, of: 3, title: "One" });
+    const third = renderDraft({ title: "Three", sections: good, part: 3, of: 3 });
+    expect(third.split("\n")[0]).toBe("<!-- factory-packet part=3 of=3 -->");
+    expect(readDraft(third)).toMatchObject({ issue: null, part: 3, of: 3, title: "Three" });
+    expect(
+      readDraft("<!-- factory-packet issue=293 part=2 of=3 -->\n# T\n\n## What happens\n\nx\n"),
+    ).toMatchObject({ issue: 293, part: 2, of: 3, title: "T" });
+  });
+
+  it("reads a draft that is not split as part 1 of 1, and writes it as before", () => {
+    expect(readDraft(renderDraft({ title: "t", sections: good, issue: 5 }))).toMatchObject({
+      issue: 5,
+      part: 1,
+      of: 1,
+    });
+    expect(renderDraft({ title: "t", sections: good, part: 1, of: 1 })).toBe(
+      renderDraft({ title: "t", sections: good }),
+    );
+    expect(renderDraft({ title: "t", sections: good })).toMatch(/^<!-- factory-packet -->\n/);
+  });
+
+  it("names part n's file after part 1's, and finds part 1's from it", () => {
+    expect(partPath(".factory/packets/218.md", 1)).toBe(".factory/packets/218.md");
+    expect(partPath(".factory/packets/218.md", 2)).toBe(".factory/packets/218-2.md");
+    expect(partPath(".factory/packets/dead-links.md", 3)).toBe(".factory/packets/dead-links-3.md");
+    expect(firstPartPath(".factory/packets/218-3.md", 3)).toBe(".factory/packets/218.md");
+    expect(firstPartPath(".factory/packets/218.md", 1)).toBe(".factory/packets/218.md");
+  });
+
+  it("replaces #part-n with the part's issue and leaves other references alone", () => {
+    const text = "## Blocked by\n\n- #part-1\n- #99\n- #part-2, and #part-1 again\n";
+    expect(partRefs(text)).toEqual([1, 2]);
+    expect(resolveParts(text, new Map([[1, 301]]))).toBe(
+      "## Blocked by\n\n- #301\n- #99\n- #part-2, and #301 again\n",
+    );
+  });
+
+  it("allows a later part outside Blocked by, but not as a blocker or outside the split", () => {
+    const part = (n, body, blockedBy = "") => ({
+      file: `p${n}.md`,
+      part: n,
+      of: 2,
+      body,
+      packet: { "Blocked by": blockedBy },
+    });
+    expect(partRefProblems(part(1, "#part-2 renames the bucket later.\n"))).toEqual([]);
+    expect(partRefProblems(part(2, "## Blocked by\n\n#part-1\n", "#part-1"))).toEqual([]);
+    expect(partRefProblems(part(1, "## Blocked by\n\n#part-2\n", "#part-2"))).toEqual([
+      "p1.md is blocked by #part-2, which is not an earlier part of its split (blockers come first)",
+    ]);
+    expect(partRefProblems(part(2, "## Blocked by\n\n#part-2\n", "#part-2"))).toHaveLength(1);
+    expect(partRefProblems(part(1, "See #part-3.\n"))).toEqual([
+      "p1.md names #part-3, but its split has 2 parts",
+    ]);
+  });
+
+  it("writes a posted issue into a split part's marker, keeping its part and text", () => {
+    const text = renderDraft({ title: "Two", sections: good, part: 2, of: 3 });
+    const posted = withIssue(text, 302);
+    expect(posted.split("\n")[0]).toBe("<!-- factory-packet issue=302 part=2 of=3 -->");
+    expect(readDraft(posted)).toMatchObject({ issue: 302, part: 2, of: 3, title: "Two" });
+    expect(posted.split("\n").slice(1)).toEqual(text.split("\n").slice(1));
+  });
+
+  it("writes a posted issue into an unsplit draft's marker, or adds one", () => {
+    const text = renderDraft({ title: "New", sections: good });
+    const posted = withIssue(text, 7);
+    expect(posted.split("\n")[0]).toBe("<!-- factory-packet issue=7 -->");
+    expect(readDraft(posted)).toMatchObject({ issue: 7, part: 1, of: 1 });
+    expect(readDraft(withIssue("# Hand title\n\n## What happens\n\nx\n", 9)).issue).toBe(9);
+  });
+});
+
+describe("lint", () => {
+  it("passes a complete, specific packet", () => {
+    expect(lint(good, [])).toEqual({ missing: [], warnings: [] });
+  });
+
+  it("warns about sections a session can't act on alone", () => {
+    const vague = {
+      ...good,
+      Why: "Somewhere in the sign-in route.",
+      Reproduction: "Open an old link.",
+      Validation: "It works.",
+      Scope: "The sign-in page.",
+      "Non-goals": "None",
+      "No-op rules": "Use judgement.",
+    };
+    const { warnings } = lint(vague, []);
+    expect(warnings).toHaveLength(6);
+    expect(warnings.map((w) => w.split(" ")[0])).toEqual([
+      "Why",
+      "Reproduction",
+      "Validation",
+      "Scope",
+      "Non-goals",
+      "No-op",
+    ]);
+  });
+
+  it("passes the missing sections through", () => {
+    expect(lint({ ...good, Scope: "" }, ["Scope"]).missing).toEqual(["Scope"]);
+  });
+
+  it("warns about a repeated section", () => {
+    const { warnings } = lint(good, [], ["Scope"]);
+    expect(warnings).toEqual([expect.stringMatching(/^Scope appears more than once/)]);
+  });
+
+  it("warns about a Scope the station escalates on, or that cannot end in PR_READY", () => {
+    expect(lint({ ...good, Scope: "- `**/*.ts`" }, []).warnings).toEqual([
+      expect.stringMatching(/`\*\*\/\*\.ts`, which matches a file in every directory/),
+    ]);
+    expect(
+      lint({ ...good, Scope: "- `scripts/`\n- `.github/**`" }, [], [], station).warnings,
+    ).toEqual([
+      expect.stringMatching(/`scripts\/`, `\.github\/\*\*`: a change there always escalates/),
+    ]);
+    expect(lint({ ...good, Scope: "- `scripts/`\n- `.github/**`" }, []).warnings).toEqual([
+      expect.stringMatching(/`\.github\/\*\*`: a change there always escalates/),
+    ]);
+    expect(
+      lint({ ...good, Scope: "- `scripts/lib/factory.mjs`" }, [], [], station).warnings,
+    ).toEqual([]);
+  });
+});
+
+describe("draft schema", () => {
+  it("answers with a list of packets, a split reason and the shared questions", () => {
+    expect(DRAFT_SCHEMA.required).toEqual(["packets", "split_reason", "questions"]);
+    expect(DRAFT_SCHEMA.properties.packets.type).toBe("array");
+    expect(DRAFT_SCHEMA.properties.packets.minItems).toBe(1);
+    expect(DRAFT_SCHEMA.properties.split_reason.type).toBe("string");
+    expect(DRAFT_SCHEMA.properties.questions.type).toBe("array");
+    expect(DRAFT_SCHEMA.properties.packets.items.required).toEqual([
+      "title",
+      "sections",
+      "reproduced",
+    ]);
+  });
+
+  it("requires every required section of each packet and allows Blocked by", () => {
+    const { required, properties } = DRAFT_SCHEMA.properties.packets.items.properties.sections;
+    expect(required).toEqual(REQUIRED_SECTIONS.filter((s) => s !== "Found by").concat("Found by"));
+    expect(Object.keys(properties)).toEqual(SECTION_ORDER);
+  });
+});
+
+describe("session id from a draft's log", () => {
+  it("takes the last result event's session_id, skipping lines that aren't JSON", () => {
+    const log = [
+      JSON.stringify({ type: "system", subtype: "init", session_id: "a" }),
+      JSON.stringify({ type: "result", subtype: "success", session_id: "a" }),
+      JSON.stringify({ type: "assistant", message: { content: [] }, session_id: "b" }),
+      JSON.stringify({ type: "result", subtype: "success", session_id: "b" }),
+      '{"type":"assistant","mess',
+      "",
+    ].join("\n");
+    expect(lastSessionId(log)).toBe("b");
+  });
+
+  it("is null when the log has no result event", () => {
+    const log = `${JSON.stringify({ type: "system", subtype: "init", session_id: "a" })}\nnot json\n`;
+    expect(lastSessionId(log)).toBeNull();
+    expect(lastSessionId("")).toBeNull();
+  });
+});
+
+describe("packet session tools", () => {
+  it("let the session read the checkout and the images directory, but no secrets", () => {
+    for (const imagesDir of [undefined, "/repo/.factory/packets/301.images"]) {
+      const { allowed, denied } = packetSessionTools(imagesDir, station);
+      expect(allowed.filter((t) => ["Read", "Glob", "Grep"].includes(t))).toEqual([]);
+      expect(allowed.filter((t) => /^(Read|Glob|Grep)\b/.test(t))).toEqual([
+        "Read(./**)",
+        "Glob(./**)",
+        "Grep(./**)",
+        ...(imagesDir
+          ? [
+              "Read(//repo/.factory/packets/301.images/**)",
+              "Glob(//repo/.factory/packets/301.images/**)",
+              "Grep(//repo/.factory/packets/301.images/**)",
+            ]
+          : []),
+      ]);
+      expect(denied.filter((t) => /^Read\b/.test(t))).toEqual(readDenials(station));
+      expect(packetSessionTools(imagesDir).denied.filter((t) => /^Read\b/.test(t))).toEqual(
+        READ_DENIALS,
+      );
+      expect(denied).toEqual(
+        expect.arrayContaining(["Read(**/.dev.vars)", "Read(./.certs/**)", "Read(~/.ssh/**)"]),
+      );
+      expect(allowed).toEqual(
+        expect.arrayContaining(["Bash(git log:*)", "Bash(git grep:*)", "Bash(pnpm run test:*)"]),
+      );
+      expect(allowed).toEqual(
+        expect.arrayContaining([
+          "Bash(pnpm --filter * test:*)",
+          "Bash(pnpm --filter * exec vitest:*)",
+        ]),
+      );
+      expect(allowed).not.toContain("Bash(pnpm --filter:*)");
+      expect(
+        allowed.filter((t) => t.startsWith("Bash(pnpm exec") && t !== "Bash(pnpm exec vitest:*)"),
+      ).toEqual([]);
+      expect(denied).toEqual(
+        expect.arrayContaining(["Edit", "Write", "Bash(git push:*)", "WebFetch", "WebSearch"]),
+      );
+    }
+  });
+});
+
+describe("packet's arguments", () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const script = path.join(repoRoot, "bin", "packet.mjs");
+  const watched = [
+    path.join(repoRoot, ".factory", "packets"),
+    path.join(repoRoot, ".claude", "worktrees"),
+  ];
+  const listing = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []);
+  /**
+   * Runs the CLI with an empty PATH, so a version that goes on to call gh or
+   * claude fails fast, and checks it left no new file under the watched directories.
+   */
+  const cli = (...args) => {
+    const before = watched.map(listing);
+    const r = spawnSync(process.execPath, [script, ...args], {
+      encoding: "utf8",
+      env: { PATH: "" },
+      timeout: 10_000,
+    });
+    expect(watched.map(listing)).toEqual(before);
+    return r;
+  };
+
+  it.each([["--help"], ["-h"]])("prints the overview and the subcommands for %s", (flag) => {
+    const r = cli(flag);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/task packet/);
+    for (const sub of ["draft", "revise", "check", "post"])
+      expect(r.stdout).toMatch(new RegExp(`^ +${sub}\\b.*\\S {2,}\\S`, "m"));
+    expect(r.stdout).toContain("packet <subcommand> --help");
+  });
+
+  it.each([
+    ["draft", ["draft", "--help"]],
+    ["draft", ["draft", "-h"]],
+    ["draft", ["draft", "some text", "--help"]],
+    ["draft", ["draft", "--force", "--help"]],
+    ["revise", ["revise", "--help"]],
+    ["revise", ["revise", "123", "--help"]],
+    ["check", ["check", "--help"]],
+    ["post", ["post", "--help"]],
+    ["post", ["post", "a.md", "--yes", "--help"]],
+  ])("prints %s's help for %j", (sub, args) => {
+    const r = cli(...args);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`Usage: packet ${sub}`);
+    if (sub === "draft")
+      for (const o of ["--budget", "--force", "--no-ask"]) expect(r.stdout).toContain(o);
+    if (sub === "draft" || sub === "post") expect(r.stdout).toMatch(/split/);
+    if (sub === "post") expect(r.stdout).toContain("--yes");
+  });
+
+  it("mentions split drafts and --yes in the overview", () => {
+    const r = cli("--help");
+    expect(r.stdout).toMatch(/split/);
+    expect(r.stdout).toContain("--yes");
+  });
+
+  it.each([
+    [[]],
+    [["frobnicate"]],
+    [["draft"]],
+    [["draft", "--force"]],
+    [["draft", "123", "--budgte", "5"]],
+    [["draft", "123", "--budget", "abc"]],
+    [["draft", "123", "extra"]],
+    [["revise", "abc", "comment"]],
+    [["revise", "123"]],
+    [["check"]],
+    [["check", "a.md", "b.md"]],
+    [["post"]],
+  ])("rejects %j with exit 2 and a message on stderr", (args) => {
+    const r = cli(...args);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("--help");
+    expect(r.stdout).toBe("");
+  });
+
+  describe("in a repository with only yarn.lock", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-yarn-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    it.each([
+      [["check", "a.md"]],
+      [["post", "a.md", "--yes"]],
+      [["draft", "123"]],
+      [["revise", "123", "a comment"]],
+    ])("exits 1 for %j, naming yarn, before anything else", (args) => {
+      mkdirSync(path.join(dir, ".git"), { recursive: true });
+      writeFileSync(path.join(dir, "yarn.lock"), "");
+      writeFileSync(path.join(dir, "a.md"), renderDraft({ title: "One", sections: good }));
+      const r = spawnSync(process.execPath, [script, ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { PATH: "" },
+        timeout: 10_000,
+      });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("yarn (yarn.lock)");
+      expect(r.stdout).toBe("");
+      expect(readdirSync(dir).sort()).toEqual([".git", "a.md", "yarn.lock"]);
+    });
+  });
+
+  describe("post on a split draft", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-split-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    /** Writes a split draft of two parts under `key`, the second blocked by the first. */
+    const split = (key, second = {}) => {
+      const first = path.join(dir, `${key}.md`);
+      writeFileSync(first, renderDraft({ title: "One", sections: good, issue: 9, part: 1, of: 2 }));
+      writeFileSync(
+        partPath(first, 2),
+        renderDraft({
+          title: "Two",
+          sections: { ...good, "Blocked by": "#part-1", ...second },
+          part: 2,
+          of: 2,
+        }),
+      );
+      return first;
+    };
+
+    it("posts nothing without --yes when there is no terminal", () => {
+      const first = split("whole");
+      const r = cli("post", partPath(first, 2));
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("update #9: One");
+      expect(r.stdout).toContain("open a new issue: Two");
+      expect(r.stderr).toContain("--yes");
+    });
+
+    it("lists a split whose first part names the second outside Blocked by", () => {
+      const first = split("forward");
+      writeFileSync(
+        first,
+        renderDraft({
+          title: "One",
+          sections: { ...good, "Non-goals": "The rename, which #part-2 does." },
+          issue: 9,
+          part: 1,
+          of: 2,
+        }),
+      );
+      const r = cli("post", first);
+      expect(r.stderr).not.toContain("#part-2");
+      expect(r.stdout).toContain("open a new issue: Two");
+    });
+
+    it("posts no part, even with --yes, when a part is blocked by a later one", () => {
+      const first = split("backwards");
+      writeFileSync(
+        first,
+        renderDraft({
+          title: "One",
+          sections: { ...good, "Blocked by": "#part-2" },
+          issue: 9,
+          part: 1,
+          of: 2,
+        }),
+      );
+      const r = cli("post", first, "--yes");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("is blocked by #part-2");
+      expect(r.stdout).not.toContain("open a new issue");
+    });
+
+    it("posts no part, even with --yes, when one part has an empty required section", () => {
+      const first = split("holed", { Scope: "" });
+      const r = cli("post", first, "--yes");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`${partPath(first, 2)}: "Scope" empty`);
+      expect(r.stdout).not.toContain("open a new issue");
+    });
+  });
+});
