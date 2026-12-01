@@ -2,5 +2,7 @@ node_modules/
 coverage/
 *.tsbuildinfo
 .DS_Store
-.claude/settings.local.json
+.claude/
+.factory/packets/
+.factory/runs/
 .pnpm-store/
