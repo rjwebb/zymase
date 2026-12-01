@@ -129,3 +129,16 @@ of copying bobnet's `scripts/`. It was extracted from bobnet with its history
 (`git filter-repo`), and 0.1.0 is bobnet's station unchanged but for the
 command names in its text (`factory`, not `pnpm factory`). The pnpm, Biome and
 vitest assumptions it still carries are lifted later in this repository.
+
+## One command
+
+Dec 1, 2026, rjwebb/zymase#6.
+
+The `factory` and `packet` binaries became one, `zymase`, with the subcommands
+`draft`, `revise`, `check`, `post` and `build` (`build` is what `factory` was).
+The old binaries were removed outright in 0.2.0, a breaking version bump with a
+`CHANGELOG.md` entry, rather than kept as aliases or shims that forward to
+`zymase`. Only command names changed: the `.factory/` directory, the
+`factory/<n>-<slug>` branch prefix, the `factory` label, the
+`.github/ISSUE_TEMPLATE/factory.yml` template path, the
+`<!-- factory-packet -->` marker and the superseded comment keep their names.

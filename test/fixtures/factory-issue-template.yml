@@ -1,12 +1,12 @@
 name: Factory task
-description: A bug or change written as a task packet, for `pnpm factory <issue>` to work on.
+description: A bug or change written as a task packet, for `pnpm exec zymase build <issue>` to work on.
 labels: ["factory"]
 body:
   - type: markdown
     attributes:
       value: |
         The #1 sections, plus what a headless session needs in order to work alone and to
-        stop without a change when it should. `pnpm factory` reads the sections by heading and
+        stop without a change when it should. `zymase build` reads the sections by heading and
         escalates when a required one is empty, so write each as if no one can be asked.
   - type: textarea
     id: what-happens

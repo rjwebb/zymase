@@ -1,12 +1,14 @@
 # zymase
 
-A factory station for GitHub repositories. `factory` works one GitHub issue,
-written as a task packet, through one headless Claude Code session to exactly
-one terminal state: `PR_READY`, `NO_OP`, `ESCALATE` or `RETRYABLE_FAILURE`.
-`packet` drafts, revises, checks and posts those packets.
+A factory station for GitHub repositories. `zymase build` works one GitHub
+issue, written as a task packet, through one headless Claude Code session to
+exactly one terminal state: `PR_READY`, `NO_OP`, `ESCALATE` or
+`RETRYABLE_FAILURE`. `zymase draft`, `zymase revise`, `zymase check` and
+`zymase post` draft, revise, check and post those packets.
 
-Version 0.1.0 is the station as it ran inside bobnet, moved out unchanged
-apart from the command names. It still assumes a pnpm repository that lints
+Version 0.1.0 was the station as it ran inside bobnet, moved out unchanged
+apart from the command names; 0.2.0 gathers its two commands into one,
+`zymase`. It still assumes a pnpm repository that lints
 with a `lint` script, type-checks with `typecheck`, tests with `test` (vitest),
 and keeps a factory issue template at `.github/ISSUE_TEMPLATE/factory.yml`
 (see [Requirements](#requirements)).
@@ -19,20 +21,17 @@ Add it as a dev dependency of the repository it works on, at an exact version:
 pnpm add --save-dev --save-exact @rjwebb/zymase
 ```
 
-and give the two commands package scripts, so they run from anywhere in the
-checkout:
+and run it as `pnpm exec zymase <subcommand>` from anywhere in the checkout; no
+package script is needed. The subcommands are `draft`, `revise`, `check`,
+`post` and `build`, and `pnpm exec zymase --help` lists them.
 
-```json
-{
-  "scripts": {
-    "factory": "factory",
-    "packet": "packet"
-  }
-}
-```
+### Upgrading from 0.1.0
 
-The rest of this README runs them as `pnpm factory` and `pnpm packet`.
-`pnpm exec factory` works without the scripts.
+0.2.0 replaces the `factory` and `packet` commands with `zymase`, and keeps no
+alias for them: the `packet` subcommands `draft`, `revise`, `check` and `post`
+are now `zymase draft|revise|check|post`, and `factory` is `zymase build`. Change
+package scripts and other invocations to `pnpm exec zymase <subcommand>`. See
+[CHANGELOG.md](CHANGELOG.md).
 
 ### Requirements
 
@@ -44,7 +43,7 @@ The rest of this README runs them as `pnpm factory` and `pnpm packet`.
   as its checks.
 - The factory issue template at `.github/ISSUE_TEMPLATE/factory.yml`. Its
   sections are the packet's sections (`SECTION_ORDER` in `lib/factory.mjs`),
-  and `packet draft` gives it to the session.
+  and `zymase draft` gives it to the session.
 - `claude` (Claude Code), signed in with `/login`, and `gh`, signed in.
 - To run the checks sandboxed: `sandbox-exec` on macOS (built in), or
   `bubblewrap`, `socat` and `ripgrep` on Linux.
@@ -92,13 +91,13 @@ malformed field stops the run with a message naming it.
   `operatorSteps` list becomes the PR's operator checklist (step 6).
 - `rules`: a Markdown file of rules added to the session's prompt after the
   generic ones, for what a session in this repository must or must not do.
-  It must exist when named. Only `factory`'s session gets it.
+  It must exist when named. Only `zymase build`'s session gets it.
 
 A change to `.factory/config.json` or its rules file always escalates.
 
 ## Factory runs
 
-`pnpm factory <issue>` works one GitHub issue, written with the factory issue
+`pnpm exec zymase build <issue>` works one GitHub issue, written with the factory issue
 template, to exactly one terminal state: `PR_READY`, `NO_OP`, `ESCALATE` or
 `RETRYABLE_FAILURE`.
 
@@ -115,7 +114,7 @@ lockfile. Every command, file and directory below that names pnpm comes from
 the manager's entry in `PACKAGE_MANAGERS` there, and pnpm is the only entry.
 When the field and the lockfile name different managers, when there is more
 than one lockfile, when there is neither, or when the manager has no entry,
-`factory` exits 1 with a message naming what it found, before any `gh` call,
+`zymase build` exits 1 with a message naming what it found, before any `gh` call,
 worktree or session.
 
 1. It reads the issue and its comments. A closed issue, or one whose "Blocked
@@ -290,26 +289,27 @@ downloads nothing), and the session's command line, rules and prompt; with
 remove .claude/worktrees/factory-<n>` when done, or rerun the issue with
 `--force` after revising its packet. Uses your Claude Code and `gh` logins.
 
-`pnpm factory --help` prints the overview and the options. The issue number is
-the only argument: an unknown option, an extra word (`pnpm factory draft 123`),
-a missing issue or a `--budget` or `--repairs` that is not a number exits 2
-with a message, before anything runs. Packets are drafted with `pnpm packet`,
-below.
+`pnpm exec zymase build --help` prints the overview and the options. The issue
+number is the only argument: an unknown option, an extra word
+(`pnpm exec zymase build draft 123`), a missing issue or a `--budget` or
+`--repairs` that is not a number exits 2 with a message, before anything runs.
+So do `pnpm exec zymase` with no subcommand and an unknown subcommand. Packets
+are drafted with `pnpm exec zymase draft`, below.
 
 ## Writing task packets
 
-`pnpm packet` drafts, revises, checks and posts the packets `pnpm factory`
-works from.
+`zymase draft`, `revise`, `check` and `post` draft, revise, check and post the
+packets `zymase build` works from.
 
 ```sh
-pnpm packet draft 123                    # a packet for issue #123
-pnpm packet draft "dead magic links show INVALID_TOKEN"   # one for a new issue
-pnpm packet revise 123 "comment"         # revise issue #123's draft with a comment
-pnpm packet check 123                    # or a draft file: lint a packet
-pnpm packet post .factory/packets/123.md # write it to its issue, or open a new one
-                                         # (every part, after asking, if it is split)
-pnpm packet --help                       # the overview and the subcommands
-pnpm packet draft --help                 # one subcommand's arguments and options
+pnpm exec zymase draft 123                    # a packet for issue #123
+pnpm exec zymase draft "dead magic links show INVALID_TOKEN"   # one for a new issue
+pnpm exec zymase revise 123 "comment"         # revise issue #123's draft with a comment
+pnpm exec zymase check 123                    # or a draft file: lint a packet
+pnpm exec zymase post .factory/packets/123.md # write it to its issue, or open a new one
+                                              # (every part, after asking, if it is split)
+pnpm exec zymase --help                       # the overview and the subcommands
+pnpm exec zymase draft --help                 # one subcommand's arguments and options
 ```
 
 `-h` or `--help` prints help wherever it appears, and starts nothing. An unknown
@@ -317,7 +317,7 @@ option, a missing or extra argument, or an issue for `revise` that is not a
 number exits 2 with a message, before any `gh` call or session.
 
 Every subcommand (`draft`, `revise`, `check` and `post`) detects the
-repository's package manager as `factory` does ("Factory runs"), and exits 1
+repository's package manager as `zymase build` does ("Factory runs"), and exits 1
 with a message naming what it found, before any session, file write or `gh`
 call, when the `packageManager` field and the lockfile name different managers,
 when there is more than one lockfile, when there is neither, or when the
@@ -330,11 +330,11 @@ read the code, the specs and the history and run tests with
 Its `Read`, `Glob` and `Grep` rules reach only the checkout and the issue's
 images directory (`.factory/packets/<issue>.images`), and never a `.env` or
 `.env.local` file or a `denyRead` path of the station config; the `*.example`
-files stay readable. `packet` works on the checkout it runs in and reads the
-same `.factory/config.json` as `factory`; `check` warns about a Scope that
+files stay readable. These subcommands work on the checkout they run in and read the
+same `.factory/config.json` as `zymase build`; `check` warns about a Scope that
 names `.github/`, `.claude/`, `.factory/` or a top-level directory the
 config's `escalate` names whole, since a change there always escalates.
-Its sessions start with the same reduced environment as `factory`'s.
+Its sessions start with the same reduced environment as `zymase build`'s.
 It fills every section, with Why pointing at the code and the spec section,
 runs the Reproduction it proposes to see whether it fails, and puts the
 decisions it guessed at into a list of questions. The Suggested fix and Scope
@@ -351,10 +351,10 @@ file in the meantime are kept. The session folds the answers into the sections
 and asks only questions the answers open; this repeats until none is left, you
 skip them all, or five rounds have run. Then it prints the lint. `--no-ask`
 prints the questions instead of asking. `--budget <usd>` (default 2, per
-round) and `--model` work as for `factory`; `--force` drafts over an existing
+round) and `--model` work as for `zymase build`; `--force` drafts over an existing
 file. For an issue, `draft` downloads the images in its body and comments into
 `.factory/packets/<issue>.images/` and the session opens them with `Read`,
-with the same limits as `factory`'s (GitHub-hosted only, at most 10, 10 MB
+with the same limits as `zymase build`'s (GitHub-hosted only, at most 10, 10 MB
 each, a failed download only warns). A draft from a description has no images.
 
 One packet is one pull request, so when an issue holds changes that can each
@@ -374,7 +374,7 @@ one list of questions. At a terminal, `draft` prints each part's file and
 title and the session's reason for the split, and asks whether to keep it
 (Enter keeps it); a no resumes the session to merge the parts into one
 packet. With `--no-ask` the split is kept, and
-`pnpm packet revise <issue> "make this one packet"` merges it later.
+`pnpm exec zymase revise <issue> "make this one packet"` merges it later.
 
 A draft's question rounds and `revise` send every part's file as it stands to
 the session and write every part back. When an answer has fewer parts than
@@ -391,7 +391,7 @@ it prints the lint. The resumed session can still open the issue's images in
 `.factory/packets/<issue>.images/`, which `revise` does not download again.
 `--budget`, `--model` and `--no-ask` work as for `draft`.
 A draft for a new issue has no number to revise by, and a draft whose session
-cannot be resumed is drafted again with `pnpm packet draft <issue> --force`.
+cannot be resumed is drafted again with `pnpm exec zymase draft <issue> --force`.
 
 `check` and `post` name empty required sections, which make the station
 escalate, and warn about sections a session cannot act on alone: a Why with
@@ -410,7 +410,7 @@ asks before posting (Enter answers no). `--yes` skips the question, and is
 required when stdin or stdout is not a terminal. It posts the parts in order:
 part 1 to the draft's issue (or a new one if it has none), the others as new
 issues labelled `factory`, each with every `#part-<n>` replaced by that part's
-issue number, so `factory`'s Blocked-by check sees real issues. A part that
+issue number, so `zymase build`'s Blocked-by check sees real issues. A part that
 names a later part is edited again once every part is posted, so that
 reference is filled in too. A part whose issue number `post` cannot read is
 named in a warning, and `post` exits 1. A draft that is not split is posted
