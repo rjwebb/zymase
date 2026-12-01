@@ -1306,7 +1306,7 @@ describe("issue images", () => {
 });
 
 describe("factory's arguments", () => {
-  const script = path.join(repoRoot, "bin", "factory.mjs");
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
   const watched = [
     path.join(repoRoot, ".factory", "packets"),
     path.join(repoRoot, ".factory", "runs"),
@@ -1319,7 +1319,7 @@ describe("factory's arguments", () => {
    */
   const cli = (...args) => {
     const before = watched.map(listing);
-    const r = spawnSync(process.execPath, [script, ...args], {
+    const r = spawnSync(process.execPath, [script, "build", ...args], {
       encoding: "utf8",
       env: { PATH: "" },
       timeout: 10_000,
@@ -1333,10 +1333,11 @@ describe("factory's arguments", () => {
     (args) => {
       const r = cli(...args);
       expect(r.status).toBe(0);
+      expect(r.stdout).toContain("Usage: zymase build");
       expect(r.stdout).toMatch(/terminal state/);
       for (const o of ["--post", "--dry-run", "--force", "--budget", "--repairs"])
         expect(r.stdout).toContain(o);
-      expect(r.stdout).toContain("packet --help");
+      expect(r.stdout).toContain("zymase --help");
     },
   );
 
@@ -1369,7 +1370,7 @@ describe("factory's arguments", () => {
       mkdirSync(path.join(dir, ".git"));
       writeFileSync(path.join(dir, "yarn.lock"), "");
       // An empty PATH, so a version that goes on to call git, gh or claude fails fast.
-      const r = spawnSync(process.execPath, [script, "123", "--dry-run"], {
+      const r = spawnSync(process.execPath, [script, "build", "123", "--dry-run"], {
         cwd: dir,
         encoding: "utf8",
         env: { PATH: "" },

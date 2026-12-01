@@ -1,7 +1,7 @@
 {
   "name": "@rjwebb/zymase",
-  "version": "0.1.0",
-  "description": "A factory station: Claude Code sessions that work GitHub issues from task packets (factory) and help write those packets (packet).",
+  "version": "0.2.0",
+  "description": "A factory station: Claude Code sessions that work GitHub issues from task packets (zymase build) and help write those packets (zymase draft/revise/check/post).",
   "type": "module",
   "repository": {
     "type": "git",
@@ -12,8 +12,7 @@
     "node": ">=24"
   },
   "bin": {
-    "factory": "bin/factory.mjs",
-    "packet": "bin/packet.mjs"
+    "zymase": "bin/zymase.mjs"
   },
   "files": [
     "bin/",

@@ -1,0 +1,197 @@
+#!/usr/bin/env node
+// @ts-check
+/**
+ * The zymase command: one program with a subcommand for each job.
+ *
+ *   zymase draft <target>              draft a task packet (lib/packet-command.mjs)
+ *   zymase revise <issue> <comment>    revise an issue's draft with a comment
+ *   zymase check <target>              lint an issue's packet or a draft file
+ *   zymase post <file>                 write a draft to its issue, or open a new one
+ *   zymase build <issue>               work an issue's packet to a terminal state (lib/build.mjs)
+ *
+ * `zymase --help` lists the subcommands and `zymase <subcommand> --help`
+ * describes one; help wins wherever -h or --help appears and exits 0 on
+ * stdout. An unknown option, a missing or extra argument, an argument that is
+ * not what it should be, a missing subcommand or an unknown one exits 2 with a
+ * message on stderr, inside parsing, before any gh call, claude call, worktree
+ * or file write.
+ */
+import { Argument, Command, InvalidArgumentError, Option } from "commander";
+import { build } from "../lib/build.mjs";
+import { packetCommand } from "../lib/packet-command.mjs";
+
+/** @param {string} value */
+const parseBudget = (value) => {
+  if (!value.trim() || !Number.isFinite(Number(value)))
+    throw new InvalidArgumentError("Not a number of USD.");
+  return value;
+};
+/** @param {string} value */
+const parseIssue = (value) => {
+  if (!/^#?\d+$/.test(value)) throw new InvalidArgumentError("Not an issue number.");
+  return value;
+};
+/** @param {string} value */
+const parseComment = (value) => {
+  if (!value.trim()) throw new InvalidArgumentError("The comment is empty.");
+  return value;
+};
+
+const program = new Command("zymase")
+  .description(
+    "A factory station. `zymase build` works one GitHub issue, written as a task packet " +
+      "(.github/ISSUE_TEMPLATE/factory.yml), in one headless Claude Code session, and " +
+      "`zymase draft`, `revise`, `check` and `post` help write those packets. Drafts go to " +
+      ".factory/packets/; nothing is posted to GitHub until `post`. An issue that holds several " +
+      "independent changes is split into one packet per change (part n in <key>-<n>.md), and " +
+      "`post` posts every part of a split after asking, or with --yes.",
+  )
+  .usage("<subcommand> [options]")
+  .helpCommand(false)
+  .showHelpAfterError("(run with --help for usage)")
+  .exitOverride((err) => process.exit(err.exitCode === 0 ? 0 : 2))
+  .addHelpText(
+    "after",
+    "\nRun zymase <subcommand> --help for a subcommand's arguments and options.",
+  );
+const modelOption = () => new Option("--model <name>", "the model to pass through to claude");
+const budgetOption = () =>
+  new Option("--budget <usd>", "the session's spending cap in USD, per round")
+    .default("2")
+    .argParser(parseBudget);
+const askOption = () =>
+  new Option("--no-ask", "print the questions instead of asking them at the terminal");
+program
+  .command("draft")
+  .summary("draft a packet from an issue number or a description")
+  .description(
+    "Draft a packet from an issue number (123 or #123), or for a new issue from a description " +
+      "in quotes. One headless Claude Code session reads the code, specs and history, fills every " +
+      "section, runs the Reproduction it proposes, and lists the decisions it guessed at as " +
+      "questions. The draft goes to .factory/packets/<issue or slug>.md. At a terminal, each " +
+      "question is asked in turn (Enter keeps the guess) and the session revises the draft with " +
+      "the answers, for up to five rounds. When the issue holds changes that can each be merged " +
+      "on its own, the session splits it into one packet per change: part 1 goes to <key>.md and " +
+      "part n to <key>-<n>.md. At a terminal you are asked whether to keep the split (Enter keeps " +
+      "it; a no merges the parts into one packet); with --no-ask the split is kept.",
+  )
+  .argument("<target>", 'an issue number (123 or #123) or a "description" of a new issue')
+  .addOption(modelOption())
+  .addOption(budgetOption())
+  .option("--force", "overwrite an existing draft")
+  .addOption(askOption())
+  .action((target, opts) => packetCommand({ command: "draft", target, comment: "", opts }));
+program
+  .command("revise")
+  .summary("revise an issue's draft with a comment")
+  .description(
+    "Revise an issue's draft with a comment. Resumes the issue's drafting session (its log is " +
+      ".factory/packets/<issue>.jsonl) with the comment and the draft file as it stands, so hand " +
+      "edits are kept, and writes the revised draft back. Questions the comment opens go through " +
+      "the same rounds as draft's. Every part of a split draft is sent and written back; a part " +
+      "that drops out is deleted, or kept with a warning if it was posted. A comment such as " +
+      '"make this one packet" merges a split. A draft whose session cannot be resumed is drafted ' +
+      "again with zymase draft <issue> --force.",
+  )
+  .addArgument(new Argument("<issue>", "the issue number (123 or #123)").argParser(parseIssue))
+  .addArgument(new Argument("<comment>", "the comment, in quotes").argParser(parseComment))
+  .addOption(modelOption())
+  .addOption(budgetOption())
+  .addOption(askOption())
+  .action((target, comment, opts) =>
+    packetCommand({ command: "revise", target, comment: comment.trim(), opts }),
+  );
+program
+  .command("check")
+  .summary("lint the packet of an issue number or a draft file")
+  .description(
+    "Lint the packet of an issue number or a draft file: report its empty required sections, " +
+      "which make a zymase build run escalate, and warnings about sections too vague to act on " +
+      "alone.",
+  )
+  .argument("<target>", "an issue number (123 or #123) or a draft file")
+  .action((target, opts) => packetCommand({ command: "check", target, comment: "", opts }));
+program
+  .command("post")
+  .summary("lint a draft, then write it to its issue or open a new issue labelled factory")
+  .description(
+    "Lint the draft, then write it to its issue, or open a new issue labelled factory and " +
+      "write the new issue's number into the draft's marker, so posting again updates it. " +
+      "A draft with an empty required section is not posted. Given any part of a split draft, " +
+      "post lints every part and posts none if one has an empty required section; otherwise it " +
+      "lists the issue each part will update or open and asks before posting. Part 1 goes to " +
+      "the draft's issue and the others open new issues, in order, with each #part-<n> replaced " +
+      "by that part's issue number; a part that names a later part is edited again once every " +
+      "part is posted.",
+  )
+  .argument("<file>", "the draft file, such as .factory/packets/123.md")
+  .option(
+    "--yes",
+    "post every part of a split without asking (required without a terminal on stdin and stdout)",
+  )
+  .action((target, opts) => packetCommand({ command: "post", target, comment: "", opts }));
+program
+  .command("build")
+  .summary("work one GitHub issue's task packet to a terminal state")
+  .description(
+    "The factory station: one GitHub issue in, one terminal state out. Reads the issue's task " +
+      "packet, runs one headless Claude Code session in a worktree " +
+      "(.claude/worktrees/factory-<issue>), runs lint, typecheck, test and the packet's " +
+      "Reproduction and Validation commands itself in a sandbox, checks the changed files " +
+      "against the packet's Scope, and decides " +
+      "PR_READY, NO_OP, ESCALATE or " +
+      "RETRYABLE_FAILURE. The run's record goes to .factory/runs/.",
+  )
+  .addArgument(
+    new Argument("<issue>", "the issue number").argParser((value) => {
+      if (!/^\d+$/.test(value) || !Number(value))
+        throw new InvalidArgumentError("Not an issue number.");
+      return Number(value);
+    }),
+  )
+  .option("--post", "push and open the draft PR, or comment on the issue, after the run")
+  .option("--dry-run", "check the packet and print the session's prompt; run nothing")
+  .option(
+    "--force",
+    "remove this issue's earlier worktree and branch, and with --post close its earlier PR, before running",
+  )
+  .option("--model <m>", "the model to pass through to claude")
+  .addOption(
+    new Option("--budget <usd>", "the run's spending cap in USD, across every session turn")
+      .default("5")
+      .argParser(parseBudget),
+  )
+  .addOption(
+    new Option("--repairs <n>", "repair rounds after failed checks")
+      .default(1)
+      .argParser((value) => {
+        if (!/^\d+$/.test(value)) throw new InvalidArgumentError("Not a whole number.");
+        return Number(value);
+      }),
+  )
+  .addHelpText(
+    "after",
+    `
+Task packets are drafted, revised, checked and posted with zymase draft,
+revise, check and post (zymase draft <issue>; see zymase --help).
+
+Examples:
+  zymase build 123                  run, and report locally only
+  zymase build 123 --post           run, then push and open the draft PR or comment
+  zymase build 123 --dry-run        check the packet and print the session's prompt
+  zymase build 123 --force --post   rerun over the earlier run's worktree, branch and PR
+  zymase build 123 --budget 10      raise the run's spending cap to $10`,
+  )
+  .action((issue, opts) => build(issue, opts));
+
+// Without a subcommand, or with one zymase does not have, the program's own
+// action reports it. Set after the subcommands, which copy the program's
+// settings when they are made, so they still reject extra arguments.
+program.allowExcessArguments().action(() => {
+  const [first] = program.args;
+  program.error(first ? `error: unknown command '${first}'` : "error: missing subcommand", {
+    code: first ? "commander.unknownCommand" : "commander.missingArgument",
+  });
+});
+
+await program.parseAsync();

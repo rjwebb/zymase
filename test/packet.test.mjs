@@ -292,7 +292,7 @@ describe("packet session tools", () => {
 
 describe("packet's arguments", () => {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const script = path.join(repoRoot, "bin", "packet.mjs");
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
   const watched = [
     path.join(repoRoot, ".factory", "packets"),
     path.join(repoRoot, ".claude", "worktrees"),
@@ -319,7 +319,7 @@ describe("packet's arguments", () => {
     expect(r.stdout).toMatch(/task packet/);
     for (const sub of ["draft", "revise", "check", "post"])
       expect(r.stdout).toMatch(new RegExp(`^ +${sub}\\b.*\\S {2,}\\S`, "m"));
-    expect(r.stdout).toContain("packet <subcommand> --help");
+    expect(r.stdout).toContain("zymase <subcommand> --help");
   });
 
   it.each([
@@ -335,7 +335,7 @@ describe("packet's arguments", () => {
   ])("prints %s's help for %j", (sub, args) => {
     const r = cli(...args);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Usage: packet ${sub}`);
+    expect(r.stdout).toContain(`Usage: zymase ${sub}`);
     if (sub === "draft")
       for (const o of ["--budget", "--force", "--no-ask"]) expect(r.stdout).toContain(o);
     if (sub === "draft" || sub === "post") expect(r.stdout).toMatch(/split/);
