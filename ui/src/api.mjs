@@ -1,0 +1,51 @@
+// @ts-check
+/**
+ * The app's calls to the zymase ui API (lib/ui-server.mjs). The token comes
+ * from `?token=` once, is kept in sessionStorage, goes on every request, and
+ * is removed from the address bar.
+ */
+const KEY = "zymase-token";
+
+/** Reads the token from the address bar into sessionStorage, and returns it. */
+function takeToken() {
+  const url = new URL(window.location.href);
+  const given = url.searchParams.get("token");
+  if (given) {
+    window.sessionStorage.setItem(KEY, given);
+    url.searchParams.delete("token");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+  return window.sessionStorage.getItem(KEY) ?? "";
+}
+
+const token = takeToken();
+
+/** Whether the page has a token at all. */
+export const hasToken = () => Boolean(token);
+
+/**
+ * Calls the API and resolves with its JSON; rejects with the API's error.
+ * @param {string} path
+ * @param {{ method?: string, body?: any }} [init]
+ */
+export async function api(path, { method = "GET", body } = {}) {
+  const res = await fetch(path, {
+    method,
+    headers: {
+      "x-zymase-token": token,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `${res.status} ${res.statusText}`);
+  return data;
+}
+
+/**
+ * The URL of a job's event stream, which carries the token as EventSource
+ * sends no headers.
+ * @param {string} id
+ */
+export const eventsUrl = (id) =>
+  `/api/jobs/${encodeURIComponent(id)}/events?token=${encodeURIComponent(token)}`;

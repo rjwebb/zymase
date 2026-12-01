@@ -1,0 +1,234 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  --border: #8884;
+  --muted: #888;
+  --accent: #5319e7;
+  --wait: #d97706;
+  --ok: #0e8a16;
+  --bad: #d93f0b;
+}
+body {
+  margin: 0;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 18rem 1fr;
+  min-height: 100vh;
+}
+.sidebar {
+  border-right: 1px solid var(--border);
+  padding: 1rem;
+  overflow-y: auto;
+}
+.sidebar h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.3rem;
+}
+.sidebar h2 {
+  font-size: 0.9rem;
+  margin: 1rem 0 0.5rem;
+}
+.main {
+  padding: 1rem 1.5rem;
+  overflow-x: hidden;
+}
+.empty {
+  max-width: 40rem;
+  margin: 3rem auto;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  padding: 0.3rem 0.7rem;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+button.link {
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.nav,
+.tabs,
+.buttons {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.tabs {
+  margin-bottom: 1rem;
+}
+.nav button.active,
+.tabs button.active {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.jobs {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.job {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  gap: 0.15rem;
+}
+.job.active {
+  border-color: var(--accent);
+}
+.job.waiting {
+  border-color: var(--wait);
+  background: #d9770622;
+}
+.job .cmd {
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job .meta {
+  color: var(--muted);
+  font-size: 0.85em;
+  display: flex;
+  gap: 0.4rem;
+}
+.state {
+  font-weight: 600;
+}
+.state.PR_READY {
+  color: var(--ok);
+}
+.state.ESCALATE {
+  color: var(--bad);
+}
+.state.NO_OP,
+.state.RETRYABLE_FAILURE {
+  color: var(--muted);
+}
+.muted {
+  color: var(--muted);
+}
+.error {
+  color: var(--bad);
+}
+.items {
+  display: grid;
+  gap: 0.25rem;
+}
+.prose {
+  white-space: pre-wrap;
+  margin: 0.5rem 0;
+  max-width: 50rem;
+}
+.line {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 0.9em;
+}
+.line.err {
+  color: var(--muted);
+}
+.tool summary {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool.failed summary {
+  color: var(--bad);
+}
+.tool pre {
+  white-space: pre-wrap;
+  max-height: 20rem;
+  overflow: auto;
+  border-left: 2px solid var(--border);
+  padding-left: 0.5rem;
+  font-size: 0.85em;
+}
+.exit.ok {
+  color: var(--ok);
+}
+.exit.failed {
+  color: var(--bad);
+}
+.questions {
+  border: 2px solid var(--wait);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.questions h3 {
+  margin: 0;
+}
+.questions label,
+.new-job label {
+  display: grid;
+  gap: 0.25rem;
+}
+.new-job {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 40rem;
+}
+.new-job label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+input,
+textarea {
+  font: inherit;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+.answered {
+  color: var(--muted);
+}
+table.list {
+  border-collapse: collapse;
+  width: 100%;
+}
+table.list th,
+table.list td {
+  text-align: left;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+table.list tr.active {
+  background: #5319e711;
+}
+.editor {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.editor textarea {
+  font-family: ui-monospace, monospace;
+  width: 100%;
+  box-sizing: border-box;
+}

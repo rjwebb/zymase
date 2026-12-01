@@ -142,3 +142,36 @@ The old binaries were removed outright in 0.2.0, a breaking version bump with a
 `factory/<n>-<slug>` branch prefix, the `factory` label, the
 `.github/ISSUE_TEMPLATE/factory.yml` template path, the
 `<!-- factory-packet -->` marker and the superseded comment keep their names.
+
+## A local web UI
+
+Dec 1, 2026, rjwebb/zymase#7.
+
+`zymase ui` serves a local web app (a Hono server, `lib/ui-server.mjs`, and a
+React app built with Vite, `ui/`) for running several drafts, revisions and
+builds at once, following their sessions, and answering draft's questions
+away from the terminal that started them.
+
+- **The commands return exit codes and take an I/O object.** `packetCommand()`
+  and `build()` used to end with `process.exit()` and talk to the terminal
+  directly, so a server running one would die with it. They now resolve with
+  their exit code, a nested helper ending one throws an `ExitError` the
+  command catches, and every line, question and stream-json event goes
+  through an I/O object (`lib/io.mjs`). `terminalIo()` is the I/O they always
+  had, and `bin/zymase.mjs` ends the process with the returned code, so the
+  CLI's output and exit codes did not change. `runSession()` reports a failed
+  `claude` spawn through the same I/O and rejects instead of exiting.
+- **Jobs run in the server's process.** A job calls `packetCommand()` or
+  `build()` directly with an I/O object that records its events, rather than
+  spawning `zymase` as a child and parsing its terminal output; questions
+  become events the job waits on until answers are posted. A job that would
+  write the same files as a running one (a draft or revise of the same draft,
+  a build of the same issue) is refused.
+- **Localhost only, with a token.** The server runs `claude` and `gh` with the
+  operator's logins, so it listens on `127.0.0.1` only, every API request must
+  carry a random token printed at start, and a request whose `Host` is not
+  `127.0.0.1:<port>` or `localhost:<port>` is refused, against DNS rebinding.
+  There are no accounts and no remote access.
+- **Job history is in memory only.** The job list goes when the server stops;
+  drafts in `.factory/packets/` and run records in `.factory/runs/` stay on
+  disk and are read from there. Cancelling a running job is left out.
