@@ -29,8 +29,7 @@
     "build:ui": "vite build --config ui/vite.config.mjs",
     "dev:ui": "vite --config ui/vite.config.mjs",
     "prepack": "pnpm run build:ui",
-    "factory": "factory",
-    "packet": "packet"
+    "zymase": "zymase"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
@@ -47,6 +46,6 @@
     "typescript": "5.9.3",
     "vite": "8.4.0",
     "vitest": "4.1.12",
-    "zymase-stable": "npm:@rjwebb/zymase@0.1.0"
+    "zymase-stable": "npm:@rjwebb/zymase@0.2.0"
   }
 }
