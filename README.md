@@ -402,6 +402,9 @@ a packet with an empty section, then replaces the issue's title and body
 (GitHub keeps the earlier text in the edit history) or opens a new issue, and
 labels it `factory`. When it opens an issue, it writes the issue's number into
 the draft's marker, so posting the same draft again updates that issue.
+Every issue `post` opens or updates, each part of a split included, ends with
+a "Drafted with zymase" footer saying a Claude Code session drafted it (added
+once, and only to the posted body, never to the draft file).
 
 Given any part of a split, `post` reads and lints every part first. If any
 part has an empty required section, it names each such part and section and
