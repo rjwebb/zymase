@@ -27,6 +27,9 @@ importers:
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.19.2)(vite@8.4.0(@types/node@24.19.2))
+      zymase-stable:
+        specifier: npm:@rjwebb/zymase@0.1.0
+        version: '@rjwebb/zymase@0.1.0'
 
 packages:
 
@@ -101,6 +104,11 @@ packages:
 
   '@pondwader/socks5-server@1.0.10':
     resolution: {integrity: sha512-bQY06wzzR8D2+vVCUoBsr5QS2U6UgPUQRmErNwtsuI6vLcyRKkafjkr3KxbtGFf9aBBIV2mcvlsKD1UYaIV+sg==}
+
+  '@rjwebb/zymase@0.1.0':
+    resolution: {integrity: sha512-lgm32Z3ApA/U+a1Oi8a4uk9oFJ3iz5ousGD4V48UsNveNar6wTrug5da0G38Cx+hzVxy6XZ/w8cTDuh/cmdA+A==}
+    engines: {node: '>=24'}
+    hasBin: true
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     resolution: {integrity: sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==}
@@ -579,6 +587,13 @@ snapshots:
   '@oxc-project/types@0.160.0': {}
 
   '@pondwader/socks5-server@1.0.10': {}
+
+  '@rjwebb/zymase@0.1.0':
+    dependencies:
+      '@anthropic-ai/sandbox-runtime': 0.0.83
+      commander: 15.0.0
+    transitivePeerDependencies:
+      - '@microsoft/mxc-sdk'
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     optional: true
