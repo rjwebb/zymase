@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- `zymase ui` serves a local web app (Hono, React and Vite) that runs `draft`,
+  `revise`, `check`, `post` and `build` as jobs, streams their output and
+  their Claude Code sessions, takes answers to their questions, edits drafts
+  and lists runs. It listens on 127.0.0.1 only and requires the token it
+  prints. See README.md "Web UI".
+- The existing subcommands' arguments, options, output and exit codes are
+  unchanged. Inside, `packetCommand()` and `build()` return their exit code
+  and take an I/O object (`lib/io.mjs`) instead of exiting the process and
+  writing to the terminal, and `runSession()` passes each stream-json event
+  to an `onEvent` callback.
+- New dependencies: `hono`, `@hono/node-server`, `react` and `react-dom`; the
+  package also carries the built app in `ui/dist/`.
+
 ## 0.2.0
 
 **Breaking.** The `factory` and `packet` binaries are replaced by one binary,

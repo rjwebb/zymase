@@ -8,6 +8,11 @@
  *   zymase check <target>              lint an issue's packet or a draft file
  *   zymase post <file>                 write a draft to its issue, or open a new one
  *   zymase build <issue>               work an issue's packet to a terminal state (lib/build.mjs)
+ *   zymase ui [--port <n>]             serve the local web app (lib/ui-server.mjs, ui/)
+ *
+ * Each subcommand's action ends the process with the exit code the command
+ * returns (packetCommand() and build() return it rather than exiting), so
+ * the exit codes and the output are those of a command that owns the process.
  *
  * `zymase --help` lists the subcommands and `zymase <subcommand> --help`
  * describes one; help wins wherever -h or --help appears and exits 0 on
@@ -18,7 +23,22 @@
  */
 import { Argument, Command, InvalidArgumentError, Option } from "commander";
 import { build } from "../lib/build.mjs";
+import { terminalIo } from "../lib/io.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
+
+/**
+ * Runs a draft, revise, check or post at the terminal and ends the process
+ * with the exit code it returns.
+ * @param {Parameters<typeof packetCommand>[0]} parsed
+ */
+const runPacketCommand = async (parsed) => {
+  const io = terminalIo();
+  try {
+    process.exitCode = await packetCommand(parsed, io);
+  } finally {
+    io.close?.();
+  }
+};
 
 /** @param {string} value */
 const parseBudget = (value) => {
@@ -44,7 +64,9 @@ const program = new Command("zymase")
       "`zymase draft`, `revise`, `check` and `post` help write those packets. Drafts go to " +
       ".factory/packets/; nothing is posted to GitHub until `post`. An issue that holds several " +
       "independent changes is split into one packet per change (part n in <key>-<n>.md), and " +
-      "`post` posts every part of a split after asking, or with --yes.",
+      "`post` posts every part of a split after asking, or with --yes. `zymase ui` serves a " +
+      "local web app that runs the other subcommands, streams their output and takes answers " +
+      "to their questions.",
   )
   .usage("<subcommand> [options]")
   .helpCommand(false)
@@ -80,7 +102,7 @@ program
   .addOption(budgetOption())
   .option("--force", "overwrite an existing draft")
   .addOption(askOption())
-  .action((target, opts) => packetCommand({ command: "draft", target, comment: "", opts }));
+  .action((target, opts) => runPacketCommand({ command: "draft", target, comment: "", opts }));
 program
   .command("revise")
   .summary("revise an issue's draft with a comment")
@@ -99,7 +121,7 @@ program
   .addOption(budgetOption())
   .addOption(askOption())
   .action((target, comment, opts) =>
-    packetCommand({ command: "revise", target, comment: comment.trim(), opts }),
+    runPacketCommand({ command: "revise", target, comment: comment.trim(), opts }),
   );
 program
   .command("check")
@@ -110,7 +132,7 @@ program
       "alone.",
   )
   .argument("<target>", "an issue number (123 or #123) or a draft file")
-  .action((target, opts) => packetCommand({ command: "check", target, comment: "", opts }));
+  .action((target, opts) => runPacketCommand({ command: "check", target, comment: "", opts }));
 program
   .command("post")
   .summary("lint a draft, then write it to its issue or open a new issue labelled factory")
@@ -129,7 +151,7 @@ program
     "--yes",
     "post every part of a split without asking (required without a terminal on stdin and stdout)",
   )
-  .action((target, opts) => packetCommand({ command: "post", target, comment: "", opts }));
+  .action((target, opts) => runPacketCommand({ command: "post", target, comment: "", opts }));
 program
   .command("build")
   .summary("work one GitHub issue's task packet to a terminal state")
@@ -182,7 +204,40 @@ Examples:
   zymase build 123 --force --post   rerun over the earlier run's worktree, branch and PR
   zymase build 123 --budget 10      raise the run's spending cap to $10`,
   )
-  .action((issue, opts) => build(issue, opts));
+  // build ends the process as it always has, which also stops the sandbox it started.
+  .action(async (issue, opts) => process.exit(await build(issue, opts)));
+program
+  .command("ui")
+  .summary("serve a local web app that runs these subcommands and answers their questions")
+  .description(
+    "Serve a local web app (lib/ui-server.mjs, ui/) that starts draft, revise, check, post and " +
+      "build jobs in this process, streams their output and their Claude Code sessions, and " +
+      "takes answers to draft's and revise's questions. It lists and edits the drafts in " +
+      ".factory/packets/ and lists the runs in .factory/runs/. It listens on 127.0.0.1 only and " +
+      "prints a URL with a random token, which every API request must carry. The job list is " +
+      "kept in memory and goes when the server stops.",
+  )
+  .addOption(
+    new Option("--port <n>", "the port to listen on; a free one if it is taken")
+      .default(4747)
+      .argParser((value) => {
+        if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535)
+          throw new InvalidArgumentError("Not a port number.");
+        return Number(value);
+      }),
+  )
+  .action(async (opts) => {
+    const { startUi } = await import("../lib/ui-server.mjs");
+    try {
+      const { url } = await startUi({ port: opts.port });
+      console.log(
+        `zymase ui: open ${url}\n(the token in it lets a browser run zymase; Ctrl-C stops)`,
+      );
+    } catch (e) {
+      console.error(`zymase ui: ${e instanceof Error ? e.message : e}`);
+      process.exit(1);
+    }
+  });
 
 // Without a subcommand, or with one zymase does not have, the program's own
 // action reports it. Set after the subcommands, which copy the program's

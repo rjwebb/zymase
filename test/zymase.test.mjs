@@ -56,6 +56,25 @@ describe("the zymase command", () => {
       expect(r.stdout).toContain(o);
   });
 
+  it("lists the ui subcommand", () => {
+    const r = cli("--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^ +ui\b.*\S {2,}\S/m);
+  });
+
+  it("lists ui's options", () => {
+    const r = cli("ui", "--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Usage: zymase ui");
+    expect(r.stdout).toContain("--port");
+  });
+
+  it("rejects a ui port that is not a number with exit 2", () => {
+    const r = cli("ui", "--port", "lots");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("(run with --help for usage)");
+  });
+
   it("is the package's only binary", () => {
     const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
     expect(pkg.bin).toEqual({ zymase: "bin/zymase.mjs" });

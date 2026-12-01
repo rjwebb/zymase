@@ -16,7 +16,8 @@
   },
   "files": [
     "bin/",
-    "lib/"
+    "lib/",
+    "ui/dist/"
   ],
   "publishConfig": {
     "access": "public"
@@ -25,17 +26,26 @@
     "lint": "biome check .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "build:ui": "vite build --config ui/vite.config.mjs",
+    "dev:ui": "vite --config ui/vite.config.mjs",
+    "prepack": "pnpm run build:ui",
     "factory": "factory",
     "packet": "packet"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
-    "commander": "15.0.0"
+    "@hono/node-server": "2.1.11",
+    "commander": "15.0.0",
+    "hono": "4.13.23",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@types/node": "24.19.2",
+    "@vitejs/plugin-react": "6.3.0",
     "typescript": "5.9.3",
+    "vite": "8.4.0",
     "vitest": "4.1.12",
     "zymase-stable": "npm:@rjwebb/zymase@0.1.0"
   }

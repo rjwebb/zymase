@@ -23,7 +23,7 @@ pnpm add --save-dev --save-exact @rjwebb/zymase
 
 and run it as `pnpm exec zymase <subcommand>` from anywhere in the checkout; no
 package script is needed. The subcommands are `draft`, `revise`, `check`,
-`post` and `build`, and `pnpm exec zymase --help` lists them.
+`post`, `build` and `ui`, and `pnpm exec zymase --help` lists them.
 
 ### Upgrading from 0.1.0
 
@@ -421,6 +421,72 @@ A draft file is the issue body under a
 it belongs to an issue, `part=` and `of=` when it is one part of a split) and
 a `# Title` line.
 
+## Web UI
+
+`pnpm exec zymase ui [--port <n>]` serves a local web app for running several
+drafts, revisions and builds at once from one place. It starts
+`draft`, `revise`, `check`, `post` and `build` as jobs in its own process
+(`lib/ui-jobs.mjs`), with the same arguments, options, output and exit codes
+as at the terminal, streams each job's output and its Claude Code session, and
+asks draft's and revise's questions in a form instead of at a terminal.
+
+```sh
+pnpm exec zymase ui              # http://127.0.0.1:4747/?token=…
+pnpm exec zymase ui --port 5000  # another port
+```
+
+It listens on `127.0.0.1` only, on port 4747 by default or a free port when
+that one is taken, and prints the URL to open. The jobs run `claude` and `gh`
+with your logins, so the URL carries a random token made at start: the app
+reads it once, keeps it in the tab's `sessionStorage`, and sends it on every
+API request (the `x-zymase-token` header, or `?token=` on an event stream).
+An API request without it gets 401, and a request whose `Host` is not
+`127.0.0.1:<port>` or `localhost:<port>` gets 403. Stopping the server (Ctrl-C)
+ends its jobs; the job list is kept in memory only, while drafts and runs stay
+on disk as usual.
+
+The screens:
+
+- **Jobs** (the sidebar): jobs waiting for an answer first and highlighted,
+  then running ones, then finished ones, each with its command, target and
+  state; a build also shows its terminal state and cost. The page title counts
+  the jobs waiting for you.
+- **Job view**: the session's text as prose, each tool call as one line as the
+  terminal prints it (`Bash pnpm test`), which opens to its input and result,
+  the command's own lines, each session turn's cost, and the exit code.
+- **Questions**: one field per question, numbered `i/n`. An empty field keeps
+  the draft's guess, as Enter does; "Keep the rest" sends the answers up to the
+  first empty field and keeps the guesses after it, as Ctrl-D does. A yes-or-no
+  question (keep a split, or post every part of one) has yes and no buttons
+  with the default picked out. `--no-ask` (the "ask" box) prints the questions
+  instead, as at the terminal.
+- **New job**: a tab per subcommand, with the arguments and options of
+  `zymase <subcommand> --help`.
+- **Packets**: the drafts in `.factory/packets/` with their issue, part and
+  lint result. A draft opens in an editor and saves to its file, and "Check",
+  "Revise…" and "Post" start those jobs on it.
+- **Runs**: the runs in `.factory/runs/`, with their state, reasons, cost and
+  links to the issue and to the run branch's PRs.
+
+The API, all under the token:
+
+| Route                         | What it does                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `GET /api/jobs`               | the jobs                                                                     |
+| `POST /api/jobs`              | `{ command, target, comment?, opts? }`: start a job; 400 for input `zymase` would reject, 409 while a job writing the same files runs (a draft or revise of the same draft, a build of the same issue) |
+| `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
+| `POST /api/jobs/:id/answers`  | `{ answers: string[] }` or `{ confirm: boolean }`; 409 when the job is not waiting |
+| `GET /api/packets`            | the drafts, with their title, issue, part and lint result                    |
+| `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
+| `GET /api/runs`               | the runs' `result.json` records, newest first                                |
+
+The app is React, built with Vite from `ui/` into `ui/dist/`, which the
+published package carries (`prepack` builds it). In a checkout, build it with
+`pnpm run build:ui`; until then `zymase ui` serves a page that lists the API
+and says to. `pnpm run dev:ui` serves the app with Vite and proxies `/api` to
+a running `zymase ui` on port 4747 (or `ZYMASE_UI_PORT`); open it with the
+`?token=` that `zymase ui` printed.
+
 ## Developing
 
 ```sh
@@ -428,6 +494,7 @@ pnpm install
 pnpm run lint
 pnpm run typecheck
 pnpm run test
+pnpm run build:ui   # the web app, into ui/dist/
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same three on every push to `main`
