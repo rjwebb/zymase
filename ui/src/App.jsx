@@ -4,8 +4,7 @@ import { sortJobs } from "./events.mjs";
 import { Ideas } from "./Ideas.jsx";
 import { JobView } from "./JobView.jsx";
 import { NewJob } from "./NewJob.jsx";
-import { Packets } from "./Packets.jsx";
-import { Runs } from "./Runs.jsx";
+import { Work } from "./Work.jsx";
 
 /** A job's command line, as it would be typed. */
 export const jobLabel = (job) =>
@@ -14,7 +13,7 @@ export const jobLabel = (job) =>
 /** The app: the job list in a sidebar, and one screen beside it. */
 export function App() {
   const [jobs, setJobs] = useState([]);
-  /** @type {[{ screen: string, id?: string, preset?: any }, Function]} */
+  /** @type {[{ screen: string, id?: string, preset?: any, key?: string }, Function]} */
   const [view, setView] = useState({ screen: "new" });
   const [error, setError] = useState("");
 
@@ -66,8 +65,7 @@ export function App() {
           {[
             ["new", "New job"],
             ["ideas", "Ideas"],
-            ["packets", "Packets"],
-            ["runs", "Runs"],
+            ["work", "Work"],
           ].map(([screen, label]) => (
             <button
               type="button"
@@ -122,15 +120,17 @@ export function App() {
           />
         )}
         {view.screen === "ideas" && (
-          <Ideas onStart={startJob} onOpenPackets={() => setView({ screen: "packets" })} />
+          <Ideas onStart={startJob} onOpenWork={(key) => setView({ screen: "work", key })} />
         )}
-        {view.screen === "packets" && (
-          <Packets
+        {view.screen === "work" && (
+          <Work
+            key={view.key ?? ""}
+            initialKey={view.key}
             onStart={startJob}
             onRevise={(target) => setView({ screen: "new", preset: { command: "revise", target } })}
+            onBuild={(target) => setView({ screen: "new", preset: { command: "build", target } })}
           />
         )}
-        {view.screen === "runs" && <Runs />}
       </main>
     </div>
   );

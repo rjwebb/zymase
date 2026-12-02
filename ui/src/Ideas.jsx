@@ -17,7 +17,7 @@ function Stage({ idea, issueUrl }) {
  * The ideas: the local ones in .factory/ideas/ with their stage, and the open
  * GitHub issues with no draft, each a Draft away; and a box to add one.
  */
-export function Ideas({ onStart, onOpenPackets }) {
+export function Ideas({ onStart, onOpenWork }) {
   const [ideas, setIdeas] = useState({ local: [], issues: [] });
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -94,8 +94,8 @@ export function Ideas({ onStart, onOpenPackets }) {
                     Draft
                   </button>
                 ) : (
-                  <button type="button" onClick={onOpenPackets}>
-                    Packets
+                  <button type="button" onClick={() => onOpenWork(idea.file.replace(/\.md$/, ""))}>
+                    Work
                   </button>
                 )}
               </td>

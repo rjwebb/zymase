@@ -284,6 +284,18 @@ table.list tr.active {
   display: grid;
   gap: 0.5rem;
 }
+.work .part {
+  margin-bottom: 0.2rem;
+}
+.work-item {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.work-item h4 {
+  margin: 0;
+  font-weight: normal;
+}
 .editor textarea {
   font-family: ui-monospace, monospace;
   width: 100%;
