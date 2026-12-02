@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { prsUrl, workItems } from "../ui/src/work.mjs";
+import { listedItems, prsUrl, workItems } from "../ui/src/work.mjs";
 
 /** @param {Partial<import("../ui/src/targets.mjs").Packet> & { file: string }} p */
 const packet = (p) => ({
@@ -176,6 +176,115 @@ describe("workItems", () => {
     expect(other.idea).toMatchObject({ number: 30, title: "Issue 30", url: `${URL}/30` });
     expect(other.parts).toHaveLength(1);
     expect(other.parts[0]).toMatchObject({ file: null, issue: 30, run: { state: "ESCALATE" } });
+  });
+});
+
+/** @param {number} number @param {string} state @param {string} headRefName */
+const pr = (number, state, headRefName) => ({
+  number,
+  title: `PR ${number}`,
+  url: `https://github.com/o/r/pull/${number}`,
+  state,
+  headRefName,
+});
+
+describe("workItems with PRs", () => {
+  it("joins a PR to a part by its run's branch", () => {
+    const items = workItems({
+      ideas: noIdeas,
+      packets: [packet({ file: "12.md", issue: 12 })],
+      runs: [run(12, "PR_READY", 200, "factory/12-new")],
+      // a newer PR from another factory/12- branch loses to the run's own branch
+      prs: [pr(50, "OPEN", "factory/12-other"), pr(40, "OPEN", "factory/12-new")],
+    });
+    expect(items[0].parts[0].pr).toEqual({
+      number: 40,
+      url: "https://github.com/o/r/pull/40",
+      state: "OPEN",
+    });
+    expect(items[0].stage).toBe("built");
+  });
+
+  it("joins a PR by factory/<issue>- when no PR is from the run's branch", () => {
+    const items = workItems({
+      ideas: noIdeas,
+      packets: [packet({ file: "12.md", issue: 12 })],
+      runs: [run(12, "PR_READY", 200, "factory/12-here")],
+      prs: [pr(41, "OPEN", "factory/12-elsewhere"), pr(42, "OPEN", "factory/120-not-this")],
+    });
+    expect(items[0].parts[0].pr).toMatchObject({ number: 41 });
+  });
+
+  it("takes the newest of two PRs from the run's branch", () => {
+    const items = workItems({
+      ideas: noIdeas,
+      packets: [packet({ file: "12.md", issue: 12 })],
+      runs: [run(12, "PR_READY", 200, "factory/12-x")],
+      prs: [pr(40, "CLOSED", "factory/12-x"), pr(45, "OPEN", "factory/12-x")],
+    });
+    expect(items[0].parts[0].pr).toMatchObject({ number: 45, state: "OPEN" });
+  });
+
+  it("gives a part with a run and no PR pr null, keeping the search link", () => {
+    const items = workItems({
+      ideas: noIdeas,
+      packets: [packet({ file: "12.md", issue: 12 })],
+      runs: [run(12, "PR_READY", 200, "factory/12-x")],
+      prs: [pr(40, "OPEN", "factory/13-x")],
+    });
+    expect(items[0].parts[0].pr).toBeNull();
+    expect(items[0].parts[0].run.prs).toContain("pulls?q=");
+    expect(items[0].stage).toBe("built");
+  });
+
+  it("is at stage merged when every part's PR is merged, and not when only some are", () => {
+    const packets = [
+      packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
+      packet({ file: "big-2.md", issue: 21, part: 2, of: 2 }),
+    ];
+    const runs = [run(21, "PR_READY", 200), run(20, "PR_READY", 100)];
+    const all = workItems({
+      ideas: noIdeas,
+      packets,
+      runs,
+      prs: [pr(31, "MERGED", "factory/21-x"), pr(30, "MERGED", "factory/20-x")],
+    });
+    expect(all[0].stage).toBe("merged");
+    const some = workItems({
+      ideas: noIdeas,
+      packets,
+      runs,
+      prs: [pr(31, "OPEN", "factory/21-x"), pr(30, "MERGED", "factory/20-x")],
+    });
+    expect(some[0].stage).toBe("built");
+    expect(some[0].parts.map((p) => p.pr?.state)).toEqual(["MERGED", "OPEN"]);
+  });
+
+  it("is at stage merged for a run with no draft here whose PR is merged", () => {
+    const items = workItems({
+      ideas: noIdeas,
+      packets: [],
+      runs: [run(30, "PR_READY", 100)],
+      prs: [pr(60, "MERGED", "factory/30-x")],
+    });
+    expect(items[0]).toMatchObject({ key: "30", stage: "merged" });
+  });
+});
+
+describe("listedItems", () => {
+  it("leaves out the merged items and keeps the rest in order", () => {
+    const items = workItems({
+      ideas: { local: [local("add-a-flag.md", "Add a flag")], issues: [] },
+      packets: [packet({ file: "12.md", issue: 12 }), packet({ file: "13.md", issue: 13 })],
+      runs: [run(13, "PR_READY", 200), run(12, "PR_READY", 100)],
+      prs: [pr(71, "OPEN", "factory/13-x"), pr(70, "MERGED", "factory/12-x")],
+    });
+    expect(items.map((i) => [i.key, i.stage])).toEqual([
+      ["12", "merged"],
+      ["13", "built"],
+      ["add-a-flag", "idea"],
+    ]);
+    expect(listedItems(items).map((i) => i.key)).toEqual(["13", "add-a-flag"]);
   });
 });
 

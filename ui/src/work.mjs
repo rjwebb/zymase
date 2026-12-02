@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * The pieces of work for the Work screen: each idea joined to its draft (or
- * the parts of a split) and each part's latest run, from what GET /api/ideas,
- * GET /api/packets and GET /api/runs return. Pure, so it is tested without a DOM.
+ * the parts of a split), each part's latest run and its pull request, from
+ * what GET /api/ideas, GET /api/packets, GET /api/runs and GET /api/prs
+ * return. Pure, so it is tested without a DOM.
  */
 import { reviseTarget } from "./targets.mjs";
 
@@ -30,6 +31,11 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
+ * A pull request as GET /api/prs returns it.
+ * @typedef {{ number: number, title: string, url: string, state: string, headRefName: string }} Pr
+ */
+
+/**
  * An item's idea: a local idea file, or the GitHub issue the draft came from.
  * @typedef {{ kind: "local", file: string, path: string, title: string, text: string }
  *   | { kind: "issue", number: number, title: string | null, url: string | null }} Idea
@@ -53,11 +59,12 @@ import { reviseTarget } from "./targets.mjs";
  *   of: number,
  *   lint: { missing: string[], warnings: string[] } | null,
  *   run: PartRun | null,
+ *   pr: { number: number, url: string, state: string } | null,
  * }} Part
  */
 
 /**
- * @typedef {"idea" | "draft" | "posted" | "built"} Stage
+ * @typedef {"idea" | "draft" | "posted" | "built" | "merged"} Stage
  * @typedef {{ key: string, idea: Idea | null, parts: Part[], stage: Stage }} WorkItem
  */
 
@@ -83,13 +90,14 @@ const partRun = (run) => ({
 });
 
 /**
- * An item's stage: idea with no draft, draft while a part has no issue,
- * built once a part has a run, else posted.
+ * An item's stage: idea with no draft, merged once every part's PR is merged,
+ * built once a part has a run, draft while a part has no issue, else posted.
  * @param {Part[]} parts
  * @returns {Stage}
  */
 const stageOf = (parts) => {
   if (!parts.length) return "idea";
+  if (parts.every((p) => p.pr?.state === "MERGED")) return "merged";
   if (parts.some((p) => p.run)) return "built";
   if (parts.some((p) => p.file && !p.issue)) return "draft";
   return "posted";
@@ -99,10 +107,12 @@ const stageOf = (parts) => {
  * One item per piece of work: each draft (a split's parts grouped under part
  * 1's key) with its idea and each part's newest run; then each local idea and
  * each open GitHub issue with no draft; then each run whose issue has no draft.
- * @param {{ ideas: Ideas, packets: import("./targets.mjs").Packet[], runs: Run[] }} sources
+ * A part's PR is the newest PR from its run's branch or, failing that, the
+ * newest from a `factory/<issue>-` branch.
+ * @param {{ ideas: Ideas, packets: import("./targets.mjs").Packet[], runs: Run[], prs?: Pr[] }} sources
  * @returns {WorkItem[]}
  */
-export function workItems({ ideas, packets, runs }) {
+export function workItems({ ideas, packets, runs, prs = [] }) {
   const local = ideas?.local ?? [];
   const issues = ideas?.issues ?? [];
   // The repository's issue URL prefix, from any issue URL we have, to link an issue by number.
@@ -116,6 +126,20 @@ export function workItems({ ideas, packets, runs }) {
     const n = run.issue?.number;
     if (n != null && !newest.has(n)) newest.set(n, run);
   }
+
+  /** PRs newest (highest number) first. */
+  const byNumber = [...prs].sort((a, b) => b.number - a.number);
+  /**
+   * @param {number | null} issue
+   * @param {Run | undefined} run
+   * @returns {Part["pr"]}
+   */
+  const prOf = (issue, run) => {
+    const pr =
+      (run?.branch ? byNumber.find((p) => p.headRefName === run.branch) : undefined) ??
+      (issue ? byNumber.find((p) => p.headRefName.startsWith(`factory/${issue}-`)) : undefined);
+    return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
+  };
 
   /** @param {number | null} n */
   const issueUrl = (n) =>
@@ -137,6 +161,7 @@ export function workItems({ ideas, packets, runs }) {
       of: p.of,
       lint: { missing: p.missing ?? [], warnings: p.warnings ?? [] },
       run: run ? partRun(run) : null,
+      pr: prOf(p.issue, run),
     };
     drafts.set(key, [...(drafts.get(key) ?? []), part]);
   }
@@ -201,11 +226,12 @@ export function workItems({ ideas, packets, runs }) {
       of: 1,
       lint: null,
       run: partRun(run),
+      pr: prOf(n, run),
     };
     if (existing && !existing.parts.length) {
       // an open issue listed as having no draft here, built from another checkout
       existing.parts = [part];
-      existing.stage = "built";
+      existing.stage = stageOf(existing.parts);
     } else if (!existing)
       items.push({
         key,
@@ -216,29 +242,33 @@ export function workItems({ ideas, packets, runs }) {
           url: run.issue?.url ?? null,
         },
         parts: [part],
-        stage: "built",
+        stage: stageOf([part]),
       });
   }
   // A run with no issue in its record still shows, by its directory.
   for (const run of runs)
-    if (!run.issue)
-      items.push({
-        key: run.dir,
-        idea: null,
-        parts: [
-          {
-            file: null,
-            path: null,
-            title: run.dir,
-            issue: null,
-            issueUrl: null,
-            part: 1,
-            of: 1,
-            lint: null,
-            run: partRun(run),
-          },
-        ],
-        stage: "built",
-      });
+    if (!run.issue) {
+      /** @type {Part} */
+      const part = {
+        file: null,
+        path: null,
+        title: run.dir,
+        issue: null,
+        issueUrl: null,
+        part: 1,
+        of: 1,
+        lint: null,
+        run: partRun(run),
+        pr: prOf(null, run),
+      };
+      items.push({ key: run.dir, idea: null, parts: [part], stage: stageOf([part]) });
+    }
   return items;
 }
+
+/**
+ * The items the Work list shows: all but the merged ones, in order.
+ * @param {WorkItem[]} items
+ * @returns {WorkItem[]}
+ */
+export const listedItems = (items) => items.filter((item) => item.stage !== "merged");

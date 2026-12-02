@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.mjs";
 import { reviseTarget } from "./targets.mjs";
-import { workItems } from "./work.mjs";
+import { listedItems, workItems } from "./work.mjs";
 
 /** A draft's lint result as a mark: ✗ for empty sections, ! for warnings, else ✓. */
 function Lint({ lint }) {
@@ -29,21 +29,44 @@ function Issue({ part }) {
   );
 }
 
-/** A part's latest run: its state, reasons, cost and PR link. */
-function RunCell({ run }) {
-  if (!run) return null;
+/** A part's PR: #number linking to it, with its state as a badge. */
+function PrCell({ pr }) {
+  if (!pr) return null;
+  return (
+    <span className="pr">
+      <a href={pr.url} target="_blank" rel="noreferrer">
+        #{pr.number}
+      </a>{" "}
+      <span className={`badge pr-${pr.state}`}>{pr.state}</span>
+    </span>
+  );
+}
+
+/**
+ * A part's latest run (state, reasons, cost) and its PR, or the search for
+ * the run branch's PRs when no PR was found.
+ */
+function RunCell({ run, pr }) {
+  if (!run) return pr ? <PrCell pr={pr} /> : null;
   return (
     <span className="run">
       <span className={`state ${run.state}`}>{run.state}</span>
       {run.reasons.length > 0 && <span className="muted"> {run.reasons.join("; ")}</span>}
       <span> ${Number(run.cost).toFixed(2)}</span>
-      {run.prs && (
+      {pr ? (
         <>
           {" "}
-          <a href={run.prs} target="_blank" rel="noreferrer">
-            PR
-          </a>
+          <PrCell pr={pr} />
         </>
+      ) : (
+        run.prs && (
+          <>
+            {" "}
+            <a href={run.prs} target="_blank" rel="noreferrer">
+              PR
+            </a>
+          </>
+        )
       )}
     </span>
   );
@@ -102,7 +125,7 @@ function PartPanel({ part, item, start, onRevise, onBuild, onSaved, setError }) 
       <h4>
         {part.file ?? `#${part.issue ?? ""} (no draft here)`}
         {part.of > 1 ? ` · part ${part.part} of ${part.of}` : ""} · <Issue part={part} />{" "}
-        <RunCell run={part.run} />
+        <RunCell run={part.run} pr={part.pr} />
       </h4>
       {part.lint?.missing.length > 0 && (
         <p className="error">✗ empty: {part.lint.missing.join(", ")}</p>
@@ -152,21 +175,31 @@ export function Work({ initialKey, onStart, onRevise, onBuild }) {
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
-    Promise.all([api("/api/ideas"), api("/api/packets"), api("/api/runs")])
-      .then(([ideas, packets, runs]) => setSources({ ideas, packets, runs }))
+    // Without the PRs nothing is merged, so nothing is hidden and the rest still lists.
+    const prs = api("/api/prs").catch((e) => ({
+      prs: [],
+      prsError: `could not list the GitHub pull requests: ${e.message}`,
+    }));
+    Promise.all([api("/api/ideas"), api("/api/packets"), api("/api/runs"), prs])
+      .then(([ideas, packets, runs, prList]) =>
+        setSources({ ideas, packets, runs, prs: prList.prs, prsError: prList.prsError }),
+      )
       .catch((e) => setError(e.message));
   }, []);
   useEffect(load, [load]);
 
   const start = (spec) => onStart(spec).catch((e) => setError(e.message));
-  const items = sources ? workItems(sources) : [];
-  const current = items.find((i) => i.key === open);
+  const all = sources ? workItems(sources) : [];
+  // An item whose PRs are all merged is left out of the list, but still opens by key.
+  const items = listedItems(all);
+  const current = all.find((i) => i.key === open);
 
   return (
     <section>
       <h2>Work</h2>
       {error && <p className="error">{error}</p>}
       {sources?.ideas.issuesError && <p className="error">{sources.ideas.issuesError}</p>}
+      {sources?.prsError && <p className="error">{sources.prsError}</p>}
       <table className="list work">
         <thead>
           <tr>
@@ -193,7 +226,7 @@ export function Work({ initialKey, onStart, onRevise, onBuild }) {
                     {part.file && <span title={part.path}>{part.title || part.file}</span>}{" "}
                     <Issue part={part} />
                     {part.of > 1 && <span className="muted"> {`${part.part} of ${part.of}`}</span>}{" "}
-                    <Lint lint={part.lint} /> <RunCell run={part.run} />
+                    <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
                   </div>
                 ))}
               </td>
