@@ -449,3 +449,8 @@ button.dismiss {
 .inline-form.confirm {
   border-color: var(--wait);
 }
+.update {
+  border-left: 3px solid var(--accent);
+  padding: 0.25rem 0.5rem;
+  font-size: 0.9em;
+}

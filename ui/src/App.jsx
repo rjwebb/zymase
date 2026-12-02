@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, hasToken } from "./api.mjs";
+import { api, hasToken, watchServer } from "./api.mjs";
 import { anyDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
@@ -50,6 +50,28 @@ export function App() {
   const previous = useRef(null);
   // The hash of the screen on show, to put back when a move away is cancelled.
   const shown = useRef(window.location.hash);
+  // The update `zymase ui --watch` will restart into, and whether the server
+  // has restarted under a page that could not reload (a draft had unsaved edits).
+  const [update, setUpdate] = useState(null);
+  const [restarted, setRestarted] = useState(false);
+  const serverId = useRef(null);
+
+  useEffect(
+    () =>
+      watchServer((server) => {
+        if (serverId.current === null) serverId.current = server.id;
+        else if (server.id !== serverId.current) {
+          // A new server, with new code: reload into it, unless that drops unsaved edits.
+          if (!anyDirty()) {
+            window.location.reload();
+            return;
+          }
+          setRestarted(true);
+        }
+        setUpdate(server.update);
+      }),
+    [],
+  );
 
   const navigate = useCallback((next, { replace = false } = {}) => {
     const hash = routeHash(next);
@@ -169,6 +191,22 @@ export function App() {
           <button type="button" className="link small" onClick={askPermission}>
             Notify me when a job waits or ends
           </button>
+        )}
+        {restarted ? (
+          <p className="update">
+            zymase restarted with new code.{" "}
+            <button type="button" className="link small" onClick={() => window.location.reload()}>
+              Reload
+            </button>{" "}
+            once your draft is saved.
+          </p>
+        ) : (
+          update && (
+            <p className="update">
+              <code>{update.commit}</code> {update.subject} is built. zymase restarts into it once
+              no job is running or waiting{waiting ? "; answer the waiting ones" : ""}.
+            </p>
+          )
         )}
         <ErrorNote message={error} onDismiss={() => setError("")} />
         <div className="heading">

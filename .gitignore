@@ -8,3 +8,4 @@ coverage/
 .factory/runs/
 .pnpm-store/
 ui/dist/
+ui/dist.*/

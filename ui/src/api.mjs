@@ -67,3 +67,17 @@ export function watchGithub(onChanged) {
 
 /** Asks the server to fetch the issues and PRs from GitHub again. */
 export const refreshGithub = () => api("/api/github/refresh", { method: "POST" });
+
+/**
+ * Calls `onServer` with { id, update } (GET /api/server/events in
+ * lib/ui-server.mjs) when the page connects, each time the pending update
+ * changes, and again after the server restarts, when EventSource reconnects
+ * by itself; until the returned function is called.
+ * @param {(server: { id: string, update: { commit: string, subject: string } | null }) => void} onServer
+ * @returns {() => void}
+ */
+export function watchServer(onServer) {
+  const source = new EventSource(`/api/server/events?token=${encodeURIComponent(token)}`);
+  source.addEventListener("server", (e) => onServer(JSON.parse(e.data)));
+  return () => source.close();
+}
