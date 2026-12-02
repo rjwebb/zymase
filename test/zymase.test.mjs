@@ -284,3 +284,95 @@ describe("the bundle ID on drafts", () => {
     expect(c.bodies()).not.toContain(id);
   });
 });
+
+describe("the bundle ID on build runs", () => {
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
+  const id = "1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d";
+  /** @type {string[]} */
+  const made = [];
+  afterAll(() => {
+    for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const body = [
+    ["What happens", "Opening `/x` shows a raw code."],
+    ["Why", "`lib/x.mjs` passes the code through."],
+    ["Suggested fix", "Map the code to a sentence."],
+    ["Scope", "`lib/x.mjs`"],
+    ["Non-goals", "The rest of the flow."],
+    ["Reproduction", "`pnpm exec vitest run test/x.test.mjs` fails."],
+    ["Validation", "`pnpm run test` passes."],
+    ["No-op rules", "Stop if the page already shows a sentence."],
+    ["Found by", "A test."],
+  ]
+    .map(([name, text]) => `## ${name}\n\n${text}\n`)
+    .join("\n");
+
+  /**
+   * A git checkout in a temporary directory with stand-ins for `gh` (which
+   * shows open issue #12 with a complete packet) and `pnpm`.
+   */
+  function checkout() {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-build-"));
+    made.push(dir);
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    mkdirSync(root);
+    mkdirSync(bin);
+    spawnSync("git", ["init", "-q"], { cwd: root });
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    const issue = {
+      number: 12,
+      title: "Dead links show a raw code",
+      body,
+      state: "OPEN",
+      labels: [],
+      url: "https://github.com/o/r/issues/12",
+      comments: [],
+    };
+    writeFileSync(path.join(dir, "issue.json"), JSON.stringify(issue));
+    writeFileSync(
+      path.join(bin, "gh"),
+      [
+        "#!/bin/sh",
+        `if [ "$1" = repo ]; then echo '{"nameWithOwner":"o/r"}'; exit 0; fi`,
+        `if [ "$1" = issue ] && [ "$2" = view ]; then cat "${path.join(dir, "issue.json")}"; exit 0; fi`,
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    writeFileSync(path.join(bin, "pnpm"), `#!/bin/sh\necho "${dir}/store/v3"\n`, { mode: 0o755 });
+    const run = (...args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
+        timeout: 20_000,
+      });
+    return { root, run };
+  }
+
+  it("prints the ID of the issue's local draft on a dry run, and writes no bundle", () => {
+    const c = checkout();
+    const packets = path.join(c.root, ".factory", "packets");
+    mkdirSync(packets, { recursive: true });
+    writeFileSync(
+      path.join(packets, "dead-links.md"),
+      `<!-- factory-packet bundle=${id} issue=12 -->\n# Dead links show a raw code\n\n${body}`,
+    );
+    const r = c.run("build", "12", "--dry-run");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`bundle: ${id}`);
+    expect(r.stdout).toContain("branch: factory/12-1a2b3c4d-dead-links-show-a-raw-code");
+    expect(existsSync(path.join(c.root, ".factory", "bundles"))).toBe(false);
+  });
+
+  it("says a dry run of an issue with no bundle would mint one, and mints none", () => {
+    const c = checkout();
+    const r = c.run("build", "12", "--dry-run");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("would mint a bundle");
+    expect(existsSync(path.join(c.root, ".factory", "bundles"))).toBe(false);
+  });
+});

@@ -123,10 +123,23 @@ worktree or session.
    on different copies), a Scope that names no path in backticks, or a Scope
    glob that begins with `*` (it matches a file in every directory) is
    `ESCALATE`. No session runs.
-2. It makes a worktree, `.claude/worktrees/factory-<n>`, on a new
-   `factory/<n>-<slug>` branch from `origin/main`, and installs dependencies.
-   The `factory/` prefix is the station's alone, so it never touches a branch
-   you made. An earlier run's worktree, or a local `factory/<n>-…` branch for
+
+   The run belongs to the issue's bundle (see "Writing task packets"), found
+   locally: the bundle ID in the marker of a draft in `.factory/packets/` for
+   issue `n`, else the bundle that grew from or holds the issue. An issue
+   with none, such as one written by hand, is not an error: once the run
+   gets past step 1 the station mints a bundle for it, whose idea is the
+   issue (`{ "issue": n }`). The bundle's record lists the run directory in
+   `runs`. `--dry-run` prints the ID as `bundle: <id>`, or says it would mint
+   a bundle, and writes no bundle record.
+2. It makes a worktree, `.claude/worktrees/factory-<n>-<id8>`, on a new
+   `factory/<n>-<id8>-<slug>` branch from `origin/main`, and installs
+   dependencies. `<id8>` is the first 8 hex characters of the bundle ID; the
+   bundle's record lists the branch in `branches` and the worktree in
+   `worktrees`. The `factory/` prefix is the station's alone, so it never touches a branch
+   you made. An earlier run's worktree (`.claude/worktrees/factory-<n>` or
+   `factory-<n>-…`, so one from before the names carried the ID is found
+   too), or a local `factory/<n>-…` branch for
    the same issue number, stops the run with exit 1 and a message naming them.
    `--force` removes them first: the worktree with `git worktree remove
    --force` (discarding any uncommitted work in it) and each branch with `git
@@ -259,12 +272,18 @@ worktree or session.
 6. The issue, the session's events, each check's output, `evidence.md` and
    `result.json` go to `.factory/runs/<n>-<time>/`, with the issue's images in
    its `images/` and the list of them (URL, source, and the file or why it was
-   skipped) in `issue.json`. With `--post`, a `PR_READY` run, or an `ESCALATE`
+   skipped) in `issue.json`. `issue.json` and `result.json` carry the run's
+   `bundle` ID (null only for a run that ended in step 1 with no bundle
+   found), and the `images/` directory, when there are images, holds a
+   `.zymase-bundle` file with it. With `--post`, a `PR_READY` run, or an `ESCALATE`
    with commits, is pushed and opened as a draft PR with the evidence as its
-   description; any other run comments on the issue. The issue gets a
+   description, and the PR's number is added to the bundle's `prs`; any other
+   run comments on the issue. The issue gets a
    `factory:<state>` label either way. The evidence ends with the operator
    steps the config's `operatorSteps` command lists as pending, as a
-   checklist to do before the merge.
+   checklist to do before the merge. Bundles are local: the build writes no
+   bundle ID to GitHub (not in the PR's title or body, a comment, the issue's
+   body or a label), apart from the `<id8>` in the branch's name.
    With `--force`, a run with a PR to open first closes the earlier run's open
    PRs ("Superseded by a new factory run."), since GitHub opens no second PR
    from the same head, pushes with `--force-with-lease`, opens the new PR,
@@ -286,7 +305,7 @@ downloads nothing), and the session's command line, rules and prompt; with
 <usd>` caps the run's spend across the session and its repair rounds (default
 5): each turn gets what is left, and no repair round starts once it is spent.
 `--model` picks the model. The worktree stays for inspection; `git worktree
-remove .claude/worktrees/factory-<n>` when done, or rerun the issue with
+remove .claude/worktrees/factory-<n>-<id8>` when done, or rerun the issue with
 `--force` after revising its packet. Uses your Claude Code and `gh` logins.
 
 `pnpm exec zymase build --help` prints the overview and the options. The issue
