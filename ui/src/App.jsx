@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, hasToken, watchServer } from "./api.mjs";
+import { api, watchServer } from "./api.mjs";
 import { anyDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
@@ -157,16 +157,6 @@ export function App() {
   const spent = totalCost(list);
   const finished = list.some((j) => j.state === "done");
   const now = Date.now();
-
-  if (!hasToken())
-    return (
-      <main className="empty">
-        <h1>zymase</h1>
-        <p>
-          Open the URL <code>zymase ui</code> printed, with its <code>?token=</code>.
-        </p>
-      </main>
-    );
 
   return (
     <div className="layout">

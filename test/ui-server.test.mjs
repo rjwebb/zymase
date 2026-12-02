@@ -11,7 +11,6 @@ import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-const token = "test-token";
 const port = 4747;
 const host = `127.0.0.1:${port}`;
 
@@ -26,7 +25,7 @@ function setup(runner, distDir = path.join(here, "fixtures", "no-such-dist")) {
   const gh = () => {
     throw new Error("no gh in these tests");
   };
-  const app = createApp({ repoRoot, jobs, token, distDir, port, gh });
+  const app = createApp({ repoRoot, jobs, distDir, port, gh });
   /**
    * @param {string} url
    * @param {{ method?: string, body?: any, headers?: Record<string, string> }} [init]
@@ -36,7 +35,6 @@ function setup(runner, distDir = path.join(here, "fixtures", "no-such-dist")) {
       method: init.method ?? "GET",
       headers: {
         host,
-        "x-zymase-token": token,
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
         ...init.headers,
       },
@@ -79,17 +77,15 @@ describe("the zymase ui server", () => {
     expect(await (await request("/api/jobs")).json()).toEqual([]);
   });
 
-  it("refuses an API request without the token, and one with a foreign Host", async () => {
-    const { request } = setup(async () => 0);
-    const noToken = await request("/api/jobs", { headers: { "x-zymase-token": "" } });
-    expect(noToken.status).toBe(401);
-    const wrongToken = await request("/api/jobs", { headers: { "x-zymase-token": "nope" } });
-    expect(wrongToken.status).toBe(401);
-    const foreign = await request("/api/jobs", { headers: { host: "evil.example:4747" } });
-    expect(foreign.status).toBe(403);
-    const ok = await request("/api/jobs");
+  it("serves an API request with no token, and refuses one with a foreign Host", async () => {
+    const { app } = setup(async () => 0);
+    const ok = await app.request("/api/jobs", { headers: { host } });
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual([]);
+    const viaLocalhost = await app.request("/api/jobs", { headers: { host: `localhost:${port}` } });
+    expect(viaLocalhost.status).toBe(200);
+    const foreign = await app.request("/api/jobs", { headers: { host: "evil.example:4747" } });
+    expect(foreign.status).toBe(403);
   });
 
   it("runs a job that asks questions, takes the answers and streams its events", async () => {
@@ -135,9 +131,7 @@ describe("the zymase ui server", () => {
     });
     expect(again.status).toBe(409);
 
-    const stream = await request(`/api/jobs/${job.id}/events?token=${token}`, {
-      headers: { "x-zymase-token": "" },
-    });
+    const stream = await request(`/api/jobs/${job.id}/events`);
     expect(stream.status).toBe(200);
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
     expect(sseEvents(await stream.text()).map((e) => e.type)).toEqual([
@@ -193,17 +187,17 @@ describe("the zymase ui server", () => {
 
   it("serves the built app from distDir, with index.html for unknown paths", async () => {
     const { request } = setup(async () => 0, path.join(here, "fixtures", "ui-dist"));
-    const root = await request("/", { headers: { "x-zymase-token": "" } });
+    const root = await request("/");
     expect(root.status).toBe(200);
     expect(await root.text()).toContain("fixture app");
-    const deep = await request("/jobs/3", { headers: { "x-zymase-token": "" } });
+    const deep = await request("/jobs/3");
     expect(deep.status).toBe(200);
     expect(await deep.text()).toContain("fixture app");
   });
 
   it("serves a placeholder page when the app is not built", async () => {
     const { request } = setup(async () => 0);
-    const root = await request("/", { headers: { "x-zymase-token": "" } });
+    const root = await request("/");
     expect(root.status).toBe(200);
     expect(await root.text()).toContain("pnpm run build:ui");
   });
@@ -277,7 +271,7 @@ describe("the zymase ui ideas routes", () => {
     calls.length = 0;
     const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-ideas-"));
     const jobs = createJobs({ runner: async () => 0 });
-    const app = createApp({ repoRoot: root, jobs, token, port, gh });
+    const app = createApp({ repoRoot: root, jobs, port, gh });
     /**
      * @param {string} url
      * @param {{ method?: string, body?: any, headers?: Record<string, string> }} [init]
@@ -287,7 +281,6 @@ describe("the zymase ui ideas routes", () => {
         method: init.method ?? "GET",
         headers: {
           host,
-          "x-zymase-token": token,
           ...(init.body === undefined ? {} : { "content-type": "application/json" }),
           ...init.headers,
         },
@@ -420,20 +413,6 @@ describe("the zymase ui ideas routes", () => {
     expect(listed.issuesError).toContain("not logged in");
   });
 
-  it("refuses both routes without the token", async () => {
-    const { root, request } = ideasSetup(workingGh);
-    const list = await request("/api/ideas", { headers: { "x-zymase-token": "" } });
-    expect(list.status).toBe(401);
-    const write = await request("/api/ideas", {
-      method: "POST",
-      body: { text: "Add a dark mode" },
-      headers: { "x-zymase-token": "" },
-    });
-    expect(write.status).toBe(401);
-    expect(existsSync(path.join(root, ".factory", "ideas"))).toBe(false);
-    expect(calls).toEqual([]);
-  });
-
   it("lists the factory/ PRs with their state, from one gh pr list", async () => {
     const { request } = ideasSetup(workingGh);
     const res = await request("/api/prs");
@@ -483,21 +462,11 @@ describe("the zymase ui ideas routes", () => {
     const body = await res.json();
     expect(body.issuesError).toContain("could not list the GitHub issues");
     expect(body.prsError).toContain("could not list the GitHub pull requests");
-    const refused = await request("/api/github/refresh", {
-      method: "POST",
-      headers: { "x-zymase-token": "" },
-    });
-    expect(refused.status).toBe(401);
   });
 
   it("streams a changed event when the GitHub copy changes", async () => {
     const { request } = ideasSetup(workingGh);
-    const refused = await request("/api/github/events", { headers: { "x-zymase-token": "" } });
-    expect(refused.status).toBe(401);
-
-    const stream = await request(`/api/github/events?token=${token}`, {
-      headers: { "x-zymase-token": "" },
-    });
+    const stream = await request("/api/github/events");
     expect(stream.status).toBe(200);
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
     const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
@@ -517,8 +486,8 @@ describe("the zymase ui ideas routes", () => {
     calls.length = 0;
     const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-ideas-"));
     const jobs = createJobs({ runner: async () => 0 });
-    const app = createApp({ repoRoot: root, jobs, token, port, gh: workingGh });
-    const headers = { host, "x-zymase-token": token, "content-type": "application/json" };
+    const app = createApp({ repoRoot: root, jobs, port, gh: workingGh });
+    const headers = { host, "content-type": "application/json" };
     await app.request("/api/ideas", { headers });
     const started = await app.request("/api/jobs", {
       method: "POST",
@@ -653,13 +622,6 @@ describe("the zymase ui ideas routes", () => {
     expect(calls).toEqual([]);
     expect(existsSync(path.join(root, ".factory", "bundles"))).toBe(false);
   });
-
-  it("refuses the PRs route without the token", async () => {
-    const { request } = ideasSetup(workingGh);
-    const res = await request("/api/prs", { headers: { "x-zymase-token": "" } });
-    expect(res.status).toBe(401);
-    expect(calls).toEqual([]);
-  });
 });
 
 describe("the server's identity and pending update", () => {
@@ -669,10 +631,8 @@ describe("the server's identity and pending update", () => {
     const gh = () => {
       throw new Error("no gh in these tests");
     };
-    const app = createApp({ repoRoot, jobs, token, port, gh, server });
-    const refused = await app.request("/api/server/events", { headers: { host } });
-    expect(refused.status).toBe(401);
-    const stream = await app.request(`/api/server/events?token=${token}`, { headers: { host } });
+    const app = createApp({ repoRoot, jobs, port, gh, server });
+    const stream = await app.request("/api/server/events", { headers: { host } });
     expect(stream.status).toBe(200);
     const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
     const decoder = new TextDecoder();
