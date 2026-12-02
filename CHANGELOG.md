@@ -2,6 +2,18 @@
 
 ## 0.3.0 (unreleased)
 
+- Local ideas and drafts can carry images. Put PNG, JPEG, GIF or WebP files
+  (at most 10, 10 MB each) in `.factory/ideas/<key>.images/` and
+  `zymase draft .factory/ideas/<key>.md` copies them into
+  `.factory/packets/<key>.images/`, lists them in the prompt ("The idea holds
+  n images") and says on stderr that it uses them as references. `revise`
+  lists every image in the draft's images directory in its prompt, so images
+  added after drafting reach the session. Local images are references for
+  `draft` and `revise` only: `post` does not upload them to GitHub, so the
+  `zymase build` session does not see them. `lib/packet.mjs` has helpers to
+  list, add (checked by their bytes, size and count) and remove them
+  (README.md "Drafting packets").
+
 - In the web UI each bundle has a view of its own at `#/bundle/<id>` (its
   key for a bundle with no ID), opened from its idea's title on the Bundles
   list, and showing just that bundle: its ID, idea, parts, editors and

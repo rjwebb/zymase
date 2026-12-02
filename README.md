@@ -424,6 +424,15 @@ from the file's text, without its bundle line, and files the draft under the fil
 stage is read from that draft. The idea file is kept after drafting and
 posting. Any other target is an issue number or a description, as before.
 
+An idea can carry images, such as screenshots or mockups, in
+`.factory/ideas/<key>.images/`, next to `<key>.md`: PNG, JPEG, GIF or WebP
+files, at most 10 MB each and 10 per idea (helpers that list, add and remove
+them, naming added files `image-<n>.<ext>`, are in `lib/packet.mjs`). There is
+no `idea` option for them; put the files there yourself. Like the idea, they
+are ignored by git. Local images are references for the `draft` and `revise`
+sessions only: `post` does not upload them to GitHub, so the posted issue and
+the `zymase build` session do not see them.
+
 `draft` runs one headless Claude Code session on the current checkout. It may
 read the code, the specs and the history and run tests with
 `pnpm --filter <package> test`, `pnpm --filter <package> exec vitest`,
@@ -456,7 +465,14 @@ round) and `--model` work as for `zymase build`; `--force` drafts over an existi
 file. For an issue, `draft` downloads the images in its body and comments into
 `.factory/packets/<issue>.images/` and the session opens them with `Read`,
 with the same limits as `zymase build`'s (GitHub-hosted only, at most 10, 10 MB
-each, a failed download only warns). A draft from a description has no images.
+each, a failed download only warns). For an idea file, `draft` empties
+`.factory/packets/<key>.images/`, copies the images in
+`.factory/ideas/<key>.images/` into it (the first 10; one over 10 MB is
+skipped with a warning), lists them at the end of the prompt ("The idea holds
+n images", with each file), and prints on stderr that it is using them as
+references for drafting and that they are not uploaded to GitHub; with no
+idea images the directory is removed and the prompt has no note. A draft from
+a plain description has no images.
 
 One packet is one pull request, so when an issue holds changes that can each
 be merged on its own, the session splits it into one packet per change, all
@@ -496,8 +512,14 @@ It resumes the draft's drafting session (the last one in the draft's session
 log, `.factory/packets/<key>.jsonl`) with the comment and the draft file as
 it stands, so hand edits to the file are kept, and writes the revised draft
 back. Any questions the comment opens are asked as in `draft`'s rounds, then
-it prints the lint. The resumed session can still open the issue's images in
-`.factory/packets/<key>.images/`, which `revise` does not download again.
+it prints the lint. When the draft's images directory,
+`.factory/packets/<key>.images/`, holds images, `revise` lets the session
+read it and lists every image file there at the end of its prompt, asking the
+session to open any it has not seen, so images added to the directory after
+drafting reach it too. An issue's images there are the ones `draft`
+downloaded; `revise` does not download them again. As with an idea's,
+images added to a draft by hand are references for its sessions only and are
+not uploaded by `post`.
 `--budget`, `--model` and `--no-ask` work as for `draft`.
 A draft whose session cannot be resumed is drafted again with
 `pnpm exec zymase draft <issue> --force`, or for a draft with no issue
@@ -551,8 +573,9 @@ Every draft's artifacts carry its bundle's ID and are listed in its record:
 - The drafting session log, `.factory/packets/<key>.jsonl`, starts with the
   line `{"type":"zymase_bundle","bundle":"<id>"}`, written once (a session
   resumed from the log skips it), and is added to `logs`.
-- An issue's images directory, `.factory/packets/<issue>.images/`, holds a
-  `.zymase-bundle` file with the ID, and is added to `images`.
+- A draft's images directory, `.factory/packets/<key>.images/` (an issue's
+  downloaded images, or an idea's copied ones), holds a `.zymase-bundle` file
+  with the ID, and is added to `images`.
 - `post` first gives a draft with no ID one (from the same sources), written
   into its marker, adds each part's file to `packets` and each issue it opens
   or updates to `issues`. The marker is not part of the posted body: posted

@@ -14,19 +14,25 @@ import {
   SECTION_ORDER,
 } from "../lib/factory.mjs";
 import {
+  addLocalImage,
+  copyLocalImages,
   DRAFT_SCHEMA,
   draftBundle,
   draftKey,
   firstPartPath,
   ideaStage,
+  imagesDirFor,
   lastSessionId,
   lint,
   listIdeas,
+  listLocalImages,
+  localImagesAllowed,
   packetSessionTools,
   partPath,
   partRefProblems,
   partRefs,
   readDraft,
+  removeLocalImage,
   renderDraft,
   resolveParts,
   sessionLogStamp,
@@ -717,5 +723,125 @@ describe("packet's arguments", () => {
       expect(r.stderr).toContain(`${partPath(first, 2)}: "Scope" empty`);
       expect(r.stdout).not.toContain("open a new issue");
     });
+  });
+});
+
+describe("local images", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
+  const GIF = Buffer.from("GIF89a\x01\x00", "latin1");
+  const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
+  const root = mkdtempSync(path.join(tmpdir(), "packet-images-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  let n = 0;
+  const freshDir = () => path.join(root, `dir-${++n}`);
+
+  it("puts an idea's or a draft's images next to its file", () => {
+    expect(imagesDirFor("/r/.factory/ideas/add-a-dark-mode.md")).toBe(
+      "/r/.factory/ideas/add-a-dark-mode.images",
+    );
+    expect(imagesDirFor("/r/.factory/packets/12.md")).toBe("/r/.factory/packets/12.images");
+  });
+
+  it("lists the image files in a directory, sorted, and nothing for a missing one", () => {
+    const dir = freshDir();
+    expect(listLocalImages(dir)).toEqual([]);
+    mkdirSync(dir);
+    for (const name of ["image-10.png", "image-2.jpg", "image-1.gif", "b.webp", "a.jpeg"])
+      writeFileSync(path.join(dir, name), PNG);
+    writeFileSync(path.join(dir, ".zymase-bundle"), "x\n");
+    writeFileSync(path.join(dir, "notes.txt"), "x");
+    mkdirSync(path.join(dir, "sub.png"));
+    expect(listLocalImages(dir)).toEqual(
+      ["a.jpeg", "b.webp", "image-1.gif", "image-2.jpg", "image-10.png"].map((f) =>
+        path.join(dir, f),
+      ),
+    );
+  });
+
+  it("adds PNG, JPEG, GIF and WebP images as image-<n>.<ext>, by their bytes", () => {
+    const dir = freshDir();
+    expect(addLocalImage(dir, "shot.png", PNG)).toBe(path.join(dir, "image-1.png"));
+    expect(addLocalImage(dir, "photo.jpeg", JPEG)).toBe(path.join(dir, "image-2.jpg"));
+    expect(addLocalImage(dir, "anim.gif", GIF)).toBe(path.join(dir, "image-3.gif"));
+    expect(addLocalImage(dir, "pic", WEBP)).toBe(path.join(dir, "image-4.webp"));
+    // named by its bytes, not its extension
+    expect(addLocalImage(dir, "really-a-png.jpg", PNG)).toBe(path.join(dir, "image-5.png"));
+    expect(readdirSync(dir).sort()).toEqual([
+      "image-1.png",
+      "image-2.jpg",
+      "image-3.gif",
+      "image-4.webp",
+      "image-5.png",
+    ]);
+  });
+
+  it("does not reuse a removed image's number", () => {
+    const dir = freshDir();
+    addLocalImage(dir, "a.png", PNG);
+    addLocalImage(dir, "b.png", PNG);
+    removeLocalImage(dir, "image-1.png");
+    expect(addLocalImage(dir, "c.png", PNG)).toBe(path.join(dir, "image-3.png"));
+  });
+
+  it("refuses a file that is not an image of an allowed type, even named .png", () => {
+    const dir = freshDir();
+    expect(() => addLocalImage(dir, "notes.png", Buffer.from("just some text"))).toThrow(
+      /not a PNG, JPEG, GIF or WebP image/,
+    );
+    expect(listLocalImages(dir)).toEqual([]);
+  });
+
+  it("refuses an image over 10 MB", () => {
+    const dir = freshDir();
+    const big = Buffer.concat([PNG, Buffer.alloc(11 * 1024 * 1024)]);
+    expect(() => addLocalImage(dir, "big.png", big)).toThrow(/larger than 10 MB/);
+    expect(listLocalImages(dir)).toEqual([]);
+  });
+
+  it("refuses an 11th image", () => {
+    const dir = freshDir();
+    for (let i = 0; i < 10; i++) addLocalImage(dir, `${i}.png`, PNG);
+    expect(() => addLocalImage(dir, "eleventh.png", PNG)).toThrow(/already 10 images/);
+    expect(listLocalImages(dir)).toHaveLength(10);
+  });
+
+  it("removes one image, and refuses a name that is not image-<n>.<ext>", () => {
+    const dir = freshDir();
+    addLocalImage(dir, "a.png", PNG);
+    writeFileSync(path.join(root, "x.png"), PNG);
+    expect(() => removeLocalImage(dir, "../x.png")).toThrow(/not an image file name/);
+    expect(existsSync(path.join(root, "x.png"))).toBe(true);
+    expect(() => removeLocalImage(dir, "image-1.png/../../x.png")).toThrow(
+      /not an image file name/,
+    );
+    expect(() => removeLocalImage(dir, "image-9.png")).toThrow(/no image image-9.png/);
+    removeLocalImage(dir, "image-1.png");
+    expect(listLocalImages(dir)).toEqual([]);
+  });
+
+  it("copies an idea's images beside its draft, emptying the draft's directory first", () => {
+    const from = freshDir();
+    const to = freshDir();
+    addLocalImage(from, "a.png", PNG);
+    addLocalImage(from, "b.jpg", JPEG);
+    mkdirSync(to);
+    writeFileSync(path.join(to, "image-7.png"), PNG);
+    expect(copyLocalImages(from, to)).toEqual({
+      files: [path.join(to, "image-1.png"), path.join(to, "image-2.jpg")],
+      skipped: [],
+    });
+    expect(readdirSync(to).sort()).toEqual(["image-1.png", "image-2.jpg"]);
+    // no idea images: the stale directory goes
+    expect(copyLocalImages(freshDir(), to)).toEqual({ files: [], skipped: [] });
+    expect(existsSync(to)).toBe(false);
+  });
+
+  it("allows local images except on a draft of a GitHub issue", () => {
+    expect(localImagesAllowed("/r/.factory/packets/12.md")).toBe(false);
+    expect(localImagesAllowed("/r/.factory/packets/12-2.md")).toBe(false);
+    expect(localImagesAllowed("12.md")).toBe(false);
+    expect(localImagesAllowed("/r/.factory/packets/add-a-dark-mode.md")).toBe(true);
+    expect(localImagesAllowed("/r/.factory/ideas/add-a-dark-mode.md")).toBe(true);
   });
 });
