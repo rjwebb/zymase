@@ -510,9 +510,9 @@ empties the job list. A failed install or build keeps the running server.
 pnpm exec zymase ui --watch      # restart on each pull of the zymase checkout
 ```
 
-The screens. Each has its own address (`#/work`, `#/work/<key>`, `#/new`,
-`#/new/<command>?target=…`, `#/job/<id>`), so a reload keeps the screen, Back
-and Forward move between screens, and a job or a piece of work can be linked
+The screens. Each has its own address (`#/work`, `#/work/<key>`,
+`#/job/<id>`), so a reload keeps the screen, Back and Forward move between
+screens, and a job or a piece of work can be linked
 to. With no address the app opens a job that is waiting for you, if there is
 one, and Work otherwise.
 
@@ -553,11 +553,6 @@ one, and Work otherwise.
   question (keep a split, or post every part of one) has yes and no buttons
   with the default picked out and focused. `--no-ask` (the "ask" box) prints
   the questions instead, as at the terminal.
-- **New job**: a tab per subcommand, with the arguments and options of
-  `zymase <subcommand> --help`. The check, post, revise and build tabs list
-  the drafts in `.factory/packets/` they can act on (build only the posted
-  ones), with each one's file, title, issue and part; clicking one fills the
-  target, which can still be typed.
 - **Work**: one row per piece of work, joining an idea to its draft and its
   runs: each draft in `.factory/packets/` (a split's parts grouped under its
   first part's key), with the local idea `.factory/ideas/<key>.md` it was

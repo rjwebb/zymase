@@ -5,7 +5,6 @@ import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
 import { JobView } from "./JobView.jsx";
 import { failed, jobChanges, jobStatus, notice, totalCost } from "./jobs.mjs";
-import { NewJob } from "./NewJob.jsx";
 import { parseRoute, routeHash } from "./route.mjs";
 import { Work } from "./Work.jsx";
 
@@ -174,18 +173,12 @@ export function App() {
       <nav className="sidebar">
         <h1>zymase</h1>
         <div className="nav">
-          {[
-            ["work", "Work"],
-            ["new", "New job"],
-          ].map(([screen, label]) => (
-            <a
-              key={screen}
-              className={`button ${view?.screen === screen ? "active" : ""}`}
-              href={routeHash({ screen })}
-            >
-              {label}
-            </a>
-          ))}
+          <a
+            className={`button ${view?.screen === "work" ? "active" : ""}`}
+            href={routeHash({ screen: "work" })}
+          >
+            Work
+          </a>
         </div>
         {permission === "default" && (
           <button type="button" className="link small" onClick={askPermission}>
@@ -250,13 +243,6 @@ export function App() {
             loaded={jobs !== null}
             id={view.id}
             onChanged={refresh}
-            onStart={startJob}
-          />
-        )}
-        {view?.screen === "new" && (
-          <NewJob
-            key={JSON.stringify([view.command ?? null, view.target ?? null])}
-            preset={view}
             onStart={startJob}
           />
         )}
