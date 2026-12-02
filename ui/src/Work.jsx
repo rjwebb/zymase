@@ -675,6 +675,7 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
       <ErrorNote message={error} onDismiss={() => setError("")} />
       <ErrorNote message={sources?.ideas.issuesError} />
       <ErrorNote message={sources?.prsError} />
+      {sources?.ideas.syncError && <p className="sync-notice">{sources.ideas.syncError}</p>}
       <NewIdea
         onAdded={(key) => {
           load();

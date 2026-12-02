@@ -622,6 +622,27 @@ When `gh` fails, the copy keeps the lists it last had and records the error.
 The Work screen listens on `GET /api/github/events` while open and reloads
 its list each time the copy changes.
 
+The copy is kept in sync with GitHub through webhook events: once listening,
+`zymase ui` runs `gh webhook forward --repo=<owner/name>
+--events=issues,pull_request --url=http://127.0.0.1:<port>/webhook/github
+--secret=<random>`, which creates a repository webhook and forwards its
+deliveries to the server, signed with a secret made at each start. An issue
+opened, closed, edited or relabelled, or a PR opened, merged or closed, on
+GitHub changes the copy, and open Work pages update without a reload. It
+fetches the copy once more when the forwarder starts, so nothing changed
+before it connected is missed. It needs:
+
+- the [gh-webhook](https://github.com/cli/gh-webhook) extension, installed
+  with `gh extension install cli/gh-webhook`;
+- admin rights on the repository, to create its webhook;
+- no other `gh webhook forward` running for the repository, as GitHub allows
+  one at a time (a second `zymase ui` on the same repository goes without).
+
+Without them the forwarder fails, the Work screen shows why (`syncError` on
+`GET /api/ideas` and `GET /api/prs`), and the copy is kept as before: fetched
+at the first request, after `post` and `build` jobs and on "Refresh from
+GitHub". The forwarder stops with the server.
+
 The API, all under the token:
 
 | Route                         | What it does                                                                 |
@@ -640,6 +661,13 @@ The API, all under the token:
 | `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events (token by `?token=`): a `changed` event each time the server's copy of the issues and PRs changes |
+
+Outside the token, one route takes the forwarder's deliveries (the `Host`
+check still applies):
+
+| Route                         | What it does                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `POST /webhook/github`        | a GitHub webhook delivery, signed in `X-Hub-Signature-256` with the secret made at start (401 when the signature is missing or wrong, checked before the body is read as JSON; 404 when the server has no secret); `issues` and `pull_request` events change the copy, `ping` and other events change nothing (204), a malformed body gets 400 |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with

@@ -175,6 +175,19 @@ away from the terminal that started them.
 - **Job history is in memory only.** The job list goes when the server stops;
   drafts in `.factory/packets/` and run records in `.factory/runs/` stay on
   disk and are read from there. Cancelling a running job is left out.
+- **GitHub's changes come through `gh webhook forward`.** The server's copy
+  of the open issues and `factory/` PRs (rjwebb/zymase#30) is kept in sync
+  from webhook deliveries (rjwebb/zymase#31), which the gh CLI's
+  `gh webhook forward` (the `cli/gh-webhook` extension) brings from a
+  repository webhook to a localhost route, `POST /webhook/github`, signed
+  with a secret made at each start. So the server still listens on
+  `127.0.0.1` only, with no public endpoint, tunnel service or GitHub App,
+  and takes no request outside the token that is not signed with that
+  secret; the copy stays in memory. The costs, accepted: the operator
+  installs the extension and needs admin rights on the repository, and only
+  one forwarder can run per repository. Without it the copy is fetched as
+  before (at the first request, after post and build jobs, on Refresh), with
+  no timer, and the Work screen says the sync is off.
 
 ## zymase ui stops jobs, and keeps its screen in the address
 

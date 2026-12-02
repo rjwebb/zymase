@@ -1,4 +1,5 @@
 // @ts-check
+import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -552,5 +553,174 @@ describe("the server's identity and pending update", () => {
     expect(idleLater).not.toHaveBeenCalled();
     release();
     await vi.waitFor(() => expect(idleLater).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("the zymase ui GitHub webhook route", () => {
+  /** The gh calls the stub saw. */
+  /** @type {string[][]} */
+  const calls = [];
+  const gh = (/** @type {string[]} */ ...args) => {
+    calls.push(args);
+    if (args[0] === "repo" && args[1] === "view") return JSON.stringify({ nameWithOwner: "o/r" });
+    if (args[0] === "issue" && args[1] === "list") return JSON.stringify(ISSUES);
+    if (args[0] === "pr" && args[1] === "list") return JSON.stringify(PRS);
+    throw new Error(`unexpected gh ${args.join(" ")}`);
+  };
+
+  /**
+   * An app over a fresh checkout with the webhook secret `secret` (none when
+   * empty), its GitHub copy fetched once and the gh calls then forgotten.
+   * @param {string} [secret]
+   */
+  async function hookSetup(secret = "s") {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-hook-"));
+    const jobs = createJobs({ runner: async () => 0 });
+    const app = createApp({
+      repoRoot: root,
+      jobs,
+      token,
+      port,
+      gh,
+      ...(secret ? { webhookSecret: secret } : {}),
+    });
+    /** @param {string} url */
+    const get = (url) => app.request(url, { headers: { host, "x-zymase-token": token } });
+    /** @param {string} url */
+    const api = async (url) => (await get(url)).json();
+    await api("/api/ideas");
+    calls.length = 0;
+    /**
+     * Posts a delivery, signed with `signWith` (the secret by default; null for none).
+     * @param {string} event
+     * @param {any} payload
+     * @param {string | null} [signWith]
+     */
+    const deliver = (event, payload, signWith = "s") => {
+      const body = typeof payload === "string" ? payload : JSON.stringify(payload);
+      /** @type {Record<string, string>} */
+      const headers = { host, "x-github-event": event, "content-type": "application/json" };
+      if (signWith !== null)
+        headers["x-hub-signature-256"] =
+          `sha256=${createHmac("sha256", signWith).update(body).digest("hex")}`;
+      return app.request("/webhook/github", { method: "POST", headers, body });
+    };
+    return { get, api, deliver };
+  }
+
+  /**
+   * An open issue as a webhook payload gives it.
+   * @param {number} number
+   * @param {string[]} [labels]
+   */
+  const issue = (number, labels = []) => ({
+    number,
+    title: `Issue ${number}`,
+    html_url: `https://github.com/o/r/issues/${number}`,
+    state: "open",
+    labels: labels.map((name) => ({ name, color: "ffffff" })),
+  });
+
+  it("adds an opened issue to GET /api/ideas from a signed delivery", async () => {
+    const { api, deliver } = await hookSetup();
+    const res = await deliver("issues", { action: "opened", issue: issue(4) });
+    expect(res.status).toBe(204);
+    const listed = await api("/api/ideas");
+    expect(listed.issues).toContainEqual({
+      number: 4,
+      title: "Issue 4",
+      url: "https://github.com/o/r/issues/4",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a missing or wrong signature, changing nothing", async () => {
+    const { api, deliver } = await hookSetup();
+    const opened = { action: "opened", issue: issue(4) };
+    expect((await deliver("issues", opened, null)).status).toBe(401);
+    expect((await deliver("issues", opened, "wrong")).status).toBe(401);
+    expect((await deliver("issues", "not json", null)).status).toBe(401);
+    const listed = await api("/api/ideas");
+    expect(listed.issues.map((/** @type {any} */ i) => i.number)).toEqual([1, 3]);
+    expect(calls).toEqual([]);
+  });
+
+  it("removes a closed issue, hides a factory-labelled one, and ignores a PR's issue", async () => {
+    const { api, deliver } = await hookSetup();
+    const numbers = async () =>
+      (await api("/api/ideas")).issues.map((/** @type {any} */ i) => i.number);
+    await deliver("issues", { action: "opened", issue: issue(4) });
+    await deliver("issues", { action: "opened", issue: issue(5) });
+    expect(await numbers()).toEqual([5, 4, 1, 3]);
+    await deliver("issues", { action: "closed", issue: { ...issue(4), state: "closed" } });
+    expect(await numbers()).toEqual([5, 1, 3]);
+    await deliver("issues", { action: "labeled", issue: issue(5, ["factory"]) });
+    expect(await numbers()).toEqual([1, 3]);
+    await deliver("issues", {
+      action: "opened",
+      issue: { ...issue(6), pull_request: { url: "https://api.github.com/x" } },
+    });
+    expect(await numbers()).toEqual([1, 3]);
+    expect(calls).toEqual([]);
+  });
+
+  it("shows a merged PR as MERGED in GET /api/prs", async () => {
+    const { api, deliver } = await hookSetup();
+    const res = await deliver("pull_request", {
+      action: "closed",
+      pull_request: {
+        number: 11,
+        title: "Fix it",
+        html_url: "https://github.com/o/r/pull/11",
+        state: "closed",
+        merged: true,
+        head: { ref: "factory/3-fix-it" },
+      },
+    });
+    expect(res.status).toBe(204);
+    const { prs } = await api("/api/prs");
+    expect(prs.find((/** @type {any} */ p) => p.number === 11)).toEqual({
+      number: 11,
+      title: "Fix it",
+      url: "https://github.com/o/r/pull/11",
+      state: "MERGED",
+      headRefName: "factory/3-fix-it",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("answers ping and other events with 204, and a malformed body with 400", async () => {
+    const { deliver } = await hookSetup();
+    expect((await deliver("ping", { zen: "Keep it simple." })).status).toBe(204);
+    expect((await deliver("push", { ref: "refs/heads/main" })).status).toBe(204);
+    expect((await deliver("issues", "not json")).status).toBe(400);
+    expect((await deliver("issues", { action: "opened" })).status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it("sends a changed event on GET /api/github/events for a signed delivery", async () => {
+    const { get, deliver } = await hookSetup();
+    const stream = await get(`/api/github/events?token=${token}`);
+    expect(stream.status).toBe(200);
+    const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
+    await deliver("issues", { action: "opened", issue: issue(4) });
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("event: changed")) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+    }
+    expect(text).toContain("event: changed");
+    await reader.cancel();
+    expect(calls).toEqual([]);
+  });
+
+  it("answers 404 without a webhook secret", async () => {
+    const { api, deliver } = await hookSetup("");
+    const res = await deliver("issues", { action: "opened", issue: issue(4) });
+    expect(res.status).toBe(404);
+    const listed = await api("/api/ideas");
+    expect(listed.issues.map((/** @type {any} */ i) => i.number)).toEqual([1, 3]);
   });
 });

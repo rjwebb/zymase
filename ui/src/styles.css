@@ -204,6 +204,11 @@ button.danger {
 .error {
   color: var(--bad);
 }
+/* The GitHub copy is not kept in sync (the webhook forwarder failed); Refresh still works. */
+.sync-notice {
+  color: var(--muted);
+  font-size: 0.9em;
+}
 .items {
   flex: 1;
   min-height: 0;

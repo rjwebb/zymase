@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` keeps its copy of the open issues and `factory/` PRs in sync
+  with GitHub: it runs `gh webhook forward` (the `cli/gh-webhook` extension)
+  for the repository's `issues` and `pull_request` events, which deliver to
+  the new signed route `POST /webhook/github`, and open Work pages update
+  live. It needs the extension, admin rights on the repository and no other
+  forwarder for it; without them the Work screen says the sync is off
+  (`syncError` on `GET /api/ideas` and `GET /api/prs`) and the copy is
+  fetched as before.
+
 - `zymase ui`'s Work screen offers every subcommand's options in place
   (`ui/src/options.mjs`), so New job is no longer needed from there:
   "Draft…" has ask, model and budget; Revise adds model and budget; Post
