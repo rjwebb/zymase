@@ -708,9 +708,11 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
   rest still listed); and each run whose issue has no draft here, keyed by the
   issue. "New idea" opens a box that adds a local idea to `.factory/ideas/`,
-  as `zymase idea "..."` does, and opens its view. A row shows the idea (its
-  title links to the bundle's view; an issue's `#n` links to GitHub) and the
-  bundle's key, then each
+  as `zymase idea "..."` does, and opens its view; images picked in its
+  file input (PNG, JPEG, GIF or WebP) are uploaded to the idea's
+  `.factory/ideas/<key>.images/` once it is written. A row shows the idea (its
+  title links to the bundle's view; an issue's `#n` links to GitHub), with
+  its image count when it has images, and the bundle's key, then each
   part's title, issue link, part n of m and lint result (the empty sections by
   name, and the warnings in a list that opens), the part's latest run (state,
   reasons and cost), and its
@@ -779,6 +781,21 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   again, Check, Revise, Post or Build, and its drafts are shown read-only.
   "Unarchive" clears `archived`, giving back the stage its parts give it and
   its actions; it does not reopen the issues, and the view says so.
+  Images: under a local idea's text, and in each open part with a draft, the
+  view shows the idea's or the draft's images as thumbnails (each opens at
+  full size), each with Remove, and "Add images" uploads more (PNG, JPEG,
+  GIF or WebP, at most 10 MB each and 10 per idea or draft; a refused file is
+  shown as an error and adds none of the files picked with it). A later part
+  of a split shows its first part's images, which every part shares. Draft
+  copies an idea's images beside its draft, and draft and revise show a
+  draft's images to their session. Uploaded images are references for draft
+  and revise only: they are not uploaded to GitHub, so they do not reach the
+  posted issue or the build session, and the screen says so beside every
+  upload input. A draft of a GitHub issue (`<n>.md`, `<n>-<m>.md`) takes no
+  uploads, as `zymase draft <issue> --force` downloads its images again from
+  the issue: its images are shown with no Remove or "Add images", and a line
+  saying they come from the issue. An archived bundle's images are shown
+  read-only.
 
 The open issues and the `factory/` PRs are not fetched on each page load:
 the server keeps a copy of them in its memory (never on disk; it goes when
@@ -817,13 +834,18 @@ The API:
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
 | `POST /api/jobs/:id/stop`     | stop a running or waiting job, which ends with exit code 130; 409 once it has ended |
 | `POST /api/jobs/:id/answers`  | `{ answers: string[] }` or `{ confirm: boolean }`; 409 when the job is not waiting |
-| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part and lint result |
+| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result and `images` (the count of their images) |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) |
 | `GET /api/bundles`            | `{ bundles }`: the bundle records in `.factory/bundles/`, a file that cannot be read left out |
 | `POST /api/bundles/archive`   | `{ id, archived }` or `{ issue, archived }` (`archived` true or false): archive or unarchive the bundle as `zymase archive` and `zymase unarchive` do (`archiveBundle` in `lib/archive.mjs`), minting a record with `idea: { issue }` for an issue with no bundle when archiving, and give `{ bundle, closed, errors }`; the closed issues leave the server's copy. 404 when there is no such bundle, 400 for a malformed ID or any other body |
-| `GET /api/ideas`              | `{ local, issues, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null) and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
+| `GET /api/ideas`              | `{ local, issues, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null), stage (`idea`, `draft`, or `posted` with its `issue`) and `images` (the count of its images), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
+| `GET /api/ideas/:file/images` | `{ images: [{ name, url }] }`: the idea's images in `.factory/ideas/<key>.images/`; 400 for a name with a path separator, `..` or no `.md` ending, 404 when the idea does not exist |
+| `POST /api/ideas/:file/images` | multipart, one or more `image` fields: add each as `image-<n>.<ext>` (`addLocalImage` in `lib/packet.mjs`), all or none, and give the list (201); 400 with why for a file that is not a PNG, JPEG, GIF or WebP image, one over 10 MB, an 11th image, or no `image` field; 413 for a body over 10 images of 10 MB. The images are references for draft and revise only, not uploaded to GitHub |
+| `GET /api/ideas/:file/images/:name` | the image's bytes, with its content type and `x-content-type-options: nosniff`; 400 for a name with a path separator or `..`, 404 for no such image |
+| `DELETE /api/ideas/:file/images/:name` | remove the image and give the list |
+| `GET`, `POST /api/packets/:file/images`, `GET`, `DELETE /api/packets/:file/images/:name` | the same for a draft's images in `.factory/packets/<key>.images/`, a later part of a split (`<key>-<n>.md`) using its first part's; for a draft of an issue (`<n>.md`, `<n>-<m>.md`) `POST` and `DELETE` give 400 (`a draft of issue #<n> takes its images from the issue; add them there`), while `GET` still lists and serves its images |
 | `GET /api/prs`                | `{ prs, prsError?, syncError? }` (`syncError`: why `gh webhook forward` is not running, so the copy is not kept in sync): the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events: a `changed` event each time the server's copy of the issues and PRs changes |

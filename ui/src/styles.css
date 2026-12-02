@@ -565,3 +565,33 @@ dialog.edit-dialog textarea {
   box-sizing: border-box;
   resize: none;
 }
+
+/* An idea's or a draft's images: thumbnails, each with Remove, and "Add images". */
+.images {
+  margin: 0.5rem 0;
+}
+.images .thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+.images .thumbs li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.images .thumbs img {
+  display: block;
+  max-width: 8rem;
+  max-height: 6rem;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.add-images p {
+  margin: 0.25rem 0 0;
+}

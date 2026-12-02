@@ -280,7 +280,7 @@ describe("the zymase ui ideas routes", () => {
     const app = createApp({ repoRoot: root, jobs, port, gh, ...options });
     /**
      * @param {string} url
-     * @param {{ method?: string, body?: any, raw?: string, headers?: Record<string, string> }} [init]
+     * @param {{ method?: string, body?: any, raw?: string, form?: FormData, headers?: Record<string, string> }} [init]
      */
     const request = (url, init = {}) =>
       app.request(url, {
@@ -292,6 +292,7 @@ describe("the zymase ui ideas routes", () => {
         },
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
         ...(init.raw === undefined ? {} : { body: init.raw }),
+        ...(init.form === undefined ? {} : { body: init.form }),
       });
     return { root, request };
   }
@@ -386,6 +387,7 @@ describe("the zymase ui ideas routes", () => {
         text: "Add a dark mode\n",
         bundle,
         stage: "idea",
+        images: 0,
       },
     ]);
     expect(isBundleId(bundle)).toBe(true);
@@ -628,6 +630,193 @@ describe("the zymase ui ideas routes", () => {
       expect((await post(bad)).status, JSON.stringify(bad)).toBe(400);
     expect(calls).toEqual([]);
     expect(existsSync(path.join(root, ".factory", "bundles"))).toBe(false);
+  });
+
+  describe("images", () => {
+    /** The first bytes of a PNG, which is all addLocalImage reads the type from. */
+    const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const png = (name = "shot.png") => new File([PNG], name, { type: "image/png" });
+    /** A multipart body with each file as an `image` field. */
+    const form = (/** @type {File[]} */ ...files) => {
+      const f = new FormData();
+      for (const file of files) f.append("image", file);
+      return f;
+    };
+    /** An app over a fresh checkout with the idea "Add a dark mode" written. */
+    async function withIdea() {
+      const setup = ideasSetup(workingGh);
+      const made = await setup.request("/api/ideas", {
+        method: "POST",
+        body: { text: "Add a dark mode" },
+      });
+      expect(made.status).toBe(201);
+      return setup;
+    }
+    /**
+     * Writes the draft `file` into .factory/packets/.
+     * @param {string} root
+     * @param {string} file
+     * @param {any} draft
+     */
+    function writePacket(root, file, draft) {
+      const dir = path.join(root, ".factory", "packets");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, file), renderDraft(draft));
+    }
+
+    it("uploads an image to an idea, lists it, serves it and deletes it", async () => {
+      const { root, request } = await withIdea();
+      const base = "/api/ideas/add-a-dark-mode.md/images";
+      const url = `${base}/image-1.png`;
+      const up = await request(base, { method: "POST", form: form(png()) });
+      expect(up.status).toBe(201);
+      expect(await up.json()).toEqual({ images: [{ name: "image-1.png", url }] });
+      const file = path.join(root, ".factory", "ideas", "add-a-dark-mode.images", "image-1.png");
+      expect(readFileSync(file)).toEqual(Buffer.from(PNG));
+
+      expect(await (await request(base)).json()).toEqual({
+        images: [{ name: "image-1.png", url }],
+      });
+      const ideas = await (await request("/api/ideas")).json();
+      expect(ideas.local[0].images).toBe(1);
+
+      const served = await request(url);
+      expect(served.status).toBe(200);
+      expect(served.headers.get("content-type")).toBe("image/png");
+      expect(served.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(Buffer.from(await served.arrayBuffer())).toEqual(Buffer.from(PNG));
+
+      const gone = await request(url, { method: "DELETE" });
+      expect(gone.status).toBe(200);
+      expect(await gone.json()).toEqual({ images: [] });
+      expect(existsSync(file)).toBe(false);
+      expect((await request(url)).status).toBe(404);
+      expect((await request(url, { method: "DELETE" })).status).toBe(404);
+    });
+
+    it("refuses a file that is not an image, an 11th image, and a body with no image", async () => {
+      const { root, request } = await withIdea();
+      const base = "/api/ideas/add-a-dark-mode.md/images";
+      const fake = new File(["not a png"], "fake.png", { type: "image/png" });
+      const bad = await request(base, { method: "POST", form: form(fake) });
+      expect(bad.status).toBe(400);
+      expect((await bad.json()).error).toBe("fake.png is not a PNG, JPEG, GIF or WebP image");
+      expect(existsSync(path.join(root, ".factory", "ideas", "add-a-dark-mode.images"))).toBe(
+        false,
+      );
+
+      // A request with a bad file among good ones adds none of them.
+      const mixed = await request(base, { method: "POST", form: form(png(), fake) });
+      expect(mixed.status).toBe(400);
+      expect((await (await request(base)).json()).images).toEqual([]);
+
+      const ten = await request(base, {
+        method: "POST",
+        form: form(...Array.from({ length: 10 }, (_, i) => png(`s${i}.png`))),
+      });
+      expect(ten.status).toBe(201);
+      expect((await ten.json()).images).toHaveLength(10);
+      const eleventh = await request(base, { method: "POST", form: form(png("more.png")) });
+      expect(eleventh.status).toBe(400);
+      expect((await eleventh.json()).error).toBe(
+        "more.png is not added: there are already 10 images",
+      );
+      expect((await (await request(base)).json()).images).toHaveLength(10);
+
+      const none = await request(base, { method: "POST", form: new FormData() });
+      expect(none.status).toBe(400);
+      const json = await request(base, { method: "POST", body: { image: "x" } });
+      expect(json.status).toBe(400);
+    });
+
+    it("gives 404 for a missing idea or draft", async () => {
+      const { request } = await withIdea();
+      for (const base of ["/api/ideas/no-such-idea.md/images", "/api/packets/no-such.md/images"]) {
+        expect((await request(base)).status).toBe(404);
+        expect((await request(base, { method: "POST", form: form(png()) })).status).toBe(404);
+        expect((await request(`${base}/image-1.png`)).status).toBe(404);
+      }
+    });
+
+    it("refuses a file or image name that would leave its directory", async () => {
+      const { root, request } = await withIdea();
+      writeFileSync(path.join(root, "secret.png"), PNG);
+      for (const url of [
+        "/api/ideas/..%2F..%2Fsecret.md/images",
+        "/api/ideas/..md/images",
+        "/api/packets/..%2Fideas%2Fadd-a-dark-mode.md/images",
+      ]) {
+        const r = await request(url);
+        expect(r.status, url).toBe(400);
+        const posted = await request(url, { method: "POST", form: form(png()) });
+        expect(posted.status, url).toBe(400);
+      }
+      for (const name of ["..%2F..%2F..%2Fsecret.png", "..png", "..%5C..%5Csecret.png"]) {
+        const url = `/api/ideas/add-a-dark-mode.md/images/${name}`;
+        expect((await request(url)).status, url).toBe(400);
+        expect((await request(url, { method: "DELETE" })).status, url).toBe(400);
+      }
+      expect(existsSync(path.join(root, "secret.png"))).toBe(true);
+    });
+
+    it("gives 403 for a request from another Host, as for every /api route", async () => {
+      const { request } = await withIdea();
+      const base = "/api/ideas/add-a-dark-mode.md/images";
+      const foreign = { host: "evil.example:4747" };
+      expect((await request(base, { headers: foreign })).status).toBe(403);
+      const up = await request(base, { method: "POST", form: form(png()), headers: foreign });
+      expect(up.status).toBe(403);
+      expect((await (await request(base)).json()).images).toEqual([]);
+    });
+
+    it("uploads to a draft with no issue, its later parts sharing its images", async () => {
+      const { root, request } = ideasSetup(workingGh);
+      writePacket(root, "some-idea.md", { title: "Some idea", sections: {}, part: 1, of: 2 });
+      writePacket(root, "some-idea-2.md", { title: "More", sections: {}, part: 2, of: 2 });
+      const base = "/api/packets/some-idea.md/images";
+      const up = await request(base, { method: "POST", form: form(png()) });
+      expect(up.status).toBe(201);
+      expect(await up.json()).toEqual({
+        images: [{ name: "image-1.png", url: `${base}/image-1.png` }],
+      });
+      const file = path.join(root, ".factory", "packets", "some-idea.images", "image-1.png");
+      expect(existsSync(file)).toBe(true);
+      expect(await (await request("/api/packets/some-idea-2.md/images")).json()).toEqual({
+        images: [{ name: "image-1.png", url: "/api/packets/some-idea-2.md/images/image-1.png" }],
+      });
+      const served = await request("/api/packets/some-idea-2.md/images/image-1.png");
+      expect(served.headers.get("content-type")).toBe("image/png");
+      const packets = await (await request("/api/packets")).json();
+      expect(Object.fromEntries(packets.map((/** @type {any} */ p) => [p.file, p.images]))).toEqual(
+        { "some-idea.md": 1, "some-idea-2.md": 1 },
+      );
+      expect((await request(`${base}/image-1.png`, { method: "DELETE" })).status).toBe(200);
+      expect(existsSync(file)).toBe(false);
+    });
+
+    it("lists and serves a draft of an issue's images, but takes no upload or delete", async () => {
+      const { root, request } = ideasSetup(workingGh);
+      writePacket(root, "12.md", { title: "From #12", sections: {}, issue: 12 });
+      const dir = path.join(root, ".factory", "packets", "12.images");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "image-1.png"), PNG);
+      const base = "/api/packets/12.md/images";
+      const message = "a draft of issue #12 takes its images from the issue; add them there";
+
+      const up = await request(base, { method: "POST", form: form(png()) });
+      expect(up.status).toBe(400);
+      expect((await up.json()).error).toBe(message);
+      const del = await request(`${base}/image-1.png`, { method: "DELETE" });
+      expect(del.status).toBe(400);
+      expect((await del.json()).error).toBe(message);
+
+      expect(await (await request(base)).json()).toEqual({
+        images: [{ name: "image-1.png", url: `${base}/image-1.png` }],
+      });
+      expect((await request(`${base}/image-1.png`)).status).toBe(200);
+      expect(existsSync(path.join(dir, "image-1.png"))).toBe(true);
+      expect(existsSync(path.join(dir, "image-2.png"))).toBe(false);
+    });
   });
 
   describe("POST /webhook/github", () => {

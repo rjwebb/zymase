@@ -1,12 +1,125 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, archiveBundle, bundleRecords, refreshGithub, watchGithub } from "./api.mjs";
+import {
+  api,
+  archiveBundle,
+  bundleRecords,
+  imagesPath,
+  imageUrl,
+  refreshGithub,
+  upload,
+  watchGithub,
+} from "./api.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { Markdown } from "./Markdown.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
-import { bundles, bundlesAt, DEFAULT_STAGES, findBundle, STAGES, stageCounts } from "./work.mjs";
+import {
+  bundles,
+  bundlesAt,
+  DEFAULT_STAGES,
+  findBundle,
+  imagesFromIssue,
+  STAGES,
+  stageCounts,
+} from "./work.mjs";
+
+/** The image types an upload takes, as the server checks them. */
+const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
+
+/** What an uploaded image is for, said beside every upload input. */
+const IMAGE_NOTE =
+  "Images are references for drafting and revising only; they are not uploaded to GitHub.";
+
+/** "1 image" or "n images". */
+const imagesCount = (n) => `${n} ${n === 1 ? "image" : "images"}`;
+
+/**
+ * An idea's or a draft's images (`path`: its images route) as thumbnails,
+ * each opening at full size. Unless `readOnly`, each has Remove, and "Add
+ * images" uploads more, with IMAGE_NOTE beside it; `note` is said instead
+ * when read-only. `version` reads the list again; `onChanged` is called after
+ * an upload or a removal. Errors go to `setError`.
+ */
+function Images({ path, readOnly = false, note = "", version, onChanged, setError }) {
+  const [images, setImages] = useState(null);
+  // Bumped on each change, so a re-added image-1.png is not shown from the cache.
+  const [stamp, setStamp] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  // A job that waits or ends (a new `version`) may have copied images in: read the list again,
+  // with the version in the URL so no cached list is taken.
+  useEffect(() => {
+    api(`${path}?v=${version}`)
+      .then((data) => {
+        setImages(data.images);
+        setStamp((s) => s + 1);
+      })
+      .catch((e) => setError(e.message));
+  }, [path, version, setError]);
+
+  const change = async (doIt) => {
+    setBusy(true);
+    try {
+      setImages(await doIt());
+      setStamp((s) => s + 1);
+      onChanged?.();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const add = (event) => {
+    const files = [...event.target.files];
+    event.target.value = "";
+    if (files.length) change(() => upload(path, files));
+  };
+  const remove = (name) =>
+    change(
+      async () => (await api(`${path}/${encodeURIComponent(name)}`, { method: "DELETE" })).images,
+    );
+
+  if (!images || (readOnly && !images.length && !note)) return null;
+  return (
+    <div className="images">
+      {images.length > 0 && (
+        <ul className="thumbs">
+          {images.map((image) => (
+            <li key={image.name}>
+              <a href={imageUrl(image.url, stamp)} target="_blank" rel="noreferrer">
+                <img src={imageUrl(image.url, stamp)} alt={image.name} />
+              </a>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="small"
+                  disabled={busy}
+                  onClick={() => remove(image.name)}
+                  aria-label={`Remove ${image.name}`}
+                >
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {readOnly ? (
+        note && <p className="muted small">{note}</p>
+      ) : (
+        <div className="add-images">
+          <label>
+            Add images{" "}
+            <input type="file" accept={IMAGE_ACCEPT} multiple disabled={busy} onChange={add} />
+          </label>
+          <p className="muted small">{IMAGE_NOTE}</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * A draft's lint result: the empty sections by name, the warnings in a list
@@ -613,6 +726,7 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
   const target = part.file ? reviseTarget(part.file, part.part) : "";
   const canBuild = (bundle.stage === "posted" || bundle.stage === "built") && part.issue;
   const archived = bundle.stage === "archived";
+  const fromIssue = part.file ? imagesFromIssue(part.file) : null;
   const toggle = (name) => setAction(action === name ? null : name);
 
   const lintProblems = part.lint && (part.lint.missing.length > 0 || part.lint.warnings.length > 0);
@@ -665,6 +779,20 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
           saveThenStart={saveThenStart}
           start={start}
           onEdit={() => setEditing(true)}
+        />
+      )}
+      {open && part.file && (
+        <Images
+          path={imagesPath("packets", part.file)}
+          readOnly={archived || fromIssue !== null}
+          note={
+            fromIssue !== null
+              ? `These images come from issue #${fromIssue}; add any there, as uploads are not taken for a draft of an issue.`
+              : ""
+          }
+          version={version}
+          onChanged={onSaved}
+          setError={setError}
         />
       )}
       {part.file && text !== null && <Markdown text={text} className="draft" />}
@@ -775,20 +903,36 @@ function PartButtons({
   );
 }
 
-/** A box to write a new idea into .factory/ideas/; the written idea opens. */
+/**
+ * A box to write a new idea into .factory/ideas/, with images uploaded to it
+ * once it is written; the written idea opens. When its images are refused,
+ * the idea stays written and the box says why instead of opening it.
+ */
 function NewIdea({ onAdded }) {
   const [text, setText] = useState("");
+  const [files, setFiles] = useState([]);
   const [error, setError] = useState("");
+  const fileInput = useRef(null);
   const add = async (event) => {
     event.preventDefault();
+    let idea;
     try {
-      const idea = await api("/api/ideas", { method: "POST", body: { text } });
-      setText("");
-      setError("");
-      onAdded(idea.file.replace(/\.md$/, ""));
+      idea = await api("/api/ideas", { method: "POST", body: { text } });
     } catch (e) {
       setError(e.message);
+      return;
     }
+    setText("");
+    setFiles([]);
+    if (fileInput.current) fileInput.current.value = "";
+    try {
+      if (files.length) await upload(imagesPath("ideas", idea.file), files);
+    } catch (e) {
+      setError(`${idea.path} is written, but its images were not added: ${e.message}`);
+      return;
+    }
+    setError("");
+    onAdded(idea.file.replace(/\.md$/, ""));
   };
   return (
     <details className="new-idea">
@@ -801,6 +945,19 @@ function NewIdea({ onAdded }) {
           placeholder="What should change, and why"
           aria-label="New idea"
         />
+        <div className="add-images">
+          <label>
+            Images{" "}
+            <input
+              ref={fileInput}
+              type="file"
+              accept={IMAGE_ACCEPT}
+              multiple
+              onChange={(e) => setFiles([...e.target.files])}
+            />
+          </label>
+          <p className="muted small">{IMAGE_NOTE}</p>
+        </div>
         <div className="buttons">
           <button type="submit" className="primary" disabled={!text.trim()}>
             Add idea
@@ -954,6 +1111,9 @@ export function Work({ onAdded, jobsVersion }) {
                     idea={bundle.idea}
                     href={routeHash({ screen: "bundle", key: bundle.key })}
                   />
+                  {bundle.idea?.kind === "local" && bundle.idea.images > 0 && (
+                    <span className="muted small"> · {imagesCount(bundle.idea.images)}</span>
+                  )}
                 </div>
                 <div className="muted small">{bundle.key}</div>
               </td>
@@ -1044,6 +1204,13 @@ export function BundleView({ bundleKey, onStart, jobsVersion }) {
             <>
               <p className="muted">{current.idea.path}</p>
               <pre className="prose">{current.idea.text}</pre>
+              <Images
+                path={imagesPath("ideas", current.idea.file)}
+                readOnly={current.stage === "archived"}
+                version={jobsVersion}
+                onChanged={load}
+                setError={setError}
+              />
             </>
           )}
           {current.idea?.kind === "issue" && (
