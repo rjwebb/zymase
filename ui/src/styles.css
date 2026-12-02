@@ -469,3 +469,96 @@ button.dismiss {
   padding: 0.25rem 0.5rem;
   font-size: 0.9em;
 }
+/* A bundle's part: its title line opens its draft, rendered as Markdown. */
+details.part-panel {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.4rem 0.7rem;
+  margin-top: 0.5rem;
+}
+.part-head {
+  cursor: pointer;
+}
+.part-panel[open] > .part-head {
+  margin-bottom: 0.25rem;
+}
+details.part-panel .part-title {
+  font-weight: 600;
+}
+details.part-panel p.small {
+  margin: 0;
+}
+.badge.unsaved {
+  margin-left: 0.5rem;
+  color: var(--wait);
+  border: 1px solid var(--wait);
+}
+.markdown {
+  max-width: 50rem;
+  line-height: 1.45;
+}
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin: 1rem 0 0.4rem;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown pre,
+.markdown blockquote {
+  margin: 0.4rem 0;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 1.5rem;
+}
+.markdown code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+  background: #8882;
+  padding: 0.05rem 0.25rem;
+  border-radius: 3px;
+}
+.markdown pre {
+  background: #8881;
+  padding: 0.5rem;
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.markdown pre code {
+  background: none;
+  padding: 0;
+}
+.markdown blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+  color: var(--muted);
+}
+dialog.edit-dialog {
+  width: min(60rem, 90vw);
+  height: 85vh;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+dialog.edit-dialog::backdrop {
+  background: #0006;
+}
+dialog.edit-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: 100%;
+}
+dialog.edit-dialog h3 {
+  margin: 0;
+}
+dialog.edit-dialog textarea {
+  flex: 1;
+  font-family: ui-monospace, monospace;
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+}

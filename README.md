@@ -737,9 +737,13 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   its bundle" opens the same view, finding the bundle by ID, key, draft file
   or issue number, whatever its stage). The view shows just that bundle: its
   idea's title and stage, a link back to Bundles, "Refresh from GitHub", its
-  bundle ID, the idea's text (or its issue's title and link), each part's
-  line from the row, an editor for each part's draft that saves to its file,
-  and the actions for the stage, each with the
+  bundle ID, the idea's text (or its issue's title and link), and each part
+  in a box that opens from its line (title, part n of m, issue, lint, run and
+  PR), closed at first. An open part shows its actions, then its draft
+  rendered as Markdown (`ui/src/Markdown.jsx`, which makes no raw HTML).
+  "Edit…" opens the draft's text in a dialog: Save writes it to its file,
+  Revert drops the edits, and Close keeps them unsaved, marked on the part's
+  line, with a Save beside "Edit…". The bundle has the actions for the stage, each with the
   options `zymase <subcommand>` takes (model, budget and repairs under an
   "Options" that opens, with the CLI's defaults). At `idea`, "Draft…" opens
   draft's options (ask, model, budget) and starts a `draft` job on the idea's

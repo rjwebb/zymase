@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI a bundle's view shows each part's line once, as the header of
+  a box that opens to the part, closed at first, instead of a list of the
+  lines above the parts. An open part shows its actions first, then its draft
+  rendered as Markdown; "Edit…" opens the text in a dialog with Save, Revert
+  and Close, and a part with unsaved edits says so on its line (README.md
+  "Web UI").
+
 - `zymase ui` no longer prints or requires a token. Its URL is
   `http://127.0.0.1:<port>/`, and the API answers any request whose `Host` is
   `127.0.0.1:<port>` or `localhost:<port>`, with nothing else to send; it

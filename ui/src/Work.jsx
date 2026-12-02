@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, archiveBundle, bundleRecords, refreshGithub, watchGithub } from "./api.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
+import { Markdown } from "./Markdown.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
@@ -495,6 +496,50 @@ function ArchiveControls({ bundle, onDone, setError }) {
 }
 
 /**
+ * A draft's editor, in a modal over the bundle. Save writes the file and
+ * closes; Close (or Esc) keeps unsaved edits, which the part marks "unsaved";
+ * Revert drops them.
+ */
+function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClose }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={dialog} className="edit-dialog" onClose={onClose}>
+      <form
+        method="dialog"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave();
+        }}
+      >
+        <h3>{title}</h3>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-label={`${title} text`}
+        />
+        <div className="buttons">
+          <button type="submit" className="primary" disabled={!dirty}>
+            {dirty ? "Save" : "Saved"}
+          </button>
+          <button type="button" onClick={onRevert} disabled={!dirty}>
+            Revert
+          </button>
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+/**
  * One part of an opened bundle: its editor (when it has a draft here) and its
  * actions. Check, Revise and Post act on the file, so they save unsaved edits
  * first. After each job waits or ends (`version`) the draft is read again: an
@@ -506,6 +551,8 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
   const [saved, setSaved] = useState(null);
   const [onDisk, setOnDisk] = useState(null);
   const [action, setAction] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const dirty = text !== null && text !== saved;
   const id = part.file ?? "";
   const latest = useRef({ text, saved });
@@ -568,16 +615,24 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
   const archived = bundle.stage === "archived";
   const toggle = (name) => setAction(action === name ? null : name);
 
+  const lintProblems = part.lint && (part.lint.missing.length > 0 || part.lint.warnings.length > 0);
+
   return (
-    <div className="editor">
-      <h4>
-        <span title={part.path ?? undefined}>
-          {part.path ?? `#${part.issue ?? ""} (no draft here)`}
+    <details
+      className="editor part-panel"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary className="part-head">
+        <span className="part-title" title={part.path ?? undefined}>
+          {part.title || part.file || `#${part.issue ?? ""} (no draft here)`}
         </span>
-        {part.of > 1 ? ` · part ${part.part} of ${part.of}` : ""} · <Issue part={part} />{" "}
-        <RunCell run={part.run} pr={part.pr} />
-      </h4>
-      {part.lint && (part.lint.missing.length > 0 || part.lint.warnings.length > 0) && (
+        {part.of > 1 && <span className="muted">{` · part ${part.part} of ${part.of}`}</span>} ·{" "}
+        <Issue part={part} /> <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
+        {dirty && <span className="badge unsaved">unsaved</span>}
+      </summary>
+      {part.path && <p className="muted small">{part.path}</p>}
+      {lintProblems && (
         <div className="lint">
           {part.lint.missing.length > 0 && (
             <p className="error">✗ empty: {part.lint.missing.join(", ")}</p>
@@ -597,15 +652,6 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
           </button>
         </div>
       )}
-      {part.file && text !== null && (
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          readOnly={archived}
-          rows={20}
-          aria-label={`${part.file} text`}
-        />
-      )}
       {!archived && (
         <PartButtons
           part={part}
@@ -618,13 +664,29 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
           save={save}
           saveThenStart={saveThenStart}
           start={start}
+          onEdit={() => setEditing(true)}
         />
       )}
-    </div>
+      {part.file && text !== null && <Markdown text={text} className="draft" />}
+      {part.file && text !== null && !archived && (
+        <EditDialog
+          open={editing}
+          title={part.title || part.file}
+          text={text}
+          setText={setText}
+          dirty={dirty}
+          onSave={async () => {
+            if (await save()) setEditing(false);
+          }}
+          onRevert={() => setText(saved)}
+          onClose={() => setEditing(false)}
+        />
+      )}
+    </details>
   );
 }
 
-/** A part's actions: Save, Check, Revise and Post on its draft, and Build on its issue. */
+/** A part's actions: Edit, Save, Check, Revise and Post on its draft, and Build on its issue. */
 function PartButtons({
   part,
   target,
@@ -636,15 +698,21 @@ function PartButtons({
   save,
   saveThenStart,
   start,
+  onEdit,
 }) {
   return (
     <>
       <div className="buttons">
         {part.file && (
           <>
-            <button type="button" className="primary" onClick={save} disabled={!dirty}>
-              {dirty ? "Save" : "Saved"}
+            <button type="button" onClick={onEdit}>
+              Edit…
             </button>
+            {dirty && (
+              <button type="button" className="primary" onClick={save}>
+                Save
+              </button>
+            )}
             <button
               type="button"
               onClick={() => saveThenStart({ command: "check", target: part.path })}
@@ -972,13 +1040,6 @@ export function BundleView({ bundleKey, onStart, jobsVersion }) {
             <p>
               <IdeaCell idea={current.idea} />
             </p>
-          )}
-          {current.parts.length > 0 && (
-            <div className="parts">
-              {current.parts.map((part) => (
-                <PartSummary key={part.file ?? part.run?.dir} part={part} />
-              ))}
-            </div>
           )}
           <ArchiveControls bundle={current} onDone={load} setError={setError} />
           {current.stage !== "archived" && (
