@@ -2,8 +2,11 @@
 /**
  * The bundles for the Bundles screen. A bundle is an idea with its packets
  * (one, or the parts of a split, made by `draft` or by a later `revise`), the
- * issues they are posted as, their build runs and their PRs. It is keyed by
- * its draft key (part 1's file name without `.md`), and is built from what
+ * issues they are posted as, their build runs and their PRs. A bundle with an
+ * ID (a UUID, from its record in .factory/bundles/) is keyed by that ID and
+ * holds every artifact its record lists or whose stamp names it; artifacts
+ * from before bundle IDs are keyed by their draft key (part 1's file name
+ * without `.md`), as they always were. Built from what GET /api/bundles,
  * GET /api/ideas, GET /api/packets, GET /api/runs and GET /api/prs return.
  * Pure, so it is tested without a DOM.
  */
@@ -20,16 +23,39 @@ import { reviseTarget } from "./targets.mjs";
  *   cost: number,
  *   branch: string | null,
  *   commits?: string[],
+ *   bundle?: string | null,
  * }} Run
  */
 
 /**
  * GET /api/ideas's response.
  * @typedef {{
- *   local: { file: string, path: string, title: string, text: string, stage: string, issue?: number }[],
+ *   local: { file: string, path: string, title: string, text: string, stage: string, issue?: number, bundle?: string | null }[],
  *   issues: { number: number, title: string, url: string }[],
  *   issuesError?: string,
  * }} Ideas
+ */
+
+/**
+ * A draft as GET /api/packets returns it, with its bundle ID (or null).
+ * @typedef {import("./targets.mjs").Packet & { bundle?: string | null }} DraftPacket
+ */
+
+/**
+ * A bundle's record as GET /api/bundles returns it (lib/bundle.mjs).
+ * @typedef {{
+ *   id: string,
+ *   created?: string,
+ *   idea: { file: string } | { issue: number } | { description: string } | null,
+ *   packets: string[],
+ *   issues: number[],
+ *   logs?: string[],
+ *   images?: string[],
+ *   runs: string[],
+ *   branches: string[],
+ *   worktrees?: string[],
+ *   prs: number[],
+ * }} BundleRecord
  */
 
 /**
@@ -67,7 +93,7 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * @typedef {"idea" | "draft" | "posted" | "built" | "merged"} Stage
- * @typedef {{ key: string, idea: Idea | null, parts: Part[], stage: Stage }} Bundle
+ * @typedef {{ key: string, id: string | null, idea: Idea | null, parts: Part[], stage: Stage }} Bundle
  */
 
 /**
@@ -105,21 +131,49 @@ const stageOf = (parts) => {
   return "posted";
 };
 
+/** The last part of a path as a record holds it (`.factory/runs/<dir>` gives `<dir>`). */
+const baseName = (/** @type {string} */ p) => p.replace(/\/+$/, "").split("/").pop() ?? p;
+
 /**
- * The bundles: each draft (a split's parts, from `draft` or `revise`, grouped
- * under part 1's key) with its idea and each part's newest run; then each
- * local idea and each open GitHub issue with no draft; then each run whose
- * issue has no draft. A part's PR is the newest PR from its run's branch or,
- * failing that, the newest from a `factory/<issue>-` branch.
- * @param {{ ideas: Ideas, packets: import("./targets.mjs").Packet[], runs: Run[], prs?: Pr[] }} sources
+ * The bundles. A draft, run or local idea whose stamp names a bundle ID, or
+ * that the ID's record lists, belongs to that bundle, keyed by the ID; so do
+ * the runs of its parts' issues. Artifacts with no ID are grouped as before
+ * bundle IDs: a draft (a split's parts, from `draft` or `revise`) under part
+ * 1's key with its idea and each part's newest run; then each local idea and
+ * each open GitHub issue with no draft; then each run whose issue has no
+ * draft. A record with nothing else here is a bundle of its own.
+ *
+ * A part's PR is the newest PR from its run's branch; else, in a bundle with
+ * an ID, one its record lists by number or branch, or from a
+ * `factory/<n>-<id8>-` branch, that part's issue's first; else the newest
+ * from a `factory/<issue>-` branch.
+ * @param {{ ideas: Ideas, packets: DraftPacket[], runs: Run[], prs?: Pr[], records?: BundleRecord[] }} sources
  * @returns {Bundle[]}
  */
-export function bundles({ ideas, packets, runs, prs = [] }) {
+export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
   const local = ideas?.local ?? [];
   const issues = ideas?.issues ?? [];
   // The repository's issue URL prefix, from any issue URL we have, to link an issue by number.
   const anyUrl = [...issues.map((i) => i.url), ...runs.map((r) => r.issue?.url)].find(Boolean);
   const issuesUrl = anyUrl ? anyUrl.replace(/\/\d+$/, "") : null;
+
+  /** @type {Map<string, BundleRecord>} */
+  const recordOf = new Map(records.map((r) => [r.id.toLowerCase(), r]));
+  /** The bundle ID each artifact a record lists belongs to. */
+  /** @type {Map<string, string>} */
+  const listedPacket = new Map();
+  /** @type {Map<string, string>} */
+  const listedRun = new Map();
+  /** @type {Map<number, string>} */
+  const listedIssue = new Map();
+  for (const [id, r] of recordOf) {
+    for (const p of r.packets ?? []) listedPacket.set(baseName(p), id);
+    for (const d of r.runs ?? []) listedRun.set(baseName(d), id);
+    for (const n of r.issues ?? []) listedIssue.set(n, id);
+    if (r.idea && "issue" in r.idea) listedIssue.set(r.idea.issue, id);
+  }
+  /** @param {string | null | undefined} id */
+  const norm = (id) => (id ? id.toLowerCase() : null);
 
   /** The newest run of each issue (runs come newest first). */
   /** @type {Map<number, Run>} */
@@ -129,28 +183,76 @@ export function bundles({ ideas, packets, runs, prs = [] }) {
     if (n != null && !newest.has(n)) newest.set(n, run);
   }
 
-  /** PRs newest (highest number) first. */
-  const byNumber = [...prs].sort((a, b) => b.number - a.number);
-  /**
-   * @param {number | null} issue
-   * @param {Run | undefined} run
-   * @returns {Part["pr"]}
-   */
-  const prOf = (issue, run) => {
-    const pr =
-      (run?.branch ? byNumber.find((p) => p.headRefName === run.branch) : undefined) ??
-      (issue ? byNumber.find((p) => p.headRefName.startsWith(`factory/${issue}-`)) : undefined);
-    return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
-  };
-
   /** @param {number | null} n */
   const issueUrl = (n) =>
     n ? (newest.get(n)?.issue?.url ?? (issuesUrl ? `${issuesUrl}/${n}` : null)) : null;
 
-  /** @type {Map<string, Part[]>} */
-  const drafts = new Map();
+  /** @param {(typeof local)[number]} idea @returns {Idea} */
+  const localIdea = (idea) => ({
+    kind: "local",
+    file: idea.file,
+    path: idea.path,
+    title: idea.title,
+    text: idea.text,
+  });
+
+  /** @param {number} number @returns {Idea} */
+  const issueIdea = (number) => {
+    const issue = issues.find((i) => i.number === number);
+    const run = newest.get(number);
+    return {
+      kind: "issue",
+      number,
+      title: issue?.title ?? run?.issue?.title ?? null,
+      url: issue?.url ?? issueUrl(number),
+    };
+  };
+
+  /** @param {string} key @returns {Idea | null} */
+  const ideaOf = (key) => {
+    const idea = local.find((i) => i.file.replace(/\.md$/, "") === key);
+    if (idea) return localIdea(idea);
+    if (!/^\d+$/.test(key)) return null;
+    return issueIdea(Number(key));
+  };
+
+  /** The bundle ID of each local idea that has one, by its file's key. */
+  /** @type {Map<string, string>} */
+  const ideaBundle = new Map();
+  for (const idea of local) {
+    const id = norm(idea.bundle);
+    if (id) ideaBundle.set(idea.file.replace(/\.md$/, ""), id);
+  }
+
+  /** Each part's run, for finding its PR once the bundles are made. */
+  /** @type {Map<Part, Run | undefined>} */
+  const runOf = new Map();
+  /** @type {Map<string, Bundle>} */
+  const byKey = new Map();
+  /** @param {string} key @param {string | null} id */
+  const bundleAt = (key, id) => {
+    let bundle = byKey.get(key);
+    if (!bundle) {
+      bundle = { key, id, idea: null, parts: [], stage: "idea" };
+      byKey.set(key, bundle);
+    }
+    return bundle;
+  };
+
+  /** The bundle (key and ID) of each issue a draft is posted as. */
+  /** @type {Map<number, Bundle>} */
+  const posted = new Map();
+  /** The key each draft is grouped under without an ID. */
+  /** @type {Map<Bundle, string>} */
+  const draftKey = new Map();
   for (const p of packets) {
     const key = reviseTarget(p.file, p.part);
+    const id =
+      norm(p.bundle) ??
+      listedPacket.get(p.file) ??
+      (p.issue ? (listedIssue.get(p.issue) ?? null) : null) ??
+      ideaBundle.get(key) ??
+      null;
     const run = p.issue ? newest.get(p.issue) : undefined;
     /** @type {Part} */
     const part = {
@@ -163,108 +265,142 @@ export function bundles({ ideas, packets, runs, prs = [] }) {
       of: p.of,
       lint: { missing: p.missing ?? [], warnings: p.warnings ?? [] },
       run: run ? partRun(run) : null,
-      pr: prOf(p.issue, run),
+      pr: null,
     };
-    drafts.set(key, [...(drafts.get(key) ?? []), part]);
+    runOf.set(part, run);
+    const bundle = bundleAt(id ?? key, id);
+    if (!draftKey.has(bundle)) draftKey.set(bundle, key);
+    bundle.parts.push(part);
+    if (p.issue && !posted.has(p.issue)) posted.set(p.issue, bundle);
+  }
+  for (const bundle of byKey.values()) {
+    bundle.parts.sort((a, b) => a.part - b.part);
+    bundle.idea = ideaOf(/** @type {string} */ (draftKey.get(bundle)));
   }
 
-  /** @param {string} key @returns {Idea | null} */
-  const ideaOf = (key) => {
-    const idea = local.find((i) => i.file.replace(/\.md$/, "") === key);
-    if (idea)
-      return {
-        kind: "local",
-        file: idea.file,
-        path: idea.path,
-        title: idea.title,
-        text: idea.text,
-      };
-    if (!/^\d+$/.test(key)) return null;
-    const number = Number(key);
-    const issue = issues.find((i) => i.number === number);
-    const run = newest.get(number);
-    return {
-      kind: "issue",
-      number,
-      title: issue?.title ?? run?.issue?.title ?? null,
-      url: issue?.url ?? issueUrl(number),
-    };
-  };
-
-  /** @type {Bundle[]} */
-  const items = [];
-  const posted = new Set();
-  for (const [key, list] of drafts) {
-    const parts = list.sort((a, b) => a.part - b.part);
-    for (const p of parts) if (p.issue) posted.add(p.issue);
-    items.push({ key, idea: ideaOf(key), parts, stage: stageOf(parts) });
-  }
   for (const idea of local) {
     const key = idea.file.replace(/\.md$/, "");
-    if (!drafts.has(key)) items.push({ key, idea: ideaOf(key), parts: [], stage: "idea" });
+    const id = ideaBundle.get(key) ?? null;
+    if (id) bundleAt(id, id).idea = localIdea(idea);
+    else if (!byKey.has(key)) bundleAt(key, null).idea = localIdea(idea);
   }
+
+  // Each record's idea, for a bundle with none yet, and a record alone as a bundle.
+  for (const [id, r] of recordOf) {
+    const bundle = byKey.get(id);
+    if (bundle?.idea) continue;
+    /** @type {Idea | null} */
+    let idea = null;
+    if (r.idea && "file" in r.idea) {
+      const file = r.idea.file;
+      const found = local.find((i) => i.path === file || i.file === baseName(file));
+      idea = found ? localIdea(found) : null;
+    } else if (r.idea && "issue" in r.idea) idea = issueIdea(r.idea.issue);
+    (bundle ?? bundleAt(id, id)).idea = idea;
+  }
+
+  /** @param {number} n */
+  const hasIssue = (n) =>
+    [...byKey.values()].some(
+      (b) =>
+        b.parts.some((p) => p.issue === n) || (b.idea?.kind === "issue" && b.idea.number === n),
+    );
   for (const issue of issues) {
-    const key = String(issue.number);
-    if (drafts.has(key) || items.some((i) => i.key === key)) continue;
-    items.push({
-      key,
-      idea: { kind: "issue", number: issue.number, title: issue.title, url: issue.url },
-      parts: [],
-      stage: "idea",
-    });
+    if (hasIssue(issue.number)) continue;
+    bundleAt(String(issue.number), null).idea = {
+      kind: "issue",
+      number: issue.number,
+      title: issue.title,
+      url: issue.url,
+    };
   }
-  for (const [n, run] of newest) {
-    if (posted.has(n)) continue;
-    const key = String(n);
-    const existing = items.find((i) => i.key === key);
+
+  /** @param {Run} run @returns {string | null} */
+  const runBundle = (run) =>
+    norm(run.bundle) ??
+    listedRun.get(run.dir) ??
+    (run.issue ? (listedIssue.get(run.issue.number) ?? null) : null);
+
+  /** @param {Run} run @param {number | null} n @returns {Part} */
+  const runPart = (run, n) => {
     /** @type {Part} */
     const part = {
       file: null,
       path: null,
-      title: run.issue?.title ?? "",
+      title: n ? (run.issue?.title ?? "") : run.dir,
       issue: n,
-      issueUrl: run.issue?.url ?? issueUrl(n),
+      issueUrl: n ? (run.issue?.url ?? issueUrl(n)) : null,
       part: 1,
       of: 1,
       lint: null,
       run: partRun(run),
-      pr: prOf(n, run),
+      pr: null,
     };
-    if (existing && !existing.parts.length) {
-      // an open issue listed as having no draft here, built from another checkout
-      existing.parts = [part];
-      existing.stage = stageOf(existing.parts);
-    } else if (!existing)
-      items.push({
-        key,
-        idea: {
-          kind: "issue",
-          number: n,
-          title: run.issue?.title ?? null,
-          url: run.issue?.url ?? null,
-        },
-        parts: [part],
-        stage: stageOf([part]),
-      });
+    runOf.set(part, run);
+    return part;
+  };
+
+  for (const [n, run] of newest) {
+    if (posted.has(n)) continue;
+    const id = runBundle(run);
+    if (id) {
+      const bundle = bundleAt(id, id);
+      if (!bundle.idea) bundle.idea = issueIdea(n);
+      const part = runPart(run, n);
+      part.part = bundle.parts.length + 1;
+      bundle.parts.push(part);
+      posted.set(n, bundle);
+      continue;
+    }
+    const key = String(n);
+    const existing = byKey.get(key);
+    if (existing?.parts.length) continue;
+    // an open issue listed as having no draft here, built from another checkout
+    const bundle = existing ?? bundleAt(key, null);
+    if (!existing)
+      bundle.idea = {
+        kind: "issue",
+        number: n,
+        title: run.issue?.title ?? null,
+        url: run.issue?.url ?? null,
+      };
+    bundle.parts = [runPart(run, n)];
   }
   // A run with no issue in its record still shows, by its directory.
   for (const run of runs)
     if (!run.issue) {
-      /** @type {Part} */
-      const part = {
-        file: null,
-        path: null,
-        title: run.dir,
-        issue: null,
-        issueUrl: null,
-        part: 1,
-        of: 1,
-        lint: null,
-        run: partRun(run),
-        pr: prOf(null, run),
-      };
-      items.push({ key: run.dir, idea: null, parts: [part], stage: stageOf([part]) });
+      const id = runBundle(run);
+      const bundle = bundleAt(id ?? run.dir, id);
+      bundle.parts.push(runPart(run, null));
     }
+
+  /** PRs newest (highest number) first. */
+  const byNumber = [...prs].sort((a, b) => b.number - a.number);
+  /** @param {Pr | undefined} pr @returns {Part["pr"]} */
+  const prView = (pr) => (pr ? { number: pr.number, url: pr.url, state: pr.state } : null);
+  const items = [...byKey.values()];
+  for (const bundle of items) {
+    const record = bundle.id ? recordOf.get(bundle.id) : undefined;
+    const id8 = bundle.id ? bundle.id.slice(0, 8) : null;
+    /** The PRs this bundle's ID joins: its record's, and those from its `id8` branches. */
+    const joined = byNumber.filter(
+      (p) =>
+        record?.prs?.includes(p.number) ||
+        record?.branches?.includes(p.headRefName) ||
+        (id8 && new RegExp(`^factory/\\d+-${id8}-`).test(p.headRefName)),
+    );
+    for (const part of bundle.parts) {
+      const run = runOf.get(part);
+      const issue = part.issue;
+      part.pr = prView(
+        (run?.branch ? byNumber.find((p) => p.headRefName === run.branch) : undefined) ??
+          (issue ? joined.find((p) => p.headRefName.startsWith(`factory/${issue}-`)) : undefined) ??
+          (bundle.parts.length === 1 ? joined[0] : undefined) ??
+          (issue ? byNumber.find((p) => p.headRefName.startsWith(`factory/${issue}-`)) : undefined),
+      );
+    }
+    bundle.stage = stageOf(bundle.parts);
+  }
   return items;
 }
 
@@ -301,18 +437,25 @@ export function stageCounts(list) {
 export const bundlesAt = (list, stages) => list.filter((bundle) => stages.includes(bundle.stage));
 
 /**
- * The bundle a reference names: its key, or failing that the bundle with a
- * part whose draft file is `ref`, or whose issue (or idea's issue) is the
- * number `ref`. A job's `ref` (GET /api/jobs) is one of these.
+ * The bundle a reference names: its key or bundle ID, or failing that the
+ * bundle with a part whose draft file is `ref` or whose draft key is `ref`, or
+ * whose local idea's key is `ref`, or whose issue (or idea's issue) is the
+ * number `ref`. A job's `ref` (GET /api/jobs) is one of these, and so is an
+ * old `#/bundles/<key>` or `#/work/<key>` link.
  * @param {Bundle[]} list
  * @param {string | null | undefined} ref
  * @returns {Bundle | undefined}
  */
 export function findBundle(list, ref) {
   if (!ref) return undefined;
-  const byKey = list.find((b) => b.key === ref);
+  const lower = ref.toLowerCase();
+  const byKey = list.find((b) => b.key === ref || (b.id !== null && b.id === lower));
   if (byKey) return byKey;
-  const byFile = list.find((b) => b.parts.some((p) => p.file === ref));
+  const byFile = list.find(
+    (b) =>
+      b.parts.some((p) => p.file === ref || (p.file && reviseTarget(p.file, p.part) === ref)) ||
+      (b.idea?.kind === "local" && b.idea.file.replace(/\.md$/, "") === ref),
+  );
   if (byFile) return byFile;
   if (!/^\d+$/.test(ref)) return undefined;
   const n = Number(ref);

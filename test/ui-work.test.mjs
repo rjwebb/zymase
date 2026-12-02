@@ -388,3 +388,117 @@ describe("stageCounts and bundlesAt", () => {
     expect(bundlesAt(items, DEFAULT_STAGES)).toEqual(listedBundles(items));
   });
 });
+
+describe("bundles by bundle ID", () => {
+  const ID = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
+  const OTHER = "11111111-2222-4333-8444-555555555555";
+  /** @param {string} id @param {Partial<import("../ui/src/work.mjs").BundleRecord>} [r] */
+  const record = (id, r = {}) => ({
+    id,
+    created: "2026-01-01T00:00:00.000Z",
+    idea: null,
+    packets: [],
+    issues: [],
+    logs: [],
+    images: [],
+    runs: [],
+    branches: [],
+    worktrees: [],
+    prs: [],
+    ...r,
+  });
+
+  it("groups drafts with the same ID, and a run carrying it, into one bundle with that id", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [
+        packet({ file: "a.md", title: "A", issue: 5, bundle: ID }),
+        packet({ file: "b.md", title: "B", bundle: ID }),
+      ],
+      runs: [{ ...run(5, "PR_READY", 10), bundle: ID }],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe(ID);
+    expect(items[0].key).toBe(ID);
+    expect(items[0].parts.map((p) => p.file)).toEqual(["a.md", "b.md"]);
+    expect(items[0].parts[0].run?.dir).toBe("5-10");
+    expect(items[0].stage).toBe("built");
+  });
+
+  it("joins a PR whose branch is in the record, or whose branch carries id8", () => {
+    const prs = [
+      { number: 30, title: "x", url: "u30", state: "OPEN", headRefName: "own-branch" },
+      { number: 31, title: "y", url: "u31", state: "OPEN", headRefName: "factory/6-11111111-y" },
+    ];
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [
+        packet({ file: "a.md", title: "A", issue: 5, bundle: ID }),
+        packet({ file: "c.md", title: "C", issue: 6, bundle: OTHER }),
+      ],
+      runs: [],
+      prs,
+      records: [record(ID, { branches: ["own-branch"] }), record(OTHER)],
+    });
+    expect(items.find((b) => b.id === ID)?.parts[0].pr?.number).toBe(30);
+    expect(items.find((b) => b.id === OTHER)?.parts[0].pr?.number).toBe(31);
+  });
+
+  it("joins a PR whose number is in the record", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A", issue: 5, bundle: ID })],
+      runs: [],
+      prs: [{ number: 40, title: "x", url: "u40", state: "MERGED", headRefName: "elsewhere" }],
+      records: [record(ID, { prs: [40] })],
+    });
+    expect(items[0].parts[0].pr).toEqual({ number: 40, url: "u40", state: "MERGED" });
+    expect(items[0].stage).toBe("merged");
+  });
+
+  it("gives a bundle for a record alone", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [],
+      runs: [],
+      records: [record(ID, { idea: { description: "Do a thing" } })],
+    });
+    expect(items).toEqual([expect.objectContaining({ key: ID, id: ID, parts: [], stage: "idea" })]);
+  });
+
+  it("puts a local idea whose file has an ID in that bundle", () => {
+    const items = bundles({
+      ideas: {
+        local: [{ ...local("some-idea.md", "Some idea", "draft"), bundle: ID }],
+        issues: [],
+      },
+      packets: [packet({ file: "other-name.md", title: "A", bundle: ID })],
+      runs: [],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: ID, idea: { kind: "local", file: "some-idea.md" } });
+  });
+
+  it("groups artifacts with no ID as before, with a null id", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A" }), packet({ file: "b.md", title: "B" })],
+      runs: [],
+      records: [record(ID)],
+    });
+    expect(find("a", items)).toMatchObject({ id: null });
+    expect(find("b", items)).toMatchObject({ id: null });
+  });
+
+  it("finds a bundle by its ID, and still by a file or issue", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A", issue: 5, bundle: ID })],
+      runs: [],
+    });
+    expect(findBundle(items, ID)?.id).toBe(ID);
+    expect(findBundle(items, "a.md")?.id).toBe(ID);
+    expect(findBundle(items, "a")?.id).toBe(ID);
+    expect(findBundle(items, "5")?.id).toBe(ID);
+  });
+});

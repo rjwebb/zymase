@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { bundleLine, isBundleId } from "../lib/bundle.mjs";
+import { addToBundle, bundleLine, createBundle, isBundleId } from "../lib/bundle.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -294,6 +294,34 @@ describe("the zymase ui ideas routes", () => {
       });
     return { root, request };
   }
+
+  it("gives the bundle records on GET /api/bundles, and each draft's bundle on GET /api/packets", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    expect(await (await request("/api/bundles")).json()).toEqual({ bundles: [] });
+    const made = createBundle(root, { idea: { file: ".factory/ideas/x.md" } });
+    addToBundle(root, made.id, "packets", ".factory/packets/x.md");
+    const bad = "11111111-2222-4333-8444-555555555555";
+    writeFileSync(path.join(root, ".factory", "bundles", `${bad}.json`), "{ not json");
+    const listed = await (await request("/api/bundles")).json();
+    expect(listed.bundles).toHaveLength(1);
+    expect(listed.bundles[0]).toMatchObject({
+      id: made.id,
+      idea: { file: ".factory/ideas/x.md" },
+      packets: [".factory/packets/x.md"],
+    });
+
+    mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
+    writeFileSync(
+      path.join(root, ".factory", "packets", "x.md"),
+      `<!-- factory-packet bundle=${made.id} -->\n# X\n`,
+    );
+    writeFileSync(path.join(root, ".factory", "packets", "y.md"), "# Y\n");
+    const packets = await (await request("/api/packets")).json();
+    expect(packets.map((/** @type {any} */ p) => [p.file, p.bundle])).toEqual([
+      ["x.md", made.id],
+      ["y.md", null],
+    ]);
+  });
 
   it("writes an idea, refusing a repeat without force, and empty text", async () => {
     const { root, request } = ideasSetup(workingGh);

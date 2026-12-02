@@ -10,6 +10,12 @@ describe("parseRoute and routeHash", () => {
     expect(parseRoute("#/job/7")).toEqual({ screen: "job", id: "7" });
   });
 
+  it("round-trips a bundle's ID", () => {
+    const id = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
+    expect(routeHash({ screen: "bundles", key: id })).toBe(`#/bundles/${id}`);
+    expect(parseRoute(`#/bundles/${id}`)).toEqual({ screen: "bundles", key: id });
+  });
+
   it("reads the old Work links as the Bundles screen", () => {
     expect(parseRoute("#/work")).toEqual({ screen: "bundles" });
     expect(parseRoute("#/work/5")).toEqual({ screen: "bundles", key: "5" });

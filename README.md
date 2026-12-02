@@ -332,6 +332,7 @@ Work goes through three stages:
 A **bundle** is an idea with everything made from it: its packets (one, or
 the parts of a split, whether `draft` split it or a later `revise` did), the
 issues they are posted as, their build runs and their PRs. It is keyed by its
+bundle ID (below); artifacts from before bundle IDs are keyed by their
 draft's key, part 1's file name without `.md` (for an issue's draft, the
 issue number). The web UI's Bundles screen lists one row per bundle.
 
@@ -595,10 +596,12 @@ empties the job list. A failed install or build keeps the running server.
 pnpm exec zymase ui --watch      # restart on each pull of the zymase checkout
 ```
 
-The screens. Each has its own address (`#/bundles`, `#/bundles/<key>`,
+The screens. Each has its own address (`#/bundles`, `#/bundles/<id>`,
 `#/job/<id>`), so a reload keeps the screen, Back and Forward move between
 screens, and a job or a bundle can be linked
-to. The Bundles screen was called Work, and its old `#/work` and
+to. A bundle's address carries its bundle ID, or its key when it has none;
+older `#/bundles/<key>` and `#/bundles/<issue>` links still find it. The
+Bundles screen was called Work, and its old `#/work` and
 `#/work/<key>` links still open it. With no address the app opens a job that
 is waiting for you, if there is one, and Bundles otherwise.
 
@@ -640,7 +643,14 @@ is waiting for you, if there is one, and Bundles otherwise.
   with the default picked out and focused. `--no-ask` (the "ask" box) prints
   the questions instead, as at the terminal.
 - **Bundles**: one row per bundle, joining an idea to its draft, its runs
-  and its PRs: each draft in `.factory/packets/` (a split's parts grouped under its
+  and its PRs. A bundle with an ID (from `GET /api/bundles`) is keyed by it
+  and holds the artifacts its record lists and every draft, run and local
+  idea whose stamp names it (and the runs of its parts' issues); a record
+  with nothing else here still shows as a bundle. A PR joins it when the
+  record lists its number or its branch, or its branch is
+  `factory/<n>-<id8>-…`; bundle IDs are not read from GitHub. Artifacts with
+  no ID, from before bundle IDs, are grouped as before:
+  each draft in `.factory/packets/` (a split's parts grouped under its
   first part's key), with the local idea `.factory/ideas/<key>.md` it was
   drafted from or, for `<n>.md`, issue #n; each local idea with no draft; each
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
@@ -652,7 +662,9 @@ is waiting for you, if there is one, and Bundles otherwise.
   reasons and cost), and its
   pull request: `#<number>` linking to it, with its state (`OPEN`, `MERGED`
   or `CLOSED`) as a badge. A part's PR is the newest one (highest number)
-  from its run's branch or, failing that, from a `factory/<issue>-` branch,
+  from its run's branch; else, in a bundle with an ID, one the ID joins (the
+  part's issue's first, and any for a bundle of one part); else the newest
+  from a `factory/<issue>-` branch,
   so a PR from a run in another checkout still shows; a part with a run and
   no PR found keeps a link to a search for the run branch's PRs. The issues
   and PRs come from the server's copy of the GitHub lists (below; `GET
@@ -665,9 +677,10 @@ is waiting for you, if there is one, and Bundles otherwise.
   and none has a run). A row of buttons, one per stage with its count, picks
   the stages listed; all but `merged` at first, and the choice is kept for the
   tab. If `gh` fails to list the PRs, its error is shown and no bundle is
-  `merged`. Opening a row (its address is `#/bundles/<key>`; a job's "Open
-  its bundle" finds it by key, draft file or issue number, whatever its stage)
-  scrolls to it and shows the idea's text (or
+  `merged`. Opening a row (its address is `#/bundles/<id>`, or
+  `#/bundles/<key>` for a bundle with no ID; a job's "Open its bundle" finds
+  it by ID, key, draft file or issue number, whatever its stage)
+  scrolls to it and shows its bundle ID, the idea's text (or
   its issue's title and link), an editor for each part's draft that saves to
   its file, a Close button, and the actions for the stage, each with the
   options `zymase <subcommand>` takes (model, budget and repairs under an
@@ -707,15 +720,16 @@ The API, all under the token:
 
 | Route                         | What it does                                                                 |
 | ----------------------------- | ---------------------------------------------------------------------------- |
-| `GET /api/jobs`               | the jobs, each with `ref` (what Bundles finds its bundle by) and `commandLine` (the same command at a terminal) |
+| `GET /api/jobs`               | the jobs, each with `ref` (what Bundles finds its bundle by: the bundle ID when its draft or idea has one) and `commandLine` (the same command at a terminal) |
 | `DELETE /api/jobs`            | remove the jobs that have ended: `{ cleared }`                               |
 | `POST /api/jobs`              | `{ command, target, comment?, opts? }`: start a job; 400 for input `zymase` would reject, 409 while a job writing the same files runs (a draft or revise of the same draft, a build of the same issue) |
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
 | `POST /api/jobs/:id/stop`     | stop a running or waiting job, which ends with exit code 130; 409 once it has ended |
 | `POST /api/jobs/:id/answers`  | `{ answers: string[] }` or `{ confirm: boolean }`; 409 when the job is not waiting |
-| `GET /api/packets`            | the drafts, with their title, issue, part and lint result                    |
+| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part and lint result |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
-| `GET /api/runs`               | the runs' `result.json` records, newest first                                |
+| `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) |
+| `GET /api/bundles`            | `{ bundles }`: the bundle records in `.factory/bundles/`, a file that cannot be read left out |
 | `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null) and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
 | `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
