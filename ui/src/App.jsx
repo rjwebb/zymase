@@ -266,7 +266,6 @@ export function App() {
             onOpen={(key) => navigate({ screen: "work", key })}
             onClose={() => navigate({ screen: "work" })}
             onStart={startJob}
-            onMoreOptions={(command, target) => navigate({ screen: "new", command, target })}
             jobsVersion={jobsVersion}
           />
         )}

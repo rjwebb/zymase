@@ -1,0 +1,102 @@
+// @ts-check
+import { describe, expect, it } from "vitest";
+import { validateJob } from "../lib/ui-jobs.mjs";
+import { FIELDS, initialValues, jobOpts, workFields } from "../ui/src/options.mjs";
+
+/** The options lib/ui-jobs.mjs accepts per command (its OPTIONS is not exported). */
+const ACCEPTED = {
+  draft: ["model", "budget", "force", "ask"],
+  revise: ["model", "budget", "ask"],
+  check: [],
+  post: ["yes"],
+  build: ["post", "dryRun", "force", "model", "budget", "repairs"],
+};
+
+const names = (fields) => fields.map((f) => f.name);
+
+describe("FIELDS", () => {
+  it("offers every option lib/ui-jobs.mjs accepts, and no other", () => {
+    for (const [command, accepted] of Object.entries(ACCEPTED))
+      expect(names(FIELDS[command]).sort()).toEqual([...accepted].sort());
+  });
+
+  it("sends opts the server accepts, for every command and context", () => {
+    const targets = {
+      draft: "12",
+      revise: "12",
+      check: "12",
+      post: ".factory/packets/12.md",
+      build: "12",
+    };
+    for (const command of Object.keys(ACCEPTED))
+      for (const context of [{}, { again: true, run: true, of: 2 }]) {
+        const opts = jobOpts(command, initialValues(workFields(command, context)), context);
+        const result = validateJob(
+          { command, target: targets[command], comment: "x", opts },
+          "/repo",
+        );
+        expect(result).toHaveProperty("spec");
+      }
+  });
+});
+
+describe("workFields", () => {
+  it("shows build's force only on a part with a run", () => {
+    expect(names(workFields("build", {}))).not.toContain("force");
+    expect(names(workFields("build", { run: true }))).toContain("force");
+    expect(names(workFields("build", {}))).toEqual(
+      expect.arrayContaining(["post", "dryRun", "model", "budget", "repairs"]),
+    );
+  });
+
+  it("shows post's yes only on a part of a split", () => {
+    expect(names(workFields("post", {}))).toEqual([]);
+    expect(names(workFields("post", { of: 1 }))).toEqual([]);
+    expect(names(workFields("post", { of: 2 }))).toEqual(["yes"]);
+  });
+
+  it("never shows draft's force; Draft again sends it", () => {
+    expect(names(workFields("draft", {}))).not.toContain("force");
+    expect(names(workFields("draft", { again: true }))).not.toContain("force");
+    const values = initialValues(workFields("draft"));
+    expect(jobOpts("draft", values, { again: true }).force).toBe(true);
+    expect(jobOpts("draft", values, {}).force).toBe(false);
+  });
+
+  it("starts with the server's defaults", () => {
+    expect(initialValues(workFields("draft"))).toEqual({ ask: true, model: "", budget: "2" });
+    expect(initialValues(workFields("revise"))).toEqual({ ask: true, model: "", budget: "2" });
+    expect(initialValues(workFields("build", { run: true }))).toEqual({
+      post: true,
+      dryRun: false,
+      force: false,
+      model: "",
+      budget: "5",
+      repairs: "1",
+    });
+  });
+});
+
+describe("jobOpts", () => {
+  it("drops an empty model and keeps a set one", () => {
+    expect(jobOpts("revise", { ask: true, model: "", budget: "2" })).toEqual({
+      ask: true,
+      budget: "2",
+    });
+    expect(jobOpts("revise", { ask: true, model: "  ", budget: "2" })).not.toHaveProperty("model");
+    expect(jobOpts("revise", { ask: false, model: "opus", budget: "3" })).toEqual({
+      ask: false,
+      model: "opus",
+      budget: "3",
+    });
+  });
+
+  it("leaves budget and repairs as strings, and sends only the fields shown", () => {
+    const opts = jobOpts("build", { post: false, budget: "7", repairs: "2", force: true }, {});
+    expect(opts.budget).toBe("7");
+    expect(opts.repairs).toBe("2");
+    expect(opts).not.toHaveProperty("force");
+    expect(jobOpts("post", { yes: true }, { of: 1 })).toEqual({});
+    expect(jobOpts("post", { yes: true }, { of: 3 })).toEqual({ yes: true });
+  });
+});

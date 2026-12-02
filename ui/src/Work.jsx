@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, refreshGithub, watchGithub } from "./api.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
+import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { DEFAULT_STAGES, findItem, itemsAt, STAGES, stageCounts, workItems } from "./work.mjs";
 
@@ -105,10 +106,85 @@ function IdeaCell({ idea }) {
   );
 }
 
-/** Revise's comment and its ask box, under the part it revises. */
-function ReviseForm({ dirty, onStart, onCancel, onMore }) {
+/**
+ * A form's option fields (ui/src/options.mjs): ticks first, then model,
+ * budget and repairs under "Options". `extra` adds to a tick's label.
+ */
+function OptionFields({ fields, values, setValues, extra = {} }) {
+  const set = (name, value) => setValues({ ...values, [name]: value });
+  const input = (f) =>
+    f.kind === "bool" ? (
+      <label key={f.name} className="check">
+        <input
+          type="checkbox"
+          checked={Boolean(values[f.name])}
+          onChange={(e) => set(f.name, e.target.checked)}
+        />
+        <span>
+          {f.label}
+          {extra[f.name] ?? ""}
+        </span>
+      </label>
+    ) : (
+      <label key={f.name} className="short">
+        <span>{f.label}</span>
+        <input value={String(values[f.name])} onChange={(e) => set(f.name, e.target.value)} />
+      </label>
+    );
+  const more = fields.filter((f) => f.more);
+  return (
+    <>
+      {fields.filter((f) => !f.more).map(input)}
+      {more.length > 0 && (
+        <details className="options">
+          <summary>Options</summary>
+          {more.map(input)}
+        </details>
+      )}
+    </>
+  );
+}
+
+/**
+ * Draft's options, under the item. Draft again (`again`) sends force, so it
+ * says first what it overwrites, and that unsaved edits here are lost.
+ */
+function DraftForm({ itemKey, again, dirty, onStart, onCancel }) {
+  const fields = workFields("draft", { again });
+  const [values, setValues] = useState(() => initialValues(fields));
+  return (
+    <form
+      className="inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onStart(jobOpts("draft", values, { again }));
+      }}
+    >
+      {again && (
+        <p className="error">
+          Drafting again overwrites this item's drafts in .factory/packets/ ({itemKey}.md and any
+          split parts).
+          {dirty && " Your unsaved edits here are lost."}
+        </p>
+      )}
+      <OptionFields fields={fields} values={values} setValues={setValues} />
+      <div className="buttons">
+        <button type="submit" className="primary">
+          {again ? "Overwrite and draft again" : "Draft"}
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Revise's comment and its options, under the part it revises. */
+function ReviseForm({ dirty, onStart, onCancel }) {
+  const fields = workFields("revise");
   const [comment, setComment] = useState("");
-  const [ask, setAsk] = useState(true);
+  const [values, setValues] = useState(() => initialValues(fields));
   const field = useRef(null);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
   return (
@@ -116,7 +192,7 @@ function ReviseForm({ dirty, onStart, onCancel, onMore }) {
       className="inline-form"
       onSubmit={(e) => {
         e.preventDefault();
-        onStart({ comment, opts: { ask } });
+        onStart({ comment, opts: jobOpts("revise", values) });
       }}
     >
       <label>
@@ -129,10 +205,7 @@ function ReviseForm({ dirty, onStart, onCancel, onMore }) {
           ref={field}
         />
       </label>
-      <label className="check">
-        <input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />
-        <span>ask the questions here</span>
-      </label>
+      <OptionFields fields={fields} values={values} setValues={setValues} />
       <div className="buttons">
         <button type="submit" className="primary" disabled={!comment.trim()}>
           {dirty ? "Save and revise" : "Revise"}
@@ -140,27 +213,35 @@ function ReviseForm({ dirty, onStart, onCancel, onMore }) {
         <button type="button" onClick={onCancel}>
           Cancel
         </button>
-        <button type="button" className="link" onClick={onMore}>
-          More options…
-        </button>
       </div>
     </form>
   );
 }
 
-/** Asks before posting: posting writes to GitHub, where others see it. */
+/**
+ * Asks before posting: posting writes to GitHub, where others see it. On a
+ * split it offers to post every part without asking.
+ */
 function PostConfirm({ part, dirty, onPost, onCancel }) {
+  const context = { of: part.of };
+  const fields = workFields("post", context);
+  const [values, setValues] = useState(() => initialValues(fields));
   return (
     <div className="inline-form confirm">
       <p>
         {part.issue
           ? `Write this draft to issue #${part.issue} on GitHub?`
           : "Open a new GitHub issue, labelled factory, from this draft?"}{" "}
-        {part.of > 1 && "Post asks again before posting every part of the split. "}
+        {part.of > 1 && !values.yes && "Post asks again before posting every part of the split. "}
         <span className="muted">Others with access to the repository will see it.</span>
       </p>
+      <OptionFields fields={fields} values={values} setValues={setValues} />
       <div className="buttons">
-        <button type="button" className="primary" onClick={onPost}>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => onPost(jobOpts("post", values, context))}
+        >
           {dirty ? "Save and post" : "Post"}
         </button>
         <button type="button" onClick={onCancel}>
@@ -171,53 +252,117 @@ function PostConfirm({ part, dirty, onPost, onCancel }) {
   );
 }
 
-/** Build's options that matter from here: post, force (after an earlier run) and budget. */
-function BuildForm({ part, dirty, onStart, onCancel, onMore }) {
-  const [post, setPost] = useState(true);
-  const [force, setForce] = useState(false);
-  const [budget, setBudget] = useState("5");
+/**
+ * Build's options: post, dry run, force (after an earlier run), and model,
+ * budget and repairs under "Options".
+ */
+function BuildForm({ issue, run, dirty, onStart, onCancel }) {
+  const context = { run: Boolean(run) };
+  const fields = workFields("build", context);
+  const [values, setValues] = useState(() => initialValues(fields));
   return (
     <form
       className="inline-form"
       onSubmit={(e) => {
         e.preventDefault();
-        onStart({ post, force, budget });
+        onStart(jobOpts("build", values, context));
       }}
     >
       {dirty && (
         <p className="error">
-          A build works from issue #{part.issue} as posted, not from the unsaved edits here.
+          A build works from issue #{issue} as posted, not from the unsaved edits here.
         </p>
       )}
-      <label className="check">
-        <input type="checkbox" checked={post} onChange={(e) => setPost(e.target.checked)} />
-        <span>post: push and open the draft PR, or comment on the issue</span>
-      </label>
-      {part.run && (
-        <label className="check">
-          <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
-          <span>
-            force: remove the earlier run's worktree and branch first
-            {post ? ", and close its PR" : ""}
-          </span>
-        </label>
-      )}
-      <label className="short">
-        <span>budget (USD, across the run)</span>
-        <input value={budget} onChange={(e) => setBudget(e.target.value)} />
-      </label>
+      <OptionFields
+        fields={fields}
+        values={values}
+        setValues={setValues}
+        extra={{ force: values.post ? ", and close its PR" : "" }}
+      />
       <div className="buttons">
         <button type="submit" className="primary">
-          {post ? "Build and open a PR" : "Build locally"}
+          {values.dryRun ? "Dry run" : values.post ? "Build and open a PR" : "Build locally"}
         </button>
         <button type="button" onClick={onCancel}>
           Cancel
         </button>
-        <button type="button" className="link" onClick={onMore}>
-          More options…
-        </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The item's own actions, above its parts. At `idea`: "Draft…" on the idea's
+ * file or issue number and, for an issue, "Check" and "Build…" on it (an
+ * issue written by hand needs no draft here). With a draft and an idea to
+ * draft from: "Draft again…", which overwrites the drafts.
+ */
+function ItemActions({ item, start, dirty }) {
+  const [action, setAction] = useState(null);
+  const idea = item.idea;
+  const source =
+    idea?.kind === "local" ? idea.path : idea?.kind === "issue" ? String(idea.number) : "";
+  const issueIdea = item.stage === "idea" && idea?.kind === "issue";
+  const canDraft = item.stage === "idea" && Boolean(source);
+  const canDraftAgain = item.parts.some((p) => p.file) && Boolean(source);
+  if (!canDraft && !canDraftAgain) return null;
+  const toggle = (name) => setAction(action === name ? null : name);
+  return (
+    <>
+      <div className="buttons">
+        {canDraft && (
+          <button
+            type="button"
+            className={action === "draft" ? "primary active" : "primary"}
+            onClick={() => toggle("draft")}
+          >
+            Draft…
+          </button>
+        )}
+        {issueIdea && (
+          <>
+            <button type="button" onClick={() => start({ command: "check", target: source })}>
+              Check
+            </button>
+            <button
+              type="button"
+              className={action === "build" ? "active" : ""}
+              onClick={() => toggle("build")}
+            >
+              Build…
+            </button>
+          </>
+        )}
+        {canDraftAgain && (
+          <button
+            type="button"
+            className={action === "again" ? "active" : ""}
+            onClick={() => toggle("again")}
+          >
+            Draft again…
+          </button>
+        )}
+      </div>
+      {(action === "draft" || action === "again") && (
+        <DraftForm
+          key={action}
+          itemKey={item.key}
+          again={action === "again"}
+          dirty={dirty}
+          onStart={(opts) => start({ command: "draft", target: source, opts })}
+          onCancel={() => setAction(null)}
+        />
+      )}
+      {action === "build" && (
+        <BuildForm
+          issue={idea.number}
+          run={null}
+          dirty={false}
+          onStart={(opts) => start({ command: "build", target: source, opts })}
+          onCancel={() => setAction(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -227,7 +372,7 @@ function BuildForm({ part, dirty, onStart, onCancel, onMore }) {
  * first. After each job waits or ends (`version`) the draft is read again: an
  * unedited editor takes the new text, and an edited one says the file changed.
  */
-function PartPanel({ part, item, start, onMoreOptions, onSaved, setError, version }) {
+function PartPanel({ part, item, start, onDirty, onSaved, setError, version }) {
   const [text, setText] = useState(null);
   const [saved, setSaved] = useState(null);
   const [onDisk, setOnDisk] = useState(null);
@@ -237,8 +382,17 @@ function PartPanel({ part, item, start, onMoreOptions, onSaved, setError, versio
   const latest = useRef({ text, saved });
   latest.current = { text, saved };
 
-  useEffect(() => setDirty(id, dirty), [id, dirty]);
-  useEffect(() => () => setDirty(id, false), [id]);
+  useEffect(() => {
+    setDirty(id, dirty);
+    onDirty(id, dirty);
+  }, [id, dirty, onDirty]);
+  useEffect(
+    () => () => {
+      setDirty(id, false);
+      onDirty(id, false);
+    },
+    [id, onDirty],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: version re-reads the draft
   useEffect(() => {
@@ -366,24 +520,23 @@ function PartPanel({ part, item, start, onMoreOptions, onSaved, setError, versio
             saveThenStart({ command: "revise", target, comment, opts })
           }
           onCancel={() => setAction(null)}
-          onMore={() => onMoreOptions("revise", target)}
         />
       )}
       {action === "post" && (
         <PostConfirm
           part={part}
           dirty={dirty}
-          onPost={() => saveThenStart({ command: "post", target: part.path })}
+          onPost={(opts) => saveThenStart({ command: "post", target: part.path, opts })}
           onCancel={() => setAction(null)}
         />
       )}
       {action === "build" && (
         <BuildForm
-          part={part}
+          issue={part.issue}
+          run={part.run}
           dirty={dirty}
           onStart={(opts) => start({ command: "build", target: String(part.issue), opts })}
           onCancel={() => setAction(null)}
-          onMore={() => onMoreOptions("build", String(part.issue))}
         />
       )}
     </div>
@@ -445,11 +598,24 @@ function savedStages() {
  * draft's parts and each part's latest run, and the actions for its stage.
  * The open item is the route's (`openKey`, an item's key or a job's ref).
  */
-export function Work({ openKey, onOpen, onClose, onStart, onMoreOptions, jobsVersion }) {
+export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
   const [sources, setSources] = useState(null);
   const [error, setError] = useState("");
   const [stages, setStages] = useState(savedStages);
   const detail = useRef(null);
+  // The open item's parts with unsaved edits, for Draft again's warning.
+  const [dirtyParts, setDirtyParts] = useState(() => new Set());
+  const markDirty = useCallback(
+    (id, isDirty) =>
+      setDirtyParts((prev) => {
+        if (prev.has(id) === isDirty) return prev;
+        const next = new Set(prev);
+        if (isDirty) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
 
   const load = useCallback(() => {
     // Without the PRs nothing is merged, so nothing is hidden and the rest still lists.
@@ -605,32 +771,14 @@ export function Work({ openKey, onOpen, onClose, onStart, onMoreOptions, jobsVer
               <IdeaCell idea={current.idea} />
             </p>
           )}
-          {current.stage === "idea" && (
-            <div className="buttons">
-              <button
-                type="button"
-                className="primary"
-                onClick={() =>
-                  start({
-                    command: "draft",
-                    target:
-                      current.idea?.kind === "local"
-                        ? current.idea.path
-                        : String(current.idea?.number),
-                  })
-                }
-              >
-                Draft
-              </button>
-            </div>
-          )}
+          <ItemActions key={current.key} item={current} start={start} dirty={dirtyParts.size > 0} />
           {current.parts.map((part) => (
             <PartPanel
               key={part.file ?? part.run?.dir}
               part={part}
               item={current}
               start={start}
-              onMoreOptions={onMoreOptions}
+              onDirty={markDirty}
               onSaved={load}
               setError={setError}
               version={jobsVersion}

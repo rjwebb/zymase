@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui`'s Work screen offers every subcommand's options in place
+  (`ui/src/options.mjs`), so New job is no longer needed from there:
+  "Draft…" has ask, model and budget; Revise adds model and budget; Post
+  offers yes on a split; Build adds dry run, model and repairs. "Draft
+  again…" drafts over an item's drafts with force, after saying what it
+  overwrites. An open issue with no draft here has "Check" and "Build…". The
+  "More options…" links are gone.
+
 - `zymase ui --watch` restarts the server into new code when the zymase
   checkout it runs from moves (a `git pull`, say): it installs if the lockfile
   changed, builds the web app aside, and restarts on the same port and token

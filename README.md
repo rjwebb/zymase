@@ -588,20 +588,30 @@ one, and Work otherwise.
   Work" finds it by key, draft file or issue number, whatever its stage)
   scrolls to it and shows the idea's text (or
   its issue's title and link), an editor for each part's draft that saves to
-  its file, a Close button, and the actions for the stage: at `idea`, "Draft"
-  starts a `draft` job on the idea's file or the issue's number. With a
-  draft, "Check" starts a `check` job on the part; "Revise…" opens a comment
-  box under the part and starts a `revise` job on the first part's issue
-  number or key; "Post…" asks before starting a `post` job, saying whether it
-  writes to the part's issue or opens a new one. Check, Revise and Post act on
-  the file, so with unsaved edits they save first ("Save and check"). Leaving
-  the screen, or the page, with unsaved edits asks first; and when a job
-  writes a draft that has unsaved edits open, the editor says so and offers to
-  load the new text. At `posted` and `built`, "Build…" opens the build's
-  options under the part: post (ticked: push and open the draft PR), force
-  (on a part with an earlier run) and budget, with the button saying "Build
-  and open a PR" or "Build locally". Revise and Build also have "More
-  options…", which opens New job's tab filled in.
+  its file, a Close button, and the actions for the stage, each with the
+  options `zymase <subcommand>` takes (model, budget and repairs under an
+  "Options" that opens, with the CLI's defaults). At `idea`, "Draft…" opens
+  draft's options (ask, model, budget) and starts a `draft` job on the idea's
+  file or the issue's number; for an open issue with no draft here, "Check"
+  and "Build…" also act on the issue's number, so an issue written by hand
+  from the Factory task template can be checked and built without a draft. An
+  item with a draft and an idea to draft from (a local idea or an issue) has
+  "Draft again…": the same options, sent with force, and it asks first,
+  saying that it overwrites the item's drafts in `.factory/packets/`
+  (`<key>.md` and any split parts) and, with unsaved edits open, that they
+  are lost. With a draft, "Check" starts a `check` job on the part;
+  "Revise…" opens a comment box under the part with ask, model and budget,
+  and starts a `revise` job on the first part's issue number or key; "Post…"
+  asks before starting a `post` job, saying whether it writes to the part's
+  issue or opens a new one, and on a split offers to post every part without
+  asking (yes). Check, Revise and Post act on the file, so with unsaved edits
+  they save first ("Save and check"). Leaving the screen, or the page, with
+  unsaved edits asks first; and when a job writes a draft that has unsaved
+  edits open, the editor says so and offers to load the new text. At `posted`
+  and `built`, "Build…" opens the build's options under the part: post
+  (ticked: push and open the draft PR), dry run, force (on a part with an
+  earlier run), model, budget and repairs, with the button saying "Dry run",
+  "Build and open a PR" or "Build locally".
 
 The open issues and the `factory/` PRs are not fetched on each page load:
 the server keeps a copy of them in its memory (never on disk; it goes when
