@@ -21,7 +21,11 @@ const host = `127.0.0.1:${port}`;
  */
 function setup(runner, distDir = path.join(here, "fixtures", "no-such-dist")) {
   const jobs = createJobs({ runner });
-  const app = createApp({ repoRoot, jobs, token, distDir, port });
+  // A build job's end refreshes the GitHub copy; these tests keep gh off the network.
+  const gh = () => {
+    throw new Error("no gh in these tests");
+  };
+  const app = createApp({ repoRoot, jobs, token, distDir, port, gh });
   /**
    * @param {string} url
    * @param {{ method?: string, body?: any, headers?: Record<string, string> }} [init]
@@ -381,6 +385,82 @@ describe("the zymase ui ideas routes", () => {
     expect(listed.prs).toEqual([]);
     expect(listed.prsError).toContain("could not list the GitHub pull requests");
     expect(listed.prsError).toContain("not logged in");
+  });
+
+  it("serves the lists from one gh issue list and one gh pr list, until a refresh", async () => {
+    const { request } = ideasSetup(workingGh);
+    await request("/api/ideas");
+    await request("/api/ideas");
+    await request("/api/prs");
+    const prs = await (await request("/api/prs")).json();
+    expect(prs.prs).toEqual([PRS[0], PRS[2]]);
+    const count = (/** @type {string} */ what) =>
+      calls.filter((c) => c[0] === what && c[1] === "list").length;
+    expect(count("issue")).toBe(1);
+    expect(count("pr")).toBe(1);
+
+    const refreshed = await request("/api/github/refresh", { method: "POST" });
+    expect(refreshed.status).toBe(200);
+    expect(await refreshed.json()).toEqual({});
+    expect(count("issue")).toBe(2);
+    expect(count("pr")).toBe(2);
+    expect(calls.filter((c) => c[0] === "repo")).toHaveLength(1);
+  });
+
+  it("answers the refresh with the errors when gh fails", async () => {
+    const { request } = ideasSetup(failingGh);
+    const res = await request("/api/github/refresh", { method: "POST" });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.issuesError).toContain("could not list the GitHub issues");
+    expect(body.prsError).toContain("could not list the GitHub pull requests");
+    const refused = await request("/api/github/refresh", {
+      method: "POST",
+      headers: { "x-zymase-token": "" },
+    });
+    expect(refused.status).toBe(401);
+  });
+
+  it("streams a changed event when the GitHub copy changes", async () => {
+    const { request } = ideasSetup(workingGh);
+    const refused = await request("/api/github/events", { headers: { "x-zymase-token": "" } });
+    expect(refused.status).toBe(401);
+
+    const stream = await request(`/api/github/events?token=${token}`, {
+      headers: { "x-zymase-token": "" },
+    });
+    expect(stream.status).toBe(200);
+    expect(stream.headers.get("content-type")).toContain("text/event-stream");
+    const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
+    await request("/api/github/refresh", { method: "POST" });
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("event: changed")) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+    }
+    expect(text).toContain("event: changed");
+    await reader.cancel();
+  });
+
+  it("refreshes the GitHub copy when a post or build job ends", async () => {
+    calls.length = 0;
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-ideas-"));
+    const jobs = createJobs({ runner: async () => 0 });
+    const app = createApp({ repoRoot: root, jobs, token, port, gh: workingGh });
+    const headers = { host, "x-zymase-token": token, "content-type": "application/json" };
+    await app.request("/api/ideas", { headers });
+    const started = await app.request("/api/jobs", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ command: "build", target: "7" }),
+    });
+    const { id } = await started.json();
+    await vi.waitFor(() => expect(jobs.get(id)?.state).toBe("done"));
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c[0] === "issue" && c[1] === "list")).toHaveLength(2),
+    );
   });
 
   it("refuses the PRs route without the token", async () => {

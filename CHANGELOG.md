@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` no longer runs `gh` on each load of the Ideas and Work screens.
+  It keeps a copy of the open issues and the `factory/` PRs in its memory,
+  fetched at the first request, again when a `post` or `build` job ends, and
+  on the new "Refresh from GitHub" button (`POST /api/github/refresh`); when
+  `gh` fails it keeps the last lists and shows the error. Open Ideas and Work
+  screens reload when the copy changes, from the new server-sent events
+  stream `GET /api/github/events`. See README.md "Web UI".
+
 - `zymase ui`'s Work screen shows each part's pull request as `#<number>`
   linking to it, with its state (`OPEN`, `MERGED`, `CLOSED`), from the new
   `GET /api/prs` (one `gh pr list` of the `factory/` branches' PRs). An item

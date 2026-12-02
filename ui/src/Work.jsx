@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api.mjs";
+import { api, refreshGithub, watchGithub } from "./api.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { listedItems, workItems } from "./work.mjs";
 
@@ -187,6 +187,13 @@ export function Work({ initialKey, onStart, onRevise, onBuild }) {
       .catch((e) => setError(e.message));
   }, []);
   useEffect(load, [load]);
+  // The issues and PRs come from the server's copy, which says when it changes; a reload
+  // replaces only `sources`, so an open item and its editors keep their state.
+  useEffect(() => watchGithub(load), [load]);
+  const refresh = () =>
+    refreshGithub()
+      .then(load)
+      .catch((e) => setError(e.message));
 
   const start = (spec) => onStart(spec).catch((e) => setError(e.message));
   const all = sources ? workItems(sources) : [];
@@ -196,7 +203,12 @@ export function Work({ initialKey, onStart, onRevise, onBuild }) {
 
   return (
     <section>
-      <h2>Work</h2>
+      <div className="heading">
+        <h2>Work</h2>
+        <button type="button" onClick={refresh}>
+          Refresh from GitHub
+        </button>
+      </div>
       {error && <p className="error">{error}</p>}
       {sources?.ideas.issuesError && <p className="error">{sources.ideas.issuesError}</p>}
       {sources?.prsError && <p className="error">{sources.prsError}</p>}
