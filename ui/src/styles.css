@@ -444,7 +444,17 @@ button.dismiss {
   gap: 0.5rem;
 }
 .inline-form label.short input {
-  max-width: 8rem;
+  max-width: 14rem;
+}
+.inline-form details.options {
+  display: grid;
+  gap: 0.5rem;
+}
+.inline-form details.options[open] > summary {
+  margin-bottom: 0.5rem;
+}
+.inline-form details.options > label + label {
+  margin-top: 0.5rem;
 }
 .inline-form.confirm {
   border-color: var(--wait);
