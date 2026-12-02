@@ -1,27 +1,8 @@
 // @ts-check
 /**
- * The app's calls to the zymase ui API (lib/ui-server.mjs). The token comes
- * from `?token=` once, is kept in sessionStorage, goes on every request, and
- * is removed from the address bar.
+ * The app's calls to the zymase ui API (lib/ui-server.mjs), which serves any
+ * request from the page's own origin.
  */
-const KEY = "zymase-token";
-
-/** Reads the token from the address bar into sessionStorage, and returns it. */
-function takeToken() {
-  const url = new URL(window.location.href);
-  const given = url.searchParams.get("token");
-  if (given) {
-    window.sessionStorage.setItem(KEY, given);
-    url.searchParams.delete("token");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }
-  return window.sessionStorage.getItem(KEY) ?? "";
-}
-
-const token = takeToken();
-
-/** Whether the page has a token at all. */
-export const hasToken = () => Boolean(token);
 
 /**
  * Calls the API and resolves with its JSON; rejects with the API's error.
@@ -31,10 +12,7 @@ export const hasToken = () => Boolean(token);
 export async function api(path, { method = "GET", body } = {}) {
   const res = await fetch(path, {
     method,
-    headers: {
-      "x-zymase-token": token,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
+    headers: body === undefined ? {} : { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await res.json().catch(() => ({}));
@@ -43,15 +21,13 @@ export async function api(path, { method = "GET", body } = {}) {
 }
 
 /**
- * The URL of a job's event stream, which carries the token as EventSource
- * sends no headers.
+ * The URL of a job's event stream.
  * @param {string} id
  */
-export const eventsUrl = (id) =>
-  `/api/jobs/${encodeURIComponent(id)}/events?token=${encodeURIComponent(token)}`;
+export const eventsUrl = (id) => `/api/jobs/${encodeURIComponent(id)}/events`;
 
 /** The URL of the stream that says when the server's copy of the GitHub lists changes. */
-export const githubEventsUrl = () => `/api/github/events?token=${encodeURIComponent(token)}`;
+export const githubEventsUrl = () => "/api/github/events";
 
 /**
  * Calls `onChanged` each time the server's copy of the issues and PRs
@@ -94,7 +70,7 @@ export const refreshGithub = () => api("/api/github/refresh", { method: "POST" }
  * @returns {() => void}
  */
 export function watchServer(onServer) {
-  const source = new EventSource(`/api/server/events?token=${encodeURIComponent(token)}`);
+  const source = new EventSource("/api/server/events");
   source.addEventListener("server", (e) => onServer(JSON.parse(e.data)));
   return () => source.close();
 }

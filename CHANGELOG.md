@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` no longer prints or requires a token. Its URL is
+  `http://127.0.0.1:<port>/`, and the API answers any request whose `Host` is
+  `127.0.0.1:<port>` or `localhost:<port>`, with nothing else to send; it
+  still listens on 127.0.0.1 only and gives 403 for any other `Host`
+  (README.md "Web UI").
+
 - In the web UI a bundle can be archived from its view: "Archive (not
   planned)…" asks first, then archives it as `zymase archive` does, closing
   its issues on GitHub as not planned and leaving its PRs alone, and
