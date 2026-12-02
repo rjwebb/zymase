@@ -55,6 +55,7 @@ import { reviseTarget } from "./targets.mjs";
  *   branches: string[],
  *   worktrees?: string[],
  *   prs: number[],
+ *   archived?: string | null,
  * }} BundleRecord
  */
 
@@ -92,8 +93,12 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
- * @typedef {"idea" | "draft" | "posted" | "built" | "merged"} Stage
- * @typedef {{ key: string, id: string | null, idea: Idea | null, parts: Part[], stage: Stage }} Bundle
+ * A bundle's stage. `archived` (its record's `archived` is set) overrides
+ * the stage its parts give it. A bundle's `archived` is the time its record
+ * was archived, or null.
+ * @typedef {"idea" | "draft" | "posted" | "built" | "merged" | "archived"} Stage
+ * @typedef {{ key: string, id: string | null, idea: Idea | null, parts: Part[], stage: Stage,
+ *   archived: string | null }} Bundle
  */
 
 /**
@@ -233,7 +238,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
   const bundleAt = (key, id) => {
     let bundle = byKey.get(key);
     if (!bundle) {
-      bundle = { key, id, idea: null, parts: [], stage: "idea" };
+      bundle = { key, id, idea: null, parts: [], stage: "idea", archived: null };
       byKey.set(key, bundle);
     }
     return bundle;
@@ -400,22 +405,33 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       );
     }
     bundle.stage = stageOf(bundle.parts);
+    // An archived record overrides the stage the parts give, merged included.
+    bundle.archived = record?.archived ?? null;
+    if (bundle.archived) bundle.stage = "archived";
   }
   return items;
 }
 
 /**
- * The bundles the Bundles list shows: all but the merged ones, in order.
+ * The bundles the Bundles list shows: all but the merged and archived ones, in order.
  * @param {Bundle[]} list
  * @returns {Bundle[]}
  */
-export const listedBundles = (list) => list.filter((bundle) => bundle.stage !== "merged");
+export const listedBundles = (list) =>
+  list.filter((bundle) => bundle.stage !== "merged" && bundle.stage !== "archived");
 
 /** The stages in the order they come, for the Bundles screen's filter. */
-export const STAGES = /** @type {const} */ (["idea", "draft", "posted", "built", "merged"]);
+export const STAGES = /** @type {const} */ ([
+  "idea",
+  "draft",
+  "posted",
+  "built",
+  "merged",
+  "archived",
+]);
 
-/** The stages the Bundles list shows until you choose: all but merged. */
-export const DEFAULT_STAGES = STAGES.filter((s) => s !== "merged");
+/** The stages the Bundles list shows until you choose: all but merged and archived. */
+export const DEFAULT_STAGES = STAGES.filter((s) => s !== "merged" && s !== "archived");
 
 /**
  * How many bundles are at each stage.

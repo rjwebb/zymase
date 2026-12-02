@@ -261,6 +261,7 @@ describe("the zymase ui ideas routes", () => {
     if (args[0] === "repo" && args[1] === "view") return JSON.stringify({ nameWithOwner: "o/r" });
     if (args[0] === "issue" && args[1] === "list") return JSON.stringify(ISSUES);
     if (args[0] === "pr" && args[1] === "list") return JSON.stringify(PRS);
+    if (args[0] === "issue" && args[1] === "close") return "";
     throw new Error(`unexpected gh ${args.join(" ")}`);
   };
   /** A gh that fails as a logged-out one does. */
@@ -529,6 +530,128 @@ describe("the zymase ui ideas routes", () => {
     await vi.waitFor(() =>
       expect(calls.filter((c) => c[0] === "issue" && c[1] === "list")).toHaveLength(2),
     );
+  });
+
+  /** The `gh issue close` calls the stub saw. */
+  const closes = () => calls.filter((c) => c[0] === "issue" && c[1] === "close");
+
+  it("archives a bundle by ID, closing its issues as not planned", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    const made = createBundle(root, { idea: { issue: 3 } });
+    addToBundle(root, made.id, "issues", 2);
+    // The copy is fetched first, so the closed issues can be seen to leave it.
+    const numbers = async () =>
+      (await (await request("/api/ideas")).json()).issues.map(
+        (/** @type {{ number: number }} */ i) => i.number,
+      );
+    expect(await numbers()).toEqual([1, 3]);
+
+    const res = await request("/api/bundles/archive", {
+      method: "POST",
+      body: { id: made.id, archived: true },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.bundle.id).toBe(made.id);
+    expect(typeof body.bundle.archived).toBe("string");
+    expect(body.closed).toEqual([3, 2]);
+    expect(body.errors).toEqual([]);
+    expect(closes()).toEqual([
+      ["issue", "close", "3", "-R", "o/r", "--reason", "not planned"],
+      ["issue", "close", "2", "-R", "o/r", "--reason", "not planned"],
+    ]);
+
+    const listed = await (await request("/api/bundles")).json();
+    expect(listed.bundles[0]).toMatchObject({ id: made.id, archived: body.bundle.archived });
+    expect(await numbers()).toEqual([1]);
+    expect(calls.filter((c) => c[0] === "issue" && c[1] === "list")).toHaveLength(1);
+  });
+
+  it("archives an issue's bundle, minting one when there is none", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    const minted = await request("/api/bundles/archive", {
+      method: "POST",
+      body: { issue: 3, archived: true },
+    });
+    expect(minted.status).toBe(200);
+    const { bundle } = await minted.json();
+    expect(isBundleId(bundle.id)).toBe(true);
+    expect(bundle.idea).toEqual({ issue: 3 });
+    expect(typeof bundle.archived).toBe("string");
+
+    const made = createBundle(root, { idea: { file: ".factory/ideas/x.md" } });
+    addToBundle(root, made.id, "issues", 2);
+    const reused = await request("/api/bundles/archive", {
+      method: "POST",
+      body: { issue: 2, archived: true },
+    });
+    expect(reused.status).toBe(200);
+    expect((await reused.json()).bundle.id).toBe(made.id);
+    expect((await (await request("/api/bundles")).json()).bundles).toHaveLength(2);
+    expect(closes().map((c) => c[2])).toEqual(["3", "2"]);
+  });
+
+  it("unarchives a bundle without calling gh", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    const made = createBundle(root, { idea: { issue: 3 } });
+    await request("/api/bundles/archive", {
+      method: "POST",
+      body: { id: made.id, archived: true },
+    });
+    calls.length = 0;
+    const res = await request("/api/bundles/archive", {
+      method: "POST",
+      body: { id: made.id, archived: false },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      bundle: { id: made.id, archived: null },
+      closed: [],
+      errors: [],
+    });
+    expect(calls).toEqual([]);
+    const listed = await (await request("/api/bundles")).json();
+    expect(listed.bundles[0].archived).toBeNull();
+  });
+
+  it("still lists a local idea whose bundle is archived", async () => {
+    const { request } = ideasSetup(workingGh);
+    const made = await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+    const { bundle } = await made.json();
+    const res = await request("/api/bundles/archive", {
+      method: "POST",
+      body: { id: bundle, archived: true },
+    });
+    expect(res.status).toBe(200);
+    expect(closes()).toEqual([]);
+    const listed = await (await request("/api/ideas")).json();
+    expect(listed.local).toHaveLength(1);
+    expect(listed.local[0]).toMatchObject({ file: "add-a-dark-mode.md", bundle });
+  });
+
+  it("answers 404 for an unknown bundle and 400 for a bad body", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    const post = (/** @type {any} */ body) =>
+      request("/api/bundles/archive", { method: "POST", body });
+    const unknown = await post({ id: "11111111-2222-4333-8444-555555555555", archived: true });
+    expect(unknown.status).toBe(404);
+    const noIssueBundle = await post({ issue: 5, archived: false });
+    expect(noIssueBundle.status).toBe(404);
+    for (const bad of [
+      { id: "not-an-id", archived: true },
+      { id: "11111111-2222-4333-8444-555555555555" },
+      { id: "11111111-2222-4333-8444-555555555555", archived: "yes" },
+      { issue: 0, archived: true },
+      { issue: "3", archived: true },
+      { issue: 1.5, archived: true },
+      { archived: true },
+      { id: "11111111-2222-4333-8444-555555555555", issue: 3, archived: true },
+      null,
+      [],
+    ])
+      expect((await post(bad)).status, JSON.stringify(bad)).toBe(400);
+    expect(calls).toEqual([]);
+    expect(existsSync(path.join(root, ".factory", "bundles"))).toBe(false);
   });
 
   it("refuses the PRs route without the token", async () => {

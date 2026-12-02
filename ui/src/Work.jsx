@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, bundleRecords, refreshGithub, watchGithub } from "./api.mjs";
+import { api, archiveBundle, bundleRecords, refreshGithub, watchGithub } from "./api.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
@@ -410,10 +410,96 @@ function BundleActions({ bundle, start, dirty }) {
 }
 
 /**
+ * What POST /api/bundles/archive names a bundle by: its ID, or for an issue
+ * bundle with no ID its issue (the server mints it a record). A bundle with no
+ * ID whose idea is a local file has none, and cannot be archived.
+ */
+function archiveTargetOf(bundle) {
+  if (bundle.id) return { id: bundle.id };
+  if (bundle.idea?.kind === "issue") return { issue: bundle.idea.number };
+  return null;
+}
+
+/**
+ * Archive (not planned) and Unarchive. Archiving asks first: the bundle
+ * leaves the Bundles list, and its issues are closed on GitHub as not
+ * planned, its PRs left alone. Unarchiving does not reopen them.
+ */
+function ArchiveControls({ bundle, onDone, setError }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [closeErrors, setCloseErrors] = useState("");
+  const target = archiveTargetOf(bundle);
+  if (!target) return null;
+
+  const send = async (archived) => {
+    setBusy(true);
+    setCloseErrors("");
+    try {
+      const { errors } = await archiveBundle(target, archived);
+      setAsking(false);
+      setCloseErrors(
+        errors.map(({ issue, error }) => `could not close #${issue}: ${error}`).join("\n"),
+      );
+      onDone();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="archive">
+      {bundle.archived ? (
+        <div className="buttons">
+          <button type="button" disabled={busy} onClick={() => send(false)}>
+            Unarchive
+          </button>
+          <span className="muted small">
+            Archived {new Date(bundle.archived).toLocaleString()}. Unarchiving does not reopen its
+            issues on GitHub.
+          </span>
+        </div>
+      ) : (
+        <div className="buttons">
+          <button
+            type="button"
+            className={asking ? "active" : ""}
+            onClick={() => setAsking(!asking)}
+          >
+            Archive (not planned)…
+          </button>
+        </div>
+      )}
+      {!bundle.archived && asking && (
+        <div className="inline-form confirm">
+          <p>
+            Archive this bundle as not planned? It leaves the Bundles list until you pick the
+            archived stage, and its issues are closed on GitHub as not planned.{" "}
+            <span className="muted">Its pull requests are left alone.</span>
+          </p>
+          <div className="buttons">
+            <button type="button" className="primary" disabled={busy} onClick={() => send(true)}>
+              Archive
+            </button>
+            <button type="button" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      <ErrorNote message={closeErrors} onDismiss={() => setCloseErrors("")} />
+    </div>
+  );
+}
+
+/**
  * One part of an opened bundle: its editor (when it has a draft here) and its
  * actions. Check, Revise and Post act on the file, so they save unsaved edits
  * first. After each job waits or ends (`version`) the draft is read again: an
  * unedited editor takes the new text, and an edited one says the file changed.
+ * An archived bundle's part shows its text read-only, with no actions.
  */
 function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version }) {
   const [text, setText] = useState(null);
@@ -479,6 +565,7 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
   };
   const target = part.file ? reviseTarget(part.file, part.part) : "";
   const canBuild = (bundle.stage === "posted" || bundle.stage === "built") && part.issue;
+  const archived = bundle.stage === "archived";
   const toggle = (name) => setAction(action === name ? null : name);
 
   return (
@@ -514,10 +601,44 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
+          readOnly={archived}
           rows={20}
           aria-label={`${part.file} text`}
         />
       )}
+      {!archived && (
+        <PartButtons
+          part={part}
+          target={target}
+          dirty={dirty}
+          action={action}
+          setAction={setAction}
+          toggle={toggle}
+          canBuild={canBuild}
+          save={save}
+          saveThenStart={saveThenStart}
+          start={start}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A part's actions: Save, Check, Revise and Post on its draft, and Build on its issue. */
+function PartButtons({
+  part,
+  target,
+  dirty,
+  action,
+  setAction,
+  toggle,
+  canBuild,
+  save,
+  saveThenStart,
+  start,
+}) {
+  return (
+    <>
       <div className="buttons">
         {part.file && (
           <>
@@ -582,7 +703,7 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
           onCancel={() => setAction(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -859,12 +980,15 @@ export function BundleView({ bundleKey, onStart, jobsVersion }) {
               ))}
             </div>
           )}
-          <BundleActions
-            key={current.key}
-            bundle={current}
-            start={start}
-            dirty={dirtyParts.size > 0}
-          />
+          <ArchiveControls bundle={current} onDone={load} setError={setError} />
+          {current.stage !== "archived" && (
+            <BundleActions
+              key={current.key}
+              bundle={current}
+              start={start}
+              dirty={dirtyParts.size > 0}
+            />
+          )}
           {current.parts.map((part) => (
             <PartPanel
               key={part.file ?? part.run?.dir}

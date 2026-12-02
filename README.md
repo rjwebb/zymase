@@ -729,9 +729,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   `idea` with no
   draft, `merged` once every part has a merged PR, `built` once a part has a
   run, `draft` while a part has no issue, else `posted` (every part is posted
-  and none has a run). A row of buttons, one per stage with its count, picks
-  the stages listed; all but `merged` at first, and the choice is kept for the
-  tab. If `gh` fails to list the PRs, its error is shown and no bundle is
+  and none has a run); and `archived`, over every other stage (`merged`
+  included), while the bundle's record has `archived` set. A row of buttons,
+  one per stage with its count, picks the stages listed; all but `merged` and
+  `archived` at first, and the choice is kept for the tab. If `gh` fails to list the PRs, its error is shown and no bundle is
   `merged`. Clicking a row's idea title opens the bundle's view at
   `#/bundle/<id>` (`#/bundle/<key>` for a bundle with no ID; a job's "Open
   its bundle" opens the same view, finding the bundle by ID, key, draft file
@@ -763,12 +764,25 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   (ticked: push and open the draft PR), dry run, force (on a part with an
   earlier run), model, budget and repairs, with the button saying "Dry run",
   "Build and open a PR" or "Build locally".
+  A bundle that is not archived, with an ID or an issue as its idea, has
+  "Archive (not planned)…", which asks first, saying that the bundle leaves
+  the Bundles list until the `archived` stage is picked and that its issues
+  are closed on GitHub as not planned, its PRs left alone; it then archives
+  the bundle as `zymase archive` does (`POST /api/bundles/archive`, by ID, or
+  by issue for an issue bundle with no ID, which mints it a record) and shows
+  any issue it could not close. A bundle with no ID whose idea is a local
+  file cannot be archived. An archived bundle's view shows its stage as
+  `archived` with the time, and offers none of its actions: no Draft, Draft
+  again, Check, Revise, Post or Build, and its drafts are shown read-only.
+  "Unarchive" clears `archived`, giving back the stage its parts give it and
+  its actions; it does not reopen the issues, and the view says so.
 
 The open issues and the `factory/` PRs are not fetched on each page load:
 the server keeps a copy of them in its memory (never on disk; it goes when
 the server stops), fetched with one `gh issue list` and one `gh pr list` at
 the first request that needs them, again when a `post` or `build` job ends,
-and on "Refresh from GitHub" (`POST /api/github/refresh`), with no timer.
+and on "Refresh from GitHub" (`POST /api/github/refresh`), with no timer;
+the issues an archive closes (`POST /api/bundles/archive`) leave it.
 When `gh` fails, the copy keeps the lists it last had and records the error.
 The Bundles list and a bundle's view listen on `GET /api/github/events` while
 open and reload each time the copy changes.
@@ -787,6 +801,7 @@ The API, all under the token:
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) |
 | `GET /api/bundles`            | `{ bundles }`: the bundle records in `.factory/bundles/`, a file that cannot be read left out |
+| `POST /api/bundles/archive`   | `{ id, archived }` or `{ issue, archived }` (`archived` true or false): archive or unarchive the bundle as `zymase archive` and `zymase unarchive` do (`archiveBundle` in `lib/archive.mjs`), minting a record with `idea: { issue }` for an issue with no bundle when archiving, and give `{ bundle, closed, errors }`; the closed issues leave the server's copy. 404 when there is no such bundle, 400 for a malformed ID or any other body |
 | `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null) and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
 | `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
