@@ -25,6 +25,7 @@ import {
   dependenciesChanged,
   diffFacts,
   earlierBranches,
+  earlierWorktrees,
   escalatingChanges,
   evidence,
   HOME_CREDENTIALS,
@@ -53,6 +54,7 @@ import {
   shellQuote,
   suppressedLint,
   weakenedTests,
+  worktreeName,
 } from "../lib/factory.mjs";
 import { PACKAGE_MANAGERS } from "../lib/package-manager.mjs";
 import { loadStationConfig } from "./station-config.mjs";
@@ -234,6 +236,35 @@ describe("branch name", () => {
       "factory/1-sign-in-page-shows-invalid-token",
     );
   });
+
+  it("carries the bundle ID's first 8 hex characters after the issue number", () => {
+    expect(
+      branchName(
+        { number: 12, title: "Dead links show a raw code" },
+        "1a2b3c4d-0000-4000-8000-000000000000",
+      ),
+    ).toBe("factory/12-1a2b3c4d-dead-links-show-a-raw-code");
+  });
+});
+
+describe("worktree name", () => {
+  it("is factory-<n>-<id8> with a bundle, and factory-<n> without", () => {
+    expect(worktreeName(12, "1A2B3C4D-0000-4000-8000-000000000000")).toBe("factory-12-1a2b3c4d");
+    expect(worktreeName(12, null)).toBe("factory-12");
+  });
+
+  it("finds this issue's worktrees from before and after the ID, and no other issue's", () => {
+    expect(
+      earlierWorktrees(12, [
+        "factory-12",
+        "factory-12-1a2b3c4d",
+        "factory-123",
+        "factory-1-2",
+        "factory-120-1a2b3c4d",
+        "other",
+      ]),
+    ).toEqual(["factory-12", "factory-12-1a2b3c4d"]);
+  });
 });
 
 describe("earlier branches", () => {
@@ -241,6 +272,16 @@ describe("earlier branches", () => {
     expect(
       earlierBranches(267, ["factory/267-a", "factory/2670-c", "factory/26-d", "main"]),
     ).toEqual(["factory/267-a"]);
+  });
+
+  it("finds branches named before and after the bundle ID", () => {
+    expect(
+      earlierBranches(12, [
+        "factory/12-dead-links",
+        "factory/12-1a2b3c4d-dead-links",
+        "factory/120-1a2b3c4d-dead-links",
+      ]),
+    ).toEqual(["factory/12-dead-links", "factory/12-1a2b3c4d-dead-links"]);
   });
 
   it("leaves a person's feat/, fix/ and refactor/ branches for the same issue alone", () => {
@@ -1108,6 +1149,15 @@ describe("evidence", () => {
     expect(body).toContain("### Packet commands the station did not run");
     expect(body).toContain("- `pnpm e2e passkeys`: a browser test: CI's e2e job runs it");
     expect(evidence({ ...run, forPr: true })).not.toContain("did not run");
+  });
+
+  it("is the same with a bundle ID on the run, and never carries it", () => {
+    const id = "1a2b3c4d-0000-4000-8000-000000000000";
+    for (const forPr of [true, false]) {
+      const body = evidence({ ...run, bundle: id, forPr });
+      expect(body).toBe(evidence({ ...run, forPr }));
+      expect(body).not.toContain("1a2b3c4d");
+    }
   });
 
   it("leaves Closes out of an issue comment", () => {

@@ -2,6 +2,21 @@
 
 ## 0.3.0 (unreleased)
 
+- Build runs belong to their issue's bundle, and the branch and worktree
+  names have changed: a run's branch is now `factory/<n>-<id8>-<slug>` and
+  its worktree `.claude/worktrees/factory-<n>-<id8>`, where `<id8>` is the
+  first 8 hex characters of the bundle ID. `build` finds the ID locally (a
+  draft for the issue, then the bundle holding it) and otherwise mints a
+  bundle once the run gets past step 1, so building a hand-written issue
+  starts one. `issue.json` and `result.json` gain `bundle`, the run's
+  `images/` holds a `.zymase-bundle` file, and the bundle's record lists the
+  run directory, the branch, the worktree and, with `--post`, the PR's
+  number. `--dry-run` prints the ID, or that it would mint one. An earlier
+  run's `factory/<n>-…` branch and `factory-<n>` worktree are still found,
+  and removed with `--force`. The evidence, PR body and comments are
+  unchanged: no bundle ID goes to GitHub but the `<id8>` in the branch name
+  (README.md "Factory runs").
+
 - Drafts carry their bundle's ID: the marker is now
   `<!-- factory-packet bundle=<uuid> issue=<n> part=<n> of=<total> -->`,
   with the same ID in every part of a split, parts a `revise` adds included.
