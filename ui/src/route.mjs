@@ -5,11 +5,13 @@
  * its own. Pure, so it is tested without a DOM.
  *
  *   #/bundles             the Bundles list
- *   #/bundles/<key>       the Bundles list with one bundle open
+ *   #/bundles/<id>        the Bundles list with one bundle open, by its bundle ID
+ *                         (or, for a bundle with none, its key)
  *   #/job/<id>            one job
  *
- * The screen was called Work, so the old #/work and #/work/<key> links still
- * open the same views.
+ * Older #/bundles/<key> and #/bundles/<issue> links still find a bundle with
+ * an ID. The screen was called Work, so the old #/work and #/work/<key> links
+ * still open the same views.
  */
 
 /**

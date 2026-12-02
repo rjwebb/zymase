@@ -65,6 +65,12 @@ export function watchGithub(onChanged) {
   return () => source.close();
 }
 
+/**
+ * The bundle records in .factory/bundles/, from GET /api/bundles.
+ * @returns {Promise<import("./work.mjs").BundleRecord[]>}
+ */
+export const bundleRecords = () => api("/api/bundles").then((data) => data.bundles ?? []);
+
 /** Asks the server to fetch the issues and PRs from GitHub again. */
 export const refreshGithub = () => api("/api/github/refresh", { method: "POST" });
 

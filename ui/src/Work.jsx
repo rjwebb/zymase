@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, refreshGithub, watchGithub } from "./api.mjs";
+import { api, bundleRecords, refreshGithub, watchGithub } from "./api.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
@@ -297,6 +297,17 @@ function BuildForm({ issue, run, dirty, onStart, onCancel }) {
  * (an issue written by hand needs no draft here). With a draft and an idea to
  * draft from: "Draft again…", which overwrites the drafts.
  */
+/**
+ * The name a bundle's drafts have in .factory/packets/: its first draft's key,
+ * else its local idea's, else its key (a bundle with an ID is keyed by it).
+ */
+function draftKeyOf(bundle) {
+  const part = bundle.parts.find((p) => p.file);
+  if (part) return reviseTarget(part.file, part.part);
+  if (bundle.idea?.kind === "local") return bundle.idea.file.replace(/\.md$/, "");
+  return bundle.key;
+}
+
 function BundleActions({ bundle, start, dirty }) {
   const [action, setAction] = useState(null);
   const idea = bundle.idea;
@@ -346,7 +357,7 @@ function BundleActions({ bundle, start, dirty }) {
       {(action === "draft" || action === "again") && (
         <DraftForm
           key={action}
-          bundleKey={bundle.key}
+          bundleKey={draftKeyOf(bundle)}
           again={action === "again"}
           dirty={dirty}
           onStart={(opts) => start({ command: "draft", target: source, opts })}
@@ -623,9 +634,16 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
       prs: [],
       prsError: `could not list the GitHub pull requests: ${e.message}`,
     }));
-    Promise.all([api("/api/ideas"), api("/api/packets"), api("/api/runs"), prs])
-      .then(([ideas, packets, runs, prList]) => {
-        setSources({ ideas, packets, runs, prs: prList.prs, prsError: prList.prsError });
+    Promise.all([api("/api/ideas"), api("/api/packets"), api("/api/runs"), prs, bundleRecords()])
+      .then(([ideas, packets, runs, prList, records]) => {
+        setSources({
+          ideas,
+          packets,
+          runs,
+          prs: prList.prs,
+          prsError: prList.prsError,
+          records,
+        });
         setError("");
       })
       .catch((e) => setError(e.message));
@@ -649,7 +667,7 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
   const all = sources ? bundles(sources) : [];
   const counts = stageCounts(all);
   const shown = bundlesAt(all, stages);
-  // The open bundle, found by key, draft file or issue number; it opens whatever its stage.
+  // The open bundle, found by ID or key, draft file or issue number; it opens whatever its stage.
   const current = findBundle(all, openKey);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll only when another bundle opens
@@ -760,6 +778,11 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
               Close
             </button>
           </div>
+          {current.id && (
+            <p className="muted">
+              bundle <code>{current.id}</code>
+            </p>
+          )}
           {current.idea?.kind === "local" && (
             <>
               <p className="muted">{current.idea.path}</p>

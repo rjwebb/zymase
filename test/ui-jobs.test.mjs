@@ -1,4 +1,6 @@
 // @ts-check
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { STOPPED_EXIT } from "../lib/io.mjs";
@@ -121,6 +123,33 @@ describe("workRef", () => {
     expect(workRef(specOf({ command: "post", target: ".factory/packets/some-idea-2.md" }))).toBe(
       "some-idea-2.md",
     );
+  });
+
+  it("names the bundle ID when the job's draft or idea has one", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-workref-"));
+    const id = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
+    mkdirSync(path.join(root, ".factory", "ideas"), { recursive: true });
+    mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
+    writeFileSync(
+      path.join(root, ".factory", "ideas", "stamped.md"),
+      `An idea\n\n<!-- zymase-bundle ${id} -->\n`,
+    );
+    writeFileSync(path.join(root, ".factory", "ideas", "plain.md"), "An idea\n");
+    writeFileSync(
+      path.join(root, ".factory", "packets", "stamped.md"),
+      `<!-- factory-packet bundle=${id} -->\n# A packet\n`,
+    );
+    /** @param {any} input */
+    const ref = (input) => {
+      const checked = validateJob(input, root);
+      if ("error" in checked) throw new Error(checked.error);
+      return workRef(checked.spec, root);
+    };
+    expect(ref({ command: "draft", target: ".factory/ideas/stamped.md" })).toBe(id);
+    expect(ref({ command: "post", target: ".factory/packets/stamped.md" })).toBe(id);
+    expect(ref({ command: "revise", target: "stamped", comment: "shorter" })).toBe(id);
+    expect(ref({ command: "draft", target: ".factory/ideas/plain.md" })).toBe("plain");
+    expect(ref({ command: "build", target: "12" })).toBe("12");
   });
 });
 

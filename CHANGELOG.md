@@ -2,6 +2,18 @@
 
 ## 0.3.0 (unreleased)
 
+- The web UI's Bundles screen groups by bundle ID: a bundle with an ID is
+  keyed by it and holds what its record in `.factory/bundles/` lists and every
+  draft, run and local idea stamped with it, and a record alone is a bundle.
+  A PR joins it through the record's `prs` or `branches`, or a
+  `factory/<n>-<id8>-` branch; nothing is read from GitHub for this.
+  Artifacts with no ID are grouped as before. An open bundle shows its ID and
+  its address is `#/bundles/<id>`; older `#/bundles/<key>`,
+  `#/bundles/<issue>` and `#/work/…` links still find it, and a job's `ref`
+  is the ID when its draft or idea has one. New `GET /api/bundles` gives the
+  records, and `GET /api/packets` and `GET /api/runs` give each draft's and
+  run's `bundle` (README.md "Web UI").
+
 - Build runs belong to their issue's bundle, and the branch and worktree
   names have changed: a run's branch is now `factory/<n>-<id8>-<slug>` and
   its worktree `.claude/worktrees/factory-<n>-<id8>`, where `<id8>` is the
