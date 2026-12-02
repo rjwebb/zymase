@@ -537,10 +537,20 @@ The screens:
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
   rest still listed); and each run whose issue has no draft here, keyed by the
   issue. A row shows the idea, then each part's title, issue link, part n of m
-  and lint result, and the part's latest run (state, reasons, cost and a link
-  to the run branch's PRs). Its stage is `idea` with no draft, `draft` while a
-  part has no issue, `posted` when every part is posted and none has a run,
-  and `built` once a part has a run. Opening a row shows the idea's text (or
+  and lint result, the part's latest run (state, reasons and cost), and its
+  pull request: `#<number>` linking to it, with its state (`OPEN`, `MERGED`
+  or `CLOSED`) as a badge. A part's PR is the newest one (highest number)
+  from its run's branch or, failing that, from a `factory/<issue>-` branch,
+  so a PR from a run in another checkout still shows; a part with a run and
+  no PR found keeps a link to a search for the run branch's PRs. The PRs come
+  from one `gh pr list` per load (`GET /api/prs`). Its stage is `idea` with no
+  draft, `merged` once every part has a merged PR, `built` once a part has a
+  run, `draft` while a part has no issue, else `posted` (every part is posted
+  and none has a run). An item at `merged` is hidden from the list; one with
+  some parts merged and some not stays, showing each part's state. A merged
+  item still opens from the Ideas screen's "Work", showing its parts and PRs,
+  with no Build action. If `gh` fails to list the PRs, its error is shown,
+  no item is `merged`, and nothing is hidden. Opening a row shows the idea's text (or
   its issue's title and link), an editor for each part's draft that saves to
   its file, and the actions for the stage: at `idea`, "Draft" starts a `draft`
   job on the idea's file or the issue's number; with a draft, "Check" and
@@ -563,6 +573,7 @@ The API, all under the token:
 | `GET /api/runs`               | the runs' `result.json` records, newest first                                |
 | `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them; when `gh` fails, `issuesError` says why and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does; 400 for empty text, 409 when the file exists and `force` is not given |
+| `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from one `gh pr list` (up to 200); when `gh` fails, `prs` is empty and `prsError` says why |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with

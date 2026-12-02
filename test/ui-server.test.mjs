@@ -195,15 +195,41 @@ const ISSUES = [
   },
 ];
 
+/** The PRs the stubbed gh lists: two from the station's branches, one from someone else's. */
+const PRS = [
+  {
+    number: 11,
+    title: "Fix it",
+    url: "https://github.com/o/r/pull/11",
+    state: "OPEN",
+    headRefName: "factory/3-fix-it",
+  },
+  {
+    number: 10,
+    title: "A feature",
+    url: "https://github.com/o/r/pull/10",
+    state: "OPEN",
+    headRefName: "someone/feature",
+  },
+  {
+    number: 9,
+    title: "Done",
+    url: "https://github.com/o/r/pull/9",
+    state: "MERGED",
+    headRefName: "factory/1-done",
+  },
+];
+
 describe("the zymase ui ideas routes", () => {
   /** The gh calls the stub saw. */
   /** @type {string[][]} */
   const calls = [];
-  /** A gh that answers `repo view` and `issue list`. */
+  /** A gh that answers `repo view`, `issue list` and `pr list`. */
   const workingGh = (/** @type {string[]} */ ...args) => {
     calls.push(args);
     if (args[0] === "repo" && args[1] === "view") return JSON.stringify({ nameWithOwner: "o/r" });
     if (args[0] === "issue" && args[1] === "list") return JSON.stringify(ISSUES);
+    if (args[0] === "pr" && args[1] === "list") return JSON.stringify(PRS);
     throw new Error(`unexpected gh ${args.join(" ")}`);
   };
   /** A gh that fails as a logged-out one does. */
@@ -332,6 +358,35 @@ describe("the zymase ui ideas routes", () => {
     });
     expect(write.status).toBe(401);
     expect(existsSync(path.join(root, ".factory", "ideas"))).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("lists the factory/ PRs with their state, from one gh pr list", async () => {
+    const { request } = ideasSetup(workingGh);
+    const res = await request("/api/prs");
+    expect(res.status).toBe(200);
+    const listed = await res.json();
+    expect(listed.prs).toEqual([PRS[0], PRS[2]]);
+    expect(listed.prsError).toBeUndefined();
+    const prList = calls.filter((c) => c[0] === "pr" && c[1] === "list");
+    expect(prList).toHaveLength(1);
+    expect(prList[0]).toEqual(expect.arrayContaining(["-R", "o/r", "--state", "all"]));
+  });
+
+  it("answers no PRs and prsError when gh fails", async () => {
+    const { request } = ideasSetup(failingGh);
+    const res = await request("/api/prs");
+    expect(res.status).toBe(200);
+    const listed = await res.json();
+    expect(listed.prs).toEqual([]);
+    expect(listed.prsError).toContain("could not list the GitHub pull requests");
+    expect(listed.prsError).toContain("not logged in");
+  });
+
+  it("refuses the PRs route without the token", async () => {
+    const { request } = ideasSetup(workingGh);
+    const res = await request("/api/prs", { headers: { "x-zymase-token": "" } });
+    expect(res.status).toBe(401);
     expect(calls).toEqual([]);
   });
 });

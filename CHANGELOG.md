@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui`'s Work screen shows each part's pull request as `#<number>`
+  linking to it, with its state (`OPEN`, `MERGED`, `CLOSED`), from the new
+  `GET /api/prs` (one `gh pr list` of the `factory/` branches' PRs). An item
+  whose every part's PR is merged is at the new stage `merged` and hidden
+  from the list, though it still opens from Ideas; when `gh` fails, its error
+  is shown and nothing is hidden. See README.md "Web UI".
+
 - `zymase ui`'s Work screen replaces the Packets and Runs screens. It lists
   each piece of work once: an idea (local, or an open GitHub issue with no
   draft) with its draft's parts and each part's latest run, at its stage
