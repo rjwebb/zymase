@@ -12,7 +12,15 @@
  *   { kind: "confirm", question, fallback, pending, answer? }
  *   { kind: "exit", code }
  *
- * A question the job is still waiting on comes first, marked pending.
+ * A question the job is still waiting on comes last, marked pending, after the
+ * newest output, where a terminal's or a chat's prompt would be; an answered
+ * one stays where it was asked.
+ *
+ * The job view's log scrolls like a terminal: isAtBottom() says whether its
+ * pane is scrolled to (near) the end, so it follows new output, and
+ * jumpLabel() is the text of the button that takes you back there, counting
+ * the display items that arrived since you scrolled up and naming a waiting
+ * question.
  */
 
 /**
@@ -95,8 +103,31 @@ export function displayItems(events) {
       }
     }
   }
-  if (open) return [open, ...items.filter((i) => i !== open)];
+  if (open) return [...items.filter((i) => i !== open), open];
   return items;
+}
+
+/**
+ * Whether a scroll pane is at its end, within `slack` pixels, or its content
+ * is shorter than the pane.
+ * @param {{ scrollTop: number, scrollHeight: number, clientHeight: number }} pane
+ * @param {number} [slack]
+ */
+export function isAtBottom({ scrollTop, scrollHeight, clientHeight }, slack = 24) {
+  return scrollHeight - clientHeight - scrollTop <= slack;
+}
+
+/**
+ * The jump-to-latest button's text: `unseen` counts display items (a line,
+ * prose block, tool call, cost, exit or question each count as one), and
+ * `waiting` names a question the job is waiting on.
+ * @param {number} unseen
+ * @param {boolean} [waiting]
+ */
+export function jumpLabel(unseen, waiting = false) {
+  const base = waiting ? "Jump to latest: a question is waiting" : "Jump to latest";
+  if (unseen <= 0) return base;
+  return `${base} (${unseen} new ${unseen === 1 ? "line" : "lines"})`;
 }
 
 const ORDER = { waiting: 0, running: 1, done: 2 };

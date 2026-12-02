@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { displayItems, sortJobs, toolLine } from "../ui/src/events.mjs";
+import { displayItems, isAtBottom, jumpLabel, sortJobs, toolLine } from "../ui/src/events.mjs";
 
 /** A recorded stream-json sequence, as a job's `session` events. */
 const sequence = [
@@ -66,18 +66,30 @@ describe("displayItems", () => {
     ]);
   });
 
-  it("puts a waiting job's questions in front", () => {
+  it("puts a waiting job's questions last", () => {
     const items = displayItems([
       ...sequence,
       { type: "questions", questions: ["Which port?", "Which host?"] },
     ]);
-    expect(items[0]).toEqual({
+    expect(items.at(-1)).toEqual({
       kind: "questions",
       questions: ["Which port?", "Which host?"],
       pending: true,
     });
     expect(items.filter((i) => i.kind === "questions")).toHaveLength(1);
-    expect(items[1]).toMatchObject({ kind: "text" });
+    expect(items.at(-2)).toMatchObject({ kind: "result" });
+  });
+
+  it("puts a pending confirm after the output that follows it", () => {
+    expect(
+      displayItems([
+        { type: "confirm", question: "keep the 2 packets?", fallback: true },
+        { type: "out", text: "waiting" },
+      ]),
+    ).toEqual([
+      { kind: "out", text: "waiting" },
+      { kind: "confirm", question: "keep the 2 packets?", fallback: true, pending: true },
+    ]);
   });
 
   it("leaves answered questions in place", () => {
@@ -96,6 +108,34 @@ describe("displayItems", () => {
       },
       { kind: "out", text: "done" },
     ]);
+  });
+});
+
+describe("isAtBottom", () => {
+  it("is true at the end of the pane", () => {
+    expect(isAtBottom({ scrollTop: 600, scrollHeight: 1000, clientHeight: 400 })).toBe(true);
+  });
+  it("is true within the slack of the end", () => {
+    expect(isAtBottom({ scrollTop: 580, scrollHeight: 1000, clientHeight: 400 })).toBe(true);
+  });
+  it("is false when scrolled up further than the slack", () => {
+    expect(isAtBottom({ scrollTop: 500, scrollHeight: 1000, clientHeight: 400 })).toBe(false);
+  });
+  it("is true when the content is shorter than the pane", () => {
+    expect(isAtBottom({ scrollTop: 0, scrollHeight: 300, clientHeight: 400 })).toBe(true);
+    expect(isAtBottom({ scrollTop: 0, scrollHeight: 400, clientHeight: 400 })).toBe(true);
+  });
+});
+
+describe("jumpLabel", () => {
+  it("counts the new items", () => {
+    expect(jumpLabel(0)).toBe("Jump to latest");
+    expect(jumpLabel(1)).toBe("Jump to latest (1 new line)");
+    expect(jumpLabel(12)).toBe("Jump to latest (12 new lines)");
+  });
+  it("names a waiting question", () => {
+    expect(jumpLabel(0, true)).toBe("Jump to latest: a question is waiting");
+    expect(jumpLabel(3, true)).toBe("Jump to latest: a question is waiting (3 new lines)");
   });
 });
 

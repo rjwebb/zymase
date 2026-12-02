@@ -1,10 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, eventsUrl } from "./api.mjs";
-import { displayItems } from "./events.mjs";
+import { displayItems, isAtBottom, jumpLabel } from "./events.mjs";
 
-/** One job: its events, followed until it exits, and its questions when it waits. */
+/**
+ * One job: its events, followed until it exits, and its questions when it waits.
+ * The log scrolls under the header like a terminal: while it is at the bottom
+ * it follows new output; scrolled up, it holds still and a button counts the
+ * items since then and jumps back.
+ */
 export function JobView({ id, job, onAnswered }) {
   const [events, setEvents] = useState([]);
+  const paneRef = useRef(null);
+  const [atBottom, setAtBottom] = useState(true);
+  // How many items there were when the reader was last at the bottom.
+  const [seen, setSeen] = useState(0);
 
   useEffect(() => {
     const source = new EventSource(eventsUrl(id));
@@ -23,14 +32,37 @@ export function JobView({ id, job, onAnswered }) {
     return () => source.close();
   }, [id]);
 
-  const items = displayItems(events.filter(Boolean));
-  // Items only ever append, apart from the pending question at the front, so
-  // an item's place among the others of its kind keys it.
+  const items = useMemo(() => displayItems(events.filter(Boolean)), [events]);
+  // Items only ever append, apart from the pending question at the end (keyed
+  // "pending"), so an item's place among the others of its kind keys it.
   const counts = {};
   const keyed = items.map((item) => {
     counts[item.kind] = (counts[item.kind] ?? 0) + 1;
     return { item, key: item.pending ? "pending" : `${item.kind}-${counts[item.kind]}` };
   });
+  const last = items.at(-1);
+  const waiting = Boolean(last?.pending);
+
+  // When the items change and the reader is at the bottom, stay there. Opening
+  // a <details> changes height, not items, so it does not move the view.
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    if (!pane || !atBottom) return;
+    pane.scrollTop = pane.scrollHeight;
+    setSeen(items.length);
+  }, [items, atBottom]);
+
+  const onScroll = () => {
+    const pane = paneRef.current;
+    if (!pane) return;
+    const bottom = isAtBottom(pane);
+    setAtBottom(bottom);
+    if (bottom) setSeen(items.length);
+  };
+  const jump = () => {
+    const pane = paneRef.current;
+    if (pane) pane.scrollTop = pane.scrollHeight;
+  };
   return (
     <section className="job-view">
       <header>
@@ -47,11 +79,18 @@ export function JobView({ id, job, onAnswered }) {
           </p>
         )}
       </header>
-      <div className="items">
-        {keyed.map(({ item, key }) => (
-          <Item key={key} item={item} id={id} onAnswered={onAnswered} />
-        ))}
-        {!items.length && <p className="muted">Starting…</p>}
+      <div className="log">
+        <div className="items" ref={paneRef} onScroll={onScroll}>
+          {keyed.map(({ item, key }) => (
+            <Item key={key} item={item} id={id} onAnswered={onAnswered} />
+          ))}
+          {!items.length && <p className="muted">Starting…</p>}
+        </div>
+        {!atBottom && (
+          <button type="button" className={`jump ${waiting ? "waiting" : ""}`} onClick={jump}>
+            {jumpLabel(items.length - seen, waiting)}
+          </button>
+        )}
       </div>
     </section>
   );
