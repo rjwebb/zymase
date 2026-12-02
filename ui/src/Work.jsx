@@ -848,6 +848,7 @@ function useSources(jobsVersion) {
           runs,
           prs: prList.prs,
           prsError: prList.prsError,
+          prsSyncError: prList.syncError,
           records,
         });
         setError("");
@@ -869,13 +870,22 @@ function useSources(jobsVersion) {
   return { sources, error, setError, load, refresh };
 }
 
-/** The Refresh from GitHub button and the load's errors, above both screens. */
+/**
+ * The Refresh from GitHub button and the load's errors, above both screens,
+ * and a notice when the server's copy of GitHub is not kept in sync.
+ */
 function SourceErrors({ sources, error, setError }) {
+  const syncError = sources?.ideas.syncError ?? sources?.prsSyncError;
   return (
     <>
       <ErrorNote message={error} onDismiss={() => setError("")} />
       <ErrorNote message={sources?.ideas.issuesError} />
       <ErrorNote message={sources?.prsError} />
+      {syncError && (
+        <p className="sync note" role="status">
+          <span>{syncError}</span>
+        </p>
+      )}
     </>
   );
 }
