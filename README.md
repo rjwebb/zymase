@@ -596,14 +596,15 @@ empties the job list. A failed install or build keeps the running server.
 pnpm exec zymase ui --watch      # restart on each pull of the zymase checkout
 ```
 
-The screens. Each has its own address (`#/bundles`, `#/bundles/<id>`,
-`#/job/<id>`), so a reload keeps the screen, Back and Forward move between
-screens, and a job or a bundle can be linked
-to. A bundle's address carries its bundle ID, or its key when it has none;
-older `#/bundles/<key>` and `#/bundles/<issue>` links still find it. The
-Bundles screen was called Work, and its old `#/work` and
-`#/work/<key>` links still open it. With no address the app opens a job that
-is waiting for you, if there is one, and Bundles otherwise.
+The screens. Each has its own address (`#/bundles` for the list,
+`#/bundle/<id>` for one bundle's view, `#/job/<id>`), so a reload keeps the
+screen, Back and Forward move between screens, and a job or a bundle can be
+linked to. A bundle's address carries its bundle ID, or its key when it has
+none. A bundle was once opened under the list, so the older
+`#/bundles/<id>`, `#/bundles/<key>` and `#/bundles/<issue>` links open its
+view. The Bundles screen was called Work: its old `#/work` link opens the
+list and `#/work/<key>` the bundle's view. With no address the app opens a
+job that is waiting for you, if there is one, and Bundles otherwise.
 
 - **Jobs** (the sidebar): jobs waiting for an answer first and highlighted,
   then running ones, then finished ones, each with its command, target, state
@@ -632,7 +633,7 @@ is waiting for you, if there is one, and Bundles otherwise.
   and branch, for `--force` to clear. "Run again" starts the same command with
   the same options once a job has ended; "Copy command" copies the command
   line that runs it at a terminal (`pnpm exec zymase build 12 --post`); "Open
-  its bundle" opens its bundle.
+  its bundle" opens its bundle's view (`#/bundle/<ref>`).
 - **Questions**: a waiting question is shown at the bottom of the log, after
   the newest output, with the first field focused. One field per question,
   numbered `i/n`. An empty field keeps
@@ -656,7 +657,9 @@ is waiting for you, if there is one, and Bundles otherwise.
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
   rest still listed); and each run whose issue has no draft here, keyed by the
   issue. "New idea" opens a box that adds a local idea to `.factory/ideas/`,
-  as `zymase idea "..."` does, and opens it. A row shows the idea, then each
+  as `zymase idea "..."` does, and opens its view. A row shows the idea (its
+  title links to the bundle's view; an issue's `#n` links to GitHub) and the
+  bundle's key, then each
   part's title, issue link, part n of m and lint result (the empty sections by
   name, and the warnings in a list that opens), the part's latest run (state,
   reasons and cost), and its
@@ -669,7 +672,7 @@ is waiting for you, if there is one, and Bundles otherwise.
   no PR found keeps a link to a search for the run branch's PRs. The issues
   and PRs come from the server's copy of the GitHub lists (below; `GET
   /api/prs` for the PRs), and the screen reloads when that copy changes and
-  each time a job starts waiting or ends, keeping an open row and its editors
+  each time a job starts waiting or ends, keeping an open bundle's editors
   as they are; "Refresh from GitHub" fetches the copy again. Its stage is
   `idea` with no
   draft, `merged` once every part has a merged PR, `built` once a part has a
@@ -677,12 +680,14 @@ is waiting for you, if there is one, and Bundles otherwise.
   and none has a run). A row of buttons, one per stage with its count, picks
   the stages listed; all but `merged` at first, and the choice is kept for the
   tab. If `gh` fails to list the PRs, its error is shown and no bundle is
-  `merged`. Opening a row (its address is `#/bundles/<id>`, or
-  `#/bundles/<key>` for a bundle with no ID; a job's "Open its bundle" finds
-  it by ID, key, draft file or issue number, whatever its stage)
-  scrolls to it and shows its bundle ID, the idea's text (or
-  its issue's title and link), an editor for each part's draft that saves to
-  its file, a Close button, and the actions for the stage, each with the
+  `merged`. Clicking a row's idea title opens the bundle's view at
+  `#/bundle/<id>` (`#/bundle/<key>` for a bundle with no ID; a job's "Open
+  its bundle" opens the same view, finding the bundle by ID, key, draft file
+  or issue number, whatever its stage). The view shows just that bundle: its
+  idea's title and stage, a link back to Bundles, "Refresh from GitHub", its
+  bundle ID, the idea's text (or its issue's title and link), each part's
+  line from the row, an editor for each part's draft that saves to its file,
+  and the actions for the stage, each with the
   options `zymase <subcommand>` takes (model, budget and repairs under an
   "Options" that opens, with the CLI's defaults). At `idea`, "Draft…" opens
   draft's options (ask, model, budget) and starts a `draft` job on the idea's
@@ -713,8 +718,8 @@ the server stops), fetched with one `gh issue list` and one `gh pr list` at
 the first request that needs them, again when a `post` or `build` job ends,
 and on "Refresh from GitHub" (`POST /api/github/refresh`), with no timer.
 When `gh` fails, the copy keeps the lists it last had and records the error.
-The Bundles screen listens on `GET /api/github/events` while open and reloads
-its list each time the copy changes.
+The Bundles list and a bundle's view listen on `GET /api/github/events` while
+open and reload each time the copy changes.
 
 The API, all under the token:
 

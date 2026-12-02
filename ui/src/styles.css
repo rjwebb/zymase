@@ -320,13 +320,23 @@ table.list tr.active {
   display: grid;
   gap: 0.5rem;
 }
-.work .part {
+.work .part,
+.bundle-view .parts .part {
   margin-bottom: 0.2rem;
+}
+.work .idea-title a {
+  font-weight: 600;
+}
+.small {
+  font-size: 0.85em;
 }
 .work-item {
   margin-top: 1rem;
   display: grid;
   gap: 0.5rem;
+}
+.bundle-view .work-item {
+  margin-top: 0;
 }
 .work-item h4 {
   margin: 0;

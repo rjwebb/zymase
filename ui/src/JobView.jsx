@@ -66,7 +66,7 @@ function JobActions({ job, onChanged, onStart }) {
           </button>
         )}
         {job.ref && (
-          <a className="button" href={routeHash({ screen: "bundles", key: job.ref })}>
+          <a className="button" href={routeHash({ screen: "bundle", key: job.ref })}>
             Open its bundle
           </a>
         )}

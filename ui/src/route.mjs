@@ -5,17 +5,19 @@
  * its own. Pure, so it is tested without a DOM.
  *
  *   #/bundles             the Bundles list
- *   #/bundles/<id>        the Bundles list with one bundle open, by its bundle ID
- *                         (or, for a bundle with none, its key)
+ *   #/bundle/<id>         one bundle's view, by its bundle ID (or, for a
+ *                         bundle with none, its key)
  *   #/job/<id>            one job
  *
- * Older #/bundles/<key> and #/bundles/<issue> links still find a bundle with
- * an ID. The screen was called Work, so the old #/work and #/work/<key> links
- * still open the same views.
+ * A bundle was once opened on the list, so the older #/bundles/<id>,
+ * #/bundles/<key> and #/bundles/<issue> links still open its view. The list
+ * was called Work, so the old #/work opens the list and #/work/<key> the
+ * bundle's view. Nothing writes those old addresses.
  */
 
 /**
- * @typedef {{ screen: "bundles", key?: string }
+ * @typedef {{ screen: "bundles" }
+ *   | { screen: "bundle", key: string }
  *   | { screen: "job", id: string }} View
  */
 
@@ -29,7 +31,8 @@ export function parseRoute(hash) {
   const [, screen, rest] = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart) ?? [];
   const arg = rest ? safeDecode(rest) : undefined;
   if (screen === "bundles" || screen === "work")
-    return arg ? { screen: "bundles", key: arg } : { screen: "bundles" };
+    return arg ? { screen: "bundle", key: arg } : { screen: "bundles" };
+  if (screen === "bundle" && arg) return { screen: "bundle", key: arg };
   if (screen === "job" && arg) return { screen: "job", id: arg };
   return null;
 }
@@ -40,7 +43,8 @@ export function parseRoute(hash) {
  */
 export function routeHash(view) {
   if (view.screen === "job") return `#/job/${encodeURIComponent(view.id)}`;
-  return view.key ? `#/bundles/${encodeURIComponent(view.key)}` : "#/bundles";
+  if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}`;
+  return "#/bundles";
 }
 
 /** @param {string} text */

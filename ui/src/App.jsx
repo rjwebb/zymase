@@ -6,7 +6,7 @@ import { sortJobs } from "./events.mjs";
 import { JobView } from "./JobView.jsx";
 import { failed, jobChanges, jobStatus, notice, totalCost } from "./jobs.mjs";
 import { parseRoute, routeHash } from "./route.mjs";
-import { Work } from "./Work.jsx";
+import { BundleView, Work } from "./Work.jsx";
 
 /** A job's command line, as it would be typed. */
 export const jobLabel = (job) =>
@@ -174,7 +174,7 @@ export function App() {
         <h1>zymase</h1>
         <div className="nav">
           <a
-            className={`button ${view?.screen === "bundles" ? "active" : ""}`}
+            className={`button ${view?.screen === "bundles" || view?.screen === "bundle" ? "active" : ""}`}
             href={routeHash({ screen: "bundles" })}
           >
             Bundles
@@ -247,10 +247,12 @@ export function App() {
           />
         )}
         {view?.screen === "bundles" && (
-          <Work
-            openKey={view.key}
-            onOpen={(key) => navigate({ screen: "bundles", key })}
-            onClose={() => navigate({ screen: "bundles" })}
+          <Work onAdded={(key) => navigate({ screen: "bundle", key })} jobsVersion={jobsVersion} />
+        )}
+        {view?.screen === "bundle" && (
+          <BundleView
+            key={view.key}
+            bundleKey={view.key}
             onStart={startJob}
             jobsVersion={jobsVersion}
           />

@@ -3,6 +3,7 @@ import { api, bundleRecords, refreshGithub, watchGithub } from "./api.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
+import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { bundles, bundlesAt, DEFAULT_STAGES, findBundle, STAGES, stageCounts } from "./work.mjs";
 
@@ -88,10 +89,22 @@ function RunCell({ run, pr }) {
   );
 }
 
-/** A bundle's idea in one line: a local idea's first line, or its issue. */
-function IdeaCell({ idea }) {
-  if (!idea) return <span className="muted">no idea</span>;
-  if (idea.kind === "local") return <span>{idea.title}</span>;
+/**
+ * A bundle's idea in one line: a local idea's first line, or its issue. With
+ * `href` (the bundle's view) the title is a link to it; an issue's #n still
+ * links to GitHub, and an issue with no title links its #n's text.
+ */
+function IdeaCell({ idea, href }) {
+  const title = (text, className) =>
+    href ? (
+      <a href={href} className={className}>
+        {text}
+      </a>
+    ) : (
+      <span className={className}>{text}</span>
+    );
+  if (!idea) return title("no idea", "muted");
+  if (idea.kind === "local") return title(idea.title);
   return (
     <span>
       {idea.url ? (
@@ -101,8 +114,27 @@ function IdeaCell({ idea }) {
       ) : (
         `#${idea.number}`
       )}
-      {idea.title ? ` ${idea.title}` : ""}
+      {idea.title ? <> {title(idea.title)}</> : href ? <> {title(`#${idea.number}`)}</> : ""}
     </span>
+  );
+}
+
+/** A bundle's heading: its idea's title, else its issue's number, else its key. */
+function bundleTitle(bundle) {
+  const idea = bundle.idea;
+  if (idea?.title) return idea.title;
+  if (idea?.kind === "issue") return `#${idea.number}`;
+  return bundle.key;
+}
+
+/** A part in one line, as the list shows it: draft, issue, part n of m, lint, run and PR. */
+function PartSummary({ part }) {
+  return (
+    <div className="part">
+      {part.file && <span>{part.title || part.file}</span>} <Issue part={part} />
+      {part.of > 1 && <span className="muted"> {`${part.part} of ${part.of}`}</span>}{" "}
+      <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
+    </div>
   );
 }
 
@@ -605,28 +637,13 @@ function savedStages() {
 }
 
 /**
- * The Bundles screen: each bundle, an idea (local, or an open GitHub issue)
- * with its packets, their issues, runs and PRs, and the actions for its stage.
- * The open bundle is the route's (`openKey`, a bundle's key or a job's ref).
+ * What the Bundles list and a bundle's view are made from: the ideas, drafts,
+ * runs, PRs and bundle records, loaded again as jobs wait or end and as the
+ * server's copy of GitHub changes. `refresh` asks the server to read GitHub again.
  */
-export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
+function useSources(jobsVersion) {
   const [sources, setSources] = useState(null);
   const [error, setError] = useState("");
-  const [stages, setStages] = useState(savedStages);
-  const detail = useRef(null);
-  // The open bundle's parts with unsaved edits, for Draft again's warning.
-  const [dirtyParts, setDirtyParts] = useState(() => new Set());
-  const markDirty = useCallback(
-    (id, isDirty) =>
-      setDirtyParts((prev) => {
-        if (prev.has(id) === isDirty) return prev;
-        const next = new Set(prev);
-        if (isDirty) next.add(id);
-        else next.delete(id);
-        return next;
-      }),
-    [],
-  );
 
   const load = useCallback(() => {
     // Without the PRs nothing is merged, so nothing is hidden and the rest still lists.
@@ -654,26 +671,41 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
   useEffect(load, [load, jobsVersion]);
   // The issues and PRs come from the server's copy, which says when it changes.
   useEffect(() => watchGithub(load), [load]);
-  useEffect(() => {
-    window.sessionStorage.setItem(STAGES_KEY, JSON.stringify(stages));
-  }, [stages]);
 
   const refresh = () =>
     refreshGithub()
       .then(load)
       .catch((e) => setError(e.message));
 
-  const start = (spec) => onStart(spec).catch((e) => setError(e.message));
+  return { sources, error, setError, load, refresh };
+}
+
+/** The Refresh from GitHub button and the load's errors, above both screens. */
+function SourceErrors({ sources, error, setError }) {
+  return (
+    <>
+      <ErrorNote message={error} onDismiss={() => setError("")} />
+      <ErrorNote message={sources?.ideas.issuesError} />
+      <ErrorNote message={sources?.prsError} />
+    </>
+  );
+}
+
+/**
+ * The Bundles screen: each bundle, an idea (local, or an open GitHub issue)
+ * with its packets, their issues, runs and PRs. A row's idea title opens the
+ * bundle's view (`#/bundle/<key>`); a new idea opens in its view (`onAdded`).
+ */
+export function Work({ onAdded, jobsVersion }) {
+  const { sources, error, setError, refresh } = useSources(jobsVersion);
+  const [stages, setStages] = useState(savedStages);
+  useEffect(() => {
+    window.sessionStorage.setItem(STAGES_KEY, JSON.stringify(stages));
+  }, [stages]);
+
   const all = sources ? bundles(sources) : [];
   const counts = stageCounts(all);
   const shown = bundlesAt(all, stages);
-  // The open bundle, found by ID or key, draft file or issue number; it opens whatever its stage.
-  const current = findBundle(all, openKey);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll only when another bundle opens
-  useEffect(() => {
-    if (current) detail.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [current?.key]);
 
   const toggleStage = (stage) =>
     setStages(
@@ -690,15 +722,8 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
           Refresh from GitHub
         </button>
       </div>
-      <ErrorNote message={error} onDismiss={() => setError("")} />
-      <ErrorNote message={sources?.ideas.issuesError} />
-      <ErrorNote message={sources?.prsError} />
-      <NewIdea
-        onAdded={(key) => {
-          load();
-          onOpen(key);
-        }}
-      />
+      <SourceErrors sources={sources} error={error} setError={setError} />
+      <NewIdea onAdded={onAdded} />
       <fieldset className="chips">
         <legend>Stages shown</legend>
         {STAGES.map((stage) => (
@@ -723,23 +748,20 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
         </thead>
         <tbody>
           {shown.map((bundle) => (
-            <tr key={bundle.key} className={bundle.key === current?.key ? "active" : ""}>
+            <tr key={bundle.key}>
               <td>
-                <button type="button" className="link" onClick={() => onOpen(bundle.key)}>
-                  {bundle.key}
-                </button>
-                <div>
-                  <IdeaCell idea={bundle.idea} />
+                <div className="idea-title">
+                  <IdeaCell
+                    idea={bundle.idea}
+                    href={routeHash({ screen: "bundle", key: bundle.key })}
+                  />
                 </div>
+                <div className="muted small">{bundle.key}</div>
               </td>
               <td>{bundle.stage}</td>
               <td>
                 {bundle.parts.map((part) => (
-                  <div key={part.file ?? part.run?.dir} className="part">
-                    {part.file && <span>{part.title || part.file}</span>} <Issue part={part} />
-                    {part.of > 1 && <span className="muted"> {`${part.part} of ${part.of}`}</span>}{" "}
-                    <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
-                  </div>
+                  <PartSummary key={part.file ?? part.run?.dir} part={part} />
                 ))}
               </td>
             </tr>
@@ -760,24 +782,60 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
           )}
         </tbody>
       </table>
-      {sources && openKey && !current && (
+    </section>
+  );
+}
+
+/**
+ * One bundle's view, at `#/bundle/<key>`: its idea, its actions and each of
+ * its parts, with nothing of the list. `bundleKey` is a bundle's ID or key, a
+ * draft file or an issue number (a job's ref); it opens whatever its stage.
+ */
+export function BundleView({ bundleKey, onStart, jobsVersion }) {
+  const { sources, error, setError, load, refresh } = useSources(jobsVersion);
+  // The bundle's parts with unsaved edits, for Draft again's warning.
+  const [dirtyParts, setDirtyParts] = useState(() => new Set());
+  const markDirty = useCallback(
+    (id, isDirty) =>
+      setDirtyParts((prev) => {
+        if (prev.has(id) === isDirty) return prev;
+        const next = new Set(prev);
+        if (isDirty) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+
+  const start = (spec) => onStart(spec).catch((e) => setError(e.message));
+  const current = sources ? findBundle(bundles(sources), bundleKey) : undefined;
+  const back = (
+    <a className="small" href={routeHash({ screen: "bundles" })}>
+      ← Bundles
+    </a>
+  );
+
+  return (
+    <section className="bundle-view">
+      <p>{back}</p>
+      <div className="heading">
+        <h2>
+          {current ? bundleTitle(current) : bundleKey}
+          {current && <span className="muted"> · {current.stage}</span>}
+        </h2>
+        <button type="button" onClick={refresh}>
+          Refresh from GitHub
+        </button>
+      </div>
+      <SourceErrors sources={sources} error={error} setError={setError} />
+      {!sources && !error && <p className="muted">Loading…</p>}
+      {sources && !current && (
         <p className="muted">
-          No bundle is named {openKey}.{" "}
-          <button type="button" className="link" onClick={onClose}>
-            Close
-          </button>
+          No bundle is named {bundleKey}. {back}
         </p>
       )}
       {current && (
-        <div className="work-item" ref={detail}>
-          <div className="heading">
-            <h3>
-              {current.key} <span className="muted">· {current.stage}</span>
-            </h3>
-            <button type="button" onClick={onClose}>
-              Close
-            </button>
-          </div>
+        <div className="work-item">
           {current.id && (
             <p className="muted">
               bundle <code>{current.id}</code>
@@ -793,6 +851,13 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
             <p>
               <IdeaCell idea={current.idea} />
             </p>
+          )}
+          {current.parts.length > 0 && (
+            <div className="parts">
+              {current.parts.map((part) => (
+                <PartSummary key={part.file ?? part.run?.dir} part={part} />
+              ))}
+            </div>
           )}
           <BundleActions
             key={current.key}

@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI each bundle has a view of its own at `#/bundle/<id>` (its
+  key for a bundle with no ID), opened from its idea's title on the Bundles
+  list, and showing just that bundle: its ID, idea, parts, editors and
+  actions, with a link back to Bundles. The bundle's key on the list is no
+  longer a link, and the panel under the list is gone. A job's "Open its
+  bundle" and a new idea open the same view. The older `#/bundles/<id>`,
+  `#/bundles/<key>`, `#/bundles/<issue>` and `#/work/<key>` links still open
+  the bundle's view, and `#/work` the list (README.md "Web UI").
+
 - The web UI's Bundles screen groups by bundle ID: a bundle with an ID is
   keyed by it and holds what its record in `.factory/bundles/` lists and every
   draft, run and local idea stamped with it, and a record alone is a bundle.
