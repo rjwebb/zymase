@@ -2,6 +2,11 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui`'s New job screen lists the drafts in `.factory/packets/` under
+  the target on the check, post, revise and build tabs (build only the posted
+  ones); clicking one fills the target. The revise tab's target reads "issue
+  number or draft key".
+
 - `zymase revise` also takes a draft with no issue number, by its draft file
   (`.factory/packets/some-idea.md`) or its key (`some-idea`), and so do
   `zymase ui`'s revise jobs and the Packets screen's "Revise…". A target that

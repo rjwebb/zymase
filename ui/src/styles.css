@@ -236,6 +236,23 @@ button:disabled {
   align-items: center;
   gap: 0.5rem;
 }
+.targets {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.2rem;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.targets button {
+  width: 100%;
+  text-align: left;
+  font-size: 0.9em;
+}
+.targets button.active {
+  border-color: var(--accent);
+}
 input,
 textarea {
   font: inherit;
