@@ -317,6 +317,8 @@ pnpm exec zymase draft 123                    # a packet for issue #123
 pnpm exec zymase draft .factory/ideas/add-a-dark-mode.md   # one from an idea file
 pnpm exec zymase draft "dead magic links show INVALID_TOKEN"   # one for a new issue
 pnpm exec zymase revise 123 "comment"         # revise issue #123's draft with a comment
+pnpm exec zymase revise some-idea "comment"   # or a draft with no issue, by its key
+                                              # (or its file, .factory/packets/some-idea.md)
 pnpm exec zymase check 123                    # or a draft file: lint a packet
 pnpm exec zymase post .factory/packets/123.md # write it to its issue, or open a new one
                                               # (every part, after asking, if it is split)
@@ -325,8 +327,10 @@ pnpm exec zymase draft --help                 # one subcommand's arguments and o
 ```
 
 `-h` or `--help` prints help wherever it appears, and starts nothing. An unknown
-option, a missing or extra argument, or an issue for `revise` that is not a
-number exits 2 with a message, before any `gh` call or session.
+option, a missing or extra argument, or a target for `revise` that is not an
+issue number, a draft file (ending in `.md`) or a draft's key (lowercase
+letters and digits in hyphen-separated words) exits 2 with a message, before
+any `gh` call or session.
 
 Every subcommand (`idea`, `draft`, `revise`, `check` and `post`) detects the
 repository's package manager as `zymase build` does ("Factory runs"), and exits 1
@@ -411,7 +415,7 @@ one list of questions. At a terminal, `draft` prints each part's file and
 title and the session's reason for the split, and asks whether to keep it
 (Enter keeps it); a no resumes the session to merge the parts into one
 packet. With `--no-ask` the split is kept, and
-`pnpm exec zymase revise <issue> "make this one packet"` merges it later.
+`pnpm exec zymase revise <issue or key> "make this one packet"` merges it later.
 
 A draft's question rounds and `revise` send every part's file as it stands to
 the session and write every part back. When an answer has fewer parts than
@@ -419,16 +423,23 @@ before, the extra part files are deleted, except one whose marker names an
 issue because it was posted: that file is kept, its issue is left as it is,
 and a warning names both.
 
-`revise` takes a comment on an issue's draft, `.factory/packets/<issue>.md`.
-It resumes the issue's drafting session (the last one in the draft's session
-log, `.factory/packets/<issue>.jsonl`) with the comment and the draft file as
+`revise` takes a comment on a draft, `.factory/packets/<key>.md`, named by an
+issue number (the draft `.factory/packets/<issue>.md`), by the draft file
+itself, or by the draft's key (`<key>`, the file name without `.md`), so a
+draft for a new issue, from a description or an idea file, is revised too.
+A draft file must be directly in `.factory/packets/` and not a `.body.md`, and
+a missing draft exits 1 naming it. A later part of a split (`<key>-<n>.md`)
+exits 1 too: revise its first part, `<key>`, which carries the session log.
+It resumes the draft's drafting session (the last one in the draft's session
+log, `.factory/packets/<key>.jsonl`) with the comment and the draft file as
 it stands, so hand edits to the file are kept, and writes the revised draft
 back. Any questions the comment opens are asked as in `draft`'s rounds, then
 it prints the lint. The resumed session can still open the issue's images in
-`.factory/packets/<issue>.images/`, which `revise` does not download again.
+`.factory/packets/<key>.images/`, which `revise` does not download again.
 `--budget`, `--model` and `--no-ask` work as for `draft`.
-A draft for a new issue has no number to revise by, and a draft whose session
-cannot be resumed is drafted again with `pnpm exec zymase draft <issue> --force`.
+A draft whose session cannot be resumed is drafted again with
+`pnpm exec zymase draft <issue> --force`, or for a draft with no issue
+`pnpm exec zymase draft --force` on its idea file or description.
 
 `check` and `post` name empty required sections, which make the station
 escalate, and warn about sections a session cannot act on alone: a Why with
@@ -510,7 +521,8 @@ The screens:
   opens Packets instead.
 - **Packets**: the drafts in `.factory/packets/` with their issue, part and
   lint result. A draft opens in an editor and saves to its file, and "Check",
-  "Revise…" and "Post" start those jobs on it.
+  "Revise…" and "Post" start those jobs on it. "Revise…" is there for every
+  draft and names its first part's issue number or key.
 - **Runs**: the runs in `.factory/runs/`, with their state, reasons, cost and
   links to the issue and to the run branch's PRs.
 

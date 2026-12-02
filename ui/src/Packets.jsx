@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.mjs";
 
-/** The issue a draft file belongs to by its name (123.md, 123-2.md), for revise. */
-const fileIssue = (file) => /^(\d+)(?:-\d+)?\.md$/.exec(file)?.[1] ?? null;
+/**
+ * What revise names a draft file by: its first part's issue number (123.md, 123-2.md) or
+ * key (some-idea.md, some-idea-2.md), since part 1 carries the session log.
+ * @param {string} file
+ * @param {number} [part]
+ */
+const reviseTarget = (file, part = 1) =>
+  file.replace(part > 1 ? new RegExp(`(?:-${part})?\\.md$`) : /\.md$/, "");
 
 /** The drafts in .factory/packets/, with an editor and the jobs that act on one. */
 export function Packets({ onStart, onRevise }) {
@@ -108,11 +114,9 @@ export function Packets({ onStart, onRevise }) {
             >
               Check
             </button>
-            {fileIssue(open) && (
-              <button type="button" onClick={() => onRevise(fileIssue(open))}>
-                Revise…
-              </button>
-            )}
+            <button type="button" onClick={() => onRevise(reviseTarget(open, current?.part))}>
+              Revise…
+            </button>
             <button
               type="button"
               onClick={() => start({ command: "post", target: current?.path ?? open })}
