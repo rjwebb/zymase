@@ -1,4 +1,5 @@
 // @ts-check
+import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -42,6 +43,10 @@ function setup(runner, distDir = path.join(here, "fixtures", "no-such-dist")) {
     });
   return { app, jobs, request };
 }
+
+/** The hex HMAC-SHA256 of `body` with `key`, as GitHub signs a webhook delivery. */
+const hmac = (/** @type {string} */ key, /** @type {string} */ body) =>
+  createHmac("sha256", key).update(body).digest("hex");
 
 /** The events in a server-sent-events body, in order. */
 const sseEvents = (/** @type {string} */ body) =>
@@ -266,15 +271,16 @@ describe("the zymase ui ideas routes", () => {
   /**
    * An app over a fresh checkout, whose gh calls go to `gh`.
    * @param {(...args: string[]) => string} gh
+   * @param {{ webhookSecret?: string }} [options]
    */
-  function ideasSetup(gh) {
+  function ideasSetup(gh, options = {}) {
     calls.length = 0;
     const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-ideas-"));
     const jobs = createJobs({ runner: async () => 0 });
-    const app = createApp({ repoRoot: root, jobs, port, gh });
+    const app = createApp({ repoRoot: root, jobs, port, gh, ...options });
     /**
      * @param {string} url
-     * @param {{ method?: string, body?: any, headers?: Record<string, string> }} [init]
+     * @param {{ method?: string, body?: any, raw?: string, headers?: Record<string, string> }} [init]
      */
     const request = (url, init = {}) =>
       app.request(url, {
@@ -285,6 +291,7 @@ describe("the zymase ui ideas routes", () => {
           ...init.headers,
         },
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+        ...(init.raw === undefined ? {} : { body: init.raw }),
       });
     return { root, request };
   }
@@ -621,6 +628,136 @@ describe("the zymase ui ideas routes", () => {
       expect((await post(bad)).status, JSON.stringify(bad)).toBe(400);
     expect(calls).toEqual([]);
     expect(existsSync(path.join(root, ".factory", "bundles"))).toBe(false);
+  });
+
+  describe("POST /webhook/github", () => {
+    const secret = "s";
+    /**
+     * Posts a delivery of `event` with `payload`, signed with `key` (unsigned when null).
+     * @param {(url: string, init?: any) => Promise<Response>} request
+     * @param {string} event
+     * @param {any} payload
+     * @param {string | null} [key]
+     */
+    const deliver = (request, event, payload, key = secret) => {
+      const body = typeof payload === "string" ? payload : JSON.stringify(payload);
+      const signature = key === null ? {} : { "x-hub-signature-256": `sha256=${hmac(key, body)}` };
+      return request("/webhook/github", {
+        method: "POST",
+        raw: body,
+        headers: { "x-github-event": event, "content-type": "application/json", ...signature },
+      });
+    };
+    const issue = (/** @type {number} */ number, /** @type {string[]} */ labels = []) => ({
+      number,
+      title: `Issue ${number}`,
+      html_url: `https://github.com/o/r/issues/${number}`,
+      state: "open",
+      labels: labels.map((name) => ({ id: 1, name, color: "fff" })),
+    });
+
+    it("adds an issue a signed issues opened delivery reports", async () => {
+      const { request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await request("/api/ideas");
+      const sent = await deliver(request, "issues", { action: "opened", issue: issue(4) });
+      expect(sent.status).toBe(204);
+      const listed = await (await request("/api/ideas")).json();
+      expect(listed.issues).toContainEqual({
+        number: 4,
+        title: "Issue 4",
+        url: "https://github.com/o/r/issues/4",
+      });
+    });
+
+    it("removes a closed issue and hides one labelled factory, without running gh", async () => {
+      const { request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await request("/api/ideas");
+      const before = calls.length;
+      await deliver(request, "issues", { action: "opened", issue: issue(4) });
+      await deliver(request, "issues", {
+        action: "closed",
+        issue: { ...issue(4), state: "closed" },
+      });
+      await deliver(request, "issues", { action: "labeled", issue: issue(3, ["factory"]) });
+      const ignored = await deliver(request, "issues", {
+        action: "opened",
+        issue: { ...issue(5), pull_request: { url: "x" } },
+      });
+      expect(ignored.status).toBe(204);
+      const numbers = (await (await request("/api/ideas")).json()).issues.map(
+        (/** @type {{ number: number }} */ i) => i.number,
+      );
+      expect(numbers).not.toContain(4);
+      expect(numbers).not.toContain(3);
+      expect(numbers).not.toContain(5);
+      expect(calls.length).toBe(before);
+    });
+
+    it("shows a merged PR as MERGED", async () => {
+      const { request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await request("/api/prs");
+      const before = calls.length;
+      const sent = await deliver(request, "pull_request", {
+        action: "closed",
+        pull_request: {
+          number: 11,
+          title: "Fix it",
+          html_url: "https://github.com/o/r/pull/11",
+          state: "closed",
+          merged: true,
+          head: { ref: "factory/3-fix-it" },
+        },
+      });
+      expect(sent.status).toBe(204);
+      const { prs } = await (await request("/api/prs")).json();
+      expect(prs).toContainEqual({ ...PRS[0], state: "MERGED" });
+      expect(calls.length).toBe(before);
+    });
+
+    it("refuses a missing or wrong signature and changes nothing", async () => {
+      const { request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await request("/api/ideas");
+      const before = calls.length;
+      const payload = { action: "opened", issue: issue(4) };
+      expect((await deliver(request, "issues", payload, null)).status).toBe(401);
+      expect((await deliver(request, "issues", payload, "wrong")).status).toBe(401);
+      const listed = await (await request("/api/ideas")).json();
+      expect(listed.issues.map((/** @type {{ number: number }} */ i) => i.number)).not.toContain(4);
+      expect(calls.length).toBe(before);
+    });
+
+    it("answers a ping and other events with 204, and a malformed body with 400", async () => {
+      const { request } = ideasSetup(workingGh, { webhookSecret: secret });
+      expect((await deliver(request, "ping", { zen: "hi" })).status).toBe(204);
+      expect((await deliver(request, "push", { ref: "x" })).status).toBe(204);
+      expect((await deliver(request, "issues", "{ not json")).status).toBe(400);
+      expect((await deliver(request, "issues", { action: "opened" })).status).toBe(400);
+      expect(calls).toEqual([]);
+    });
+
+    it("sends a changed event for a signed delivery", async () => {
+      const { request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await request("/api/ideas");
+      const stream = await request("/api/github/events");
+      const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
+      await deliver(request, "issues", { action: "opened", issue: issue(4) });
+      const decoder = new TextDecoder();
+      let text = "";
+      while (!text.includes("event: changed")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value);
+      }
+      expect(text).toContain("event: changed");
+      await reader.cancel();
+    });
+
+    it("answers 404 without a webhookSecret", async () => {
+      const { request } = ideasSetup(workingGh);
+      expect((await deliver(request, "issues", { action: "opened", issue: issue(4) })).status).toBe(
+        404,
+      );
+    });
   });
 });
 

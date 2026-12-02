@@ -2,6 +2,16 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` keeps its copy of the open issues and `factory/` PRs in sync
+  with GitHub: it runs `gh webhook forward` for the `issues` and
+  `pull_request` events, which forwards the deliveries to a new
+  `POST /webhook/github` route, signed with a secret made at each start, and
+  the open Bundles pages update live. It needs the gh-webhook extension
+  (`gh extension install cli/gh-webhook`) and admin rights on the
+  repository, and only one forwarder can run per repository; without them
+  the copy is fetched as before and the pages show why it is not in sync
+  (`syncError` on `GET /api/ideas` and `GET /api/prs`) (README.md "Web UI").
+
 - In the web UI a bundle's view shows each part's line once, as the header of
   a box that opens to the part, closed at first, instead of a list of the
   lines above the parts. An open part shows its actions first, then its draft

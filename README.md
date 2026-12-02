@@ -790,6 +790,23 @@ When `gh` fails, the copy keeps the lists it last had and records the error.
 The Bundles list and a bundle's view listen on `GET /api/github/events` while
 open and reload each time the copy changes.
 
+Between those fetches the copy is kept in sync with GitHub by a webhook. Once
+listening, `zymase ui` runs
+`gh webhook forward --repo=<owner/name> --events=issues,pull_request --url=http://127.0.0.1:<port>/webhook/github --secret=<random>`,
+which creates a repository webhook and forwards its deliveries to the server,
+and fetches the copy again once it has started. An issue opened, edited,
+relabelled, reopened, closed or deleted on GitHub, or a `factory/` PR opened,
+merged or closed, then shows on open pages without a reload. This needs:
+
+- the gh-webhook extension: `gh extension install cli/gh-webhook`;
+- admin rights on the repository, to create the webhook;
+- no other `gh webhook forward` running for the repository, as GitHub allows
+  only one at a time.
+
+Without them the server works as above, fetching only at the first request,
+after `post` and `build` jobs and on "Refresh from GitHub", and the Bundles
+screens show a notice saying why it is not syncing (`syncError`).
+
 The API:
 
 | Route                         | What it does                                                                 |
@@ -805,11 +822,12 @@ The API:
 | `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) |
 | `GET /api/bundles`            | `{ bundles }`: the bundle records in `.factory/bundles/`, a file that cannot be read left out |
 | `POST /api/bundles/archive`   | `{ id, archived }` or `{ issue, archived }` (`archived` true or false): archive or unarchive the bundle as `zymase archive` and `zymase unarchive` do (`archiveBundle` in `lib/archive.mjs`), minting a record with `idea: { issue }` for an issue with no bundle when archiving, and give `{ bundle, closed, errors }`; the closed issues leave the server's copy. 404 when there is no such bundle, 400 for a malformed ID or any other body |
-| `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null) and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
+| `GET /api/ideas`              | `{ local, issues, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null) and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
-| `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
+| `GET /api/prs`                | `{ prs, prsError?, syncError? }` (`syncError`: why `gh webhook forward` is not running, so the copy is not kept in sync): the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events: a `changed` event each time the server's copy of the issues and PRs changes |
+| `POST /webhook/github`        | a GitHub webhook delivery from `gh webhook forward`: 401 unless `X-Hub-Signature-256` is the body's HMAC-SHA256 with the secret the server made at start; then `issues` (opened, reopened, edited, labeled, unlabeled; closed, deleted, transferred) and `pull_request` deliveries update the server's copy, and any other event changes nothing (204); 400 for a malformed body |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with

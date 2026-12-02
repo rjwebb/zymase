@@ -199,6 +199,9 @@ button.danger {
 .error {
   color: var(--bad);
 }
+.sync {
+  color: var(--wait);
+}
 .items {
   flex: 1;
   min-height: 0;
