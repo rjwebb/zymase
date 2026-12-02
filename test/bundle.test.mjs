@@ -15,6 +15,7 @@ import {
   newBundleId,
   readBundle,
   removeFromBundle,
+  setBundleArchived,
   withoutBundleLine,
 } from "../lib/bundle.mjs";
 
@@ -61,6 +62,7 @@ describe("bundle records", () => {
       branches: [],
       worktrees: [],
       prs: [],
+      archived: null,
     });
     expect(readBundle(root, bundle.id)).toEqual(bundle);
     const given = newBundleId();
@@ -88,6 +90,36 @@ describe("bundle records", () => {
     expect(bundle?.packets).toEqual([".factory/packets/x.md"]);
     expect(bundle?.prs).toEqual([12]);
     expect(bundle?.idea).toBeNull();
+  });
+
+  it("reads a record with no archived field as not archived", () => {
+    const { id } = createBundle(root);
+    const file = bundleFile(root, id);
+    const { archived, ...old } = JSON.parse(readFileSync(file, "utf8"));
+    expect(archived).toBeNull();
+    writeFileSync(file, JSON.stringify(old));
+    expect(readBundle(root, id)?.archived).toBeNull();
+    writeFileSync(file, JSON.stringify({ ...old, archived: 3 }));
+    expect(readBundle(root, id)?.archived).toBeNull();
+  });
+
+  it("archives a bundle with the time, keeps the first time, and unarchives it", () => {
+    const { id } = createBundle(root, { idea: { issue: 4 } });
+    const archived = setBundleArchived(root, id, true);
+    expect(typeof archived?.archived).toBe("string");
+    expect(Number.isNaN(Date.parse(archived?.archived ?? ""))).toBe(false);
+    expect(readBundle(root, id)?.archived).toBe(archived?.archived);
+    const first = "2020-01-01T00:00:00.000Z";
+    writeFileSync(
+      bundleFile(root, id),
+      JSON.stringify({ ...readBundle(root, id), archived: first }),
+    );
+    expect(setBundleArchived(root, id, true)?.archived).toBe(first);
+    expect(readBundle(root, id)?.archived).toBe(first);
+    expect(setBundleArchived(root, id, false)?.archived).toBeNull();
+    expect(readBundle(root, id)?.archived).toBeNull();
+    expect(readBundle(root, id)?.idea).toEqual({ issue: 4 });
+    expect(setBundleArchived(root, newBundleId(), true)).toBeNull();
   });
 
   it("finds the bundle an issue belongs to", () => {

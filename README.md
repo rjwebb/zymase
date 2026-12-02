@@ -347,7 +347,8 @@ and its record is a file of its own, `.factory/bundles/<id>.json`:
   "created": "<ISO time>",
   "idea": { "file": ".factory/ideas/add-a-dark-mode.md" },
   "packets": [], "issues": [], "logs": [], "images": [],
-  "runs": [], "branches": [], "worktrees": [], "prs": []
+  "runs": [], "branches": [], "worktrees": [], "prs": [],
+  "archived": null
 }
 ```
 
@@ -362,13 +363,36 @@ the description `draft` works from, the web UI) leaves that line out; a
 draft's marker has `bundle=<id>`, and its session log and images directory
 are stamped too (see the draft marker below). Drafting from a GitHub issue or
 from a description mints the ID when there is none yet.
-Bundles are local: `.factory/bundles/` is ignored by git, and nothing about a
-bundle, its ID included, is written to GitHub. A GitHub issue listed as an
-idea gets no ID until it is drafted or built.
+`archived` is the ISO time the bundle was archived (marked not planned, by
+`zymase archive`), or `null` while it is not; a record without the field reads
+as `null`.
+Bundles are local: `.factory/bundles/` is ignored by git, and no bundle ID is
+written to GitHub. The one thing a bundle sends there is archiving's: it
+closes the bundle's issues as not planned. A GitHub issue listed as an idea
+gets no ID until it is drafted, built or archived.
+
+`zymase archive <target>` archives a bundle, named by its ID or by an issue
+number (`123` or `#123`; an issue with no bundle yet is given one, whose idea
+is that issue). It sets the record's `archived` to the time, prints
+`archived bundle <id>`, and then closes every issue the bundle names (its
+idea's issue and its `issues`) with `gh issue close <n> --reason "not planned"`,
+printing `closed #<n> (not planned)` for each; an issue already closed counts
+as done. Nothing else goes to GitHub: the bundle's PRs are not closed,
+commented on or relabelled, its issues get no comment or label, and no bundle
+ID is written. No file, branch or worktree is deleted or moved. The record is
+archived before any `gh` call, so when a close fails (the error is printed on
+stderr and the command exits 1) the bundle stays archived, and archiving it
+again closes the issues still open. `zymase unarchive <target>` sets
+`archived` back to `null` and prints `unarchived bundle <id>`; it makes no
+`gh` call and does not reopen the issues archiving closed. Both exit 1 with a
+message when there is no such bundle (for `unarchive`, an issue whose bundle
+has no record), and 2 for a target that is neither a bundle ID nor an issue
+number.
 
 ```sh
 pnpm exec zymase idea "add a dark mode"       # write an idea down: .factory/ideas/add-a-dark-mode.md
 pnpm exec zymase idea                         # list the ideas, local and on GitHub
+                                              # (not those whose bundle is archived)
 pnpm exec zymase draft 123                    # a packet for issue #123
 pnpm exec zymase draft .factory/ideas/add-a-dark-mode.md   # one from an idea file
 pnpm exec zymase draft "dead magic links show INVALID_TOKEN"   # one for a new issue
@@ -378,6 +402,9 @@ pnpm exec zymase revise some-idea "comment"   # or a draft with no issue, by its
 pnpm exec zymase check 123                    # or a draft file: lint a packet
 pnpm exec zymase post .factory/packets/123.md # write it to its issue, or open a new one
                                               # (every part, after asking, if it is split)
+pnpm exec zymase archive 123                  # or a bundle ID: mark it not planned,
+                                              # closing its issues as not planned
+pnpm exec zymase unarchive 123                # clear the mark; the issues stay closed
 pnpm exec zymase --help                       # the overview and the subcommands
 pnpm exec zymase draft --help                 # one subcommand's arguments and options
 ```
@@ -408,7 +435,9 @@ bundle line keeps its ID. Ideas are local: `.factory/ideas/` is ignored by git,
 as `.factory/packets/` is.
 
 With no description, `idea` lists each local idea with its first line and its
-stage (the bundle line is never the first line): `idea` while there is no `.factory/packets/<key>.md`, `draft` while
+stage, leaving out each idea whose bundle record is archived (an idea with no
+bundle ID, or whose record is missing, is listed)
+(the bundle line is never the first line): `idea` while there is no `.factory/packets/<key>.md`, `draft` while
 that draft's marker names no issue, and `posted #<n>` once it does. Then it
 lists the repository's open GitHub issues that have no draft, from one
 `gh issue list --state open --limit 200` call, each with its number, title and

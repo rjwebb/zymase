@@ -2,6 +2,17 @@
 
 ## 0.3.0 (unreleased)
 
+- A bundle can be archived, marked not planned. Its record in
+  `.factory/bundles/<id>.json` has an `archived` field, the time it was
+  archived or `null` (an older record without it reads as `null`).
+  `zymase archive <id or issue>` sets it and closes the bundle's issues with
+  `gh issue close --reason "not planned"`, and nothing else on GitHub: PRs are
+  left alone and no bundle ID is written. An issue with no bundle yet is
+  given one. `zymase unarchive` clears the field and does not reopen the
+  issues. `zymase idea` leaves out local ideas whose bundle is archived.
+  The shared step is `archiveBundle` in `lib/archive.mjs` (README.md
+  "Writing task packets").
+
 - Local ideas and drafts can carry images. Put PNG, JPEG, GIF or WebP files
   (at most 10, 10 MB each) in `.factory/ideas/<key>.images/` and
   `zymase draft .factory/ideas/<key>.md` copies them into
