@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui`'s New job screen is gone, with its sidebar link and its
+  `#/new` and `#/new/<command>?target=…` addresses (an old link opens a
+  waiting job or Work): every job starts from Work. A job's target now comes
+  from Work's list (its drafts, local ideas, open issues and runs) or from
+  its New idea box, a limit the owner has accepted. A target that isn't listed, or a free-text description
+  for draft, is still typed at the terminal (`zymase draft "…"`,
+  `zymase build <n>`), or is added as a new idea first.
+
 - `zymase ui`'s Work screen offers every subcommand's options in place
   (`ui/src/options.mjs`), so New job is no longer needed from there:
   "Draft…" has ask, model and budget; Revise adds model and budget; Post
