@@ -493,8 +493,16 @@ The screens:
   the jobs waiting for you.
 - **Job view**: the session's text as prose, each tool call as one line as the
   terminal prints it (`Bash pnpm test`), which opens to its input and result,
-  the command's own lines, each session turn's cost, and the exit code.
-- **Questions**: one field per question, numbered `i/n`. An empty field keeps
+  the command's own lines, each session turn's cost, and the exit code. The
+  header (command, state, cost) stays at the top and the log scrolls under it,
+  following new output while you are at the bottom, as a terminal or a chat
+  does; opening a job starts at its latest output. Scrolling up stops it
+  following, and a "Jump to latest" button with the count of new items since
+  then (each line, prose block, tool call, cost or question counting as one)
+  takes you back down and resumes it; while a question is waiting the button
+  says so.
+- **Questions**: a waiting question is shown at the bottom of the log, after
+  the newest output. One field per question, numbered `i/n`. An empty field keeps
   the draft's guess, as Enter does; "Keep the rest" sends the answers up to the
   first empty field and keeps the guesses after it, as Ctrl-D does. A yes-or-no
   question (keep a split, or post every part of one) has yes and no buttons
