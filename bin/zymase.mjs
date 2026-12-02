@@ -5,7 +5,7 @@
  *
  *   zymase idea [description]          write an idea down, or list the ideas (lib/packet-command.mjs)
  *   zymase draft <target>              draft a task packet (lib/packet-command.mjs)
- *   zymase revise <issue> <comment>    revise an issue's draft with a comment
+ *   zymase revise <target> <comment>   revise a draft (issue, draft file or key) with a comment
  *   zymase check <target>              lint an issue's packet or a draft file
  *   zymase post <file>                 write a draft to its issue, or open a new one
  *   zymase build <issue>               work an issue's packet to a terminal state (lib/build.mjs)
@@ -47,10 +47,15 @@ const parseBudget = (value) => {
     throw new InvalidArgumentError("Not a number of USD.");
   return value;
 };
-/** @param {string} value */
-const parseIssue = (value) => {
-  if (!/^#?\d+$/.test(value)) throw new InvalidArgumentError("Not an issue number.");
-  return value;
+/**
+ * revise's target: an issue number (123 or #123), a draft file (a value ending in .md) or a
+ * draft's key in the form draftKey() in lib/packet.mjs gives (some-idea).
+ * @param {string} value
+ */
+const parseReviseTarget = (value) => {
+  if (/^#?\d+$/.test(value) || value.endsWith(".md") || /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))
+    return value;
+  throw new InvalidArgumentError("Not an issue number, draft file or draft key.");
 };
 /** @param {string} value */
 const parseComment = (value) => {
@@ -133,17 +138,24 @@ program
   .action((target, opts) => runPacketCommand({ command: "draft", target, comment: "", opts }));
 program
   .command("revise")
-  .summary("revise an issue's draft with a comment")
+  .summary("revise a draft with a comment")
   .description(
-    "Revise an issue's draft with a comment. Resumes the issue's drafting session (its log is " +
-      ".factory/packets/<issue>.jsonl) with the comment and the draft file as it stands, so hand " +
+    "Revise a draft with a comment. The draft is named by its issue number, by its file " +
+      "(.factory/packets/<key>.md) or by its key (<key>, the file name without .md), so a draft " +
+      "for a new issue can be revised too. Resumes the draft's drafting session (its log is " +
+      ".factory/packets/<key>.jsonl) with the comment and the draft file as it stands, so hand " +
       "edits are kept, and writes the revised draft back. Questions the comment opens go through " +
       "the same rounds as draft's. Every part of a split draft is sent and written back; a part " +
       "that drops out is deleted, or kept with a warning if it was posted. A comment such as " +
       '"make this one packet" merges a split. A draft whose session cannot be resumed is drafted ' +
-      "again with zymase draft <issue> --force.",
+      "again with zymase draft --force (zymase draft <issue> --force for an issue's draft).",
   )
-  .addArgument(new Argument("<issue>", "the issue number (123 or #123)").argParser(parseIssue))
+  .addArgument(
+    new Argument(
+      "<target>",
+      "the issue number (123 or #123), the draft file (.factory/packets/some-idea.md) or the draft's key (some-idea)",
+    ).argParser(parseReviseTarget),
+  )
   .addArgument(new Argument("<comment>", "the comment, in quotes").argParser(parseComment))
   .addOption(modelOption())
   .addOption(budgetOption())

@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase revise` also takes a draft with no issue number, by its draft file
+  (`.factory/packets/some-idea.md`) or its key (`some-idea`), and so do
+  `zymase ui`'s revise jobs and the Packets screen's "Revise…". A target that
+  is none of an issue number, a draft file or a key exits 2 with "Not an
+  issue number, draft file or draft key."
+
 - `zymase ui` serves a local web app (Hono, React and Vite) that runs `draft`,
   `revise`, `check`, `post` and `build` as jobs, streams their output and
   their Claude Code sessions, takes answers to their questions, edits drafts

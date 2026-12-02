@@ -468,7 +468,7 @@ describe("packet's arguments", () => {
     [["draft", "123", "--budgte", "5"]],
     [["draft", "123", "--budget", "abc"]],
     [["draft", "123", "extra"]],
-    [["revise", "abc", "comment"]],
+    [["revise", "Not a key!", "comment"]],
     [["revise", "123"]],
     [["check"]],
     [["check", "a.md", "b.md"]],
@@ -503,6 +503,63 @@ describe("packet's arguments", () => {
       expect(r.stderr).toContain("yarn (yarn.lock)");
       expect(r.stdout).toBe("");
       expect(readdirSync(dir).sort()).toEqual([".git", "a.md", "yarn.lock"]);
+    });
+  });
+
+  describe("revise of a draft with no issue number", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-revise-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const packets = path.join(dir, ".factory", "packets");
+    mkdirSync(path.join(dir, ".git"), { recursive: true });
+    mkdirSync(packets, { recursive: true });
+    writeFileSync(path.join(dir, "pnpm-lock.yaml"), "");
+    writeFileSync(path.join(packets, "x.md"), renderDraft({ title: "X", sections: good }));
+    writeFileSync(
+      path.join(packets, "y-2.md"),
+      renderDraft({ title: "Y two", sections: good, part: 2, of: 2 }),
+    );
+    /** Runs the CLI in the temporary repository. */
+    const run = (...args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { PATH: "" },
+        timeout: 10_000,
+      });
+
+    it.each([[".factory/packets/x.md"], ["x"]])(
+      "takes %s past its arguments, to the missing session log",
+      (target) => {
+        const r = run("revise", target, "a comment");
+        expect(r.stderr).toContain("no drafting session to resume");
+        expect(r.stderr).toContain("zymase draft --force");
+        expect(r.status).toBe(1);
+      },
+    );
+
+    it.each([[".factory/packets/nothing.md"], ["nothing"]])(
+      "exits 1 naming the missing draft for %s",
+      (target) => {
+        const r = run("revise", target, "a comment");
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain(path.join(".factory", "packets", "nothing.md"));
+      },
+    );
+
+    it("exits 1 for a .md file outside .factory/packets/, or a .body.md", () => {
+      writeFileSync(path.join(dir, "x.md"), renderDraft({ title: "X", sections: good }));
+      writeFileSync(path.join(packets, "x.body.md"), "body");
+      for (const target of ["x.md", ".factory/packets/x.body.md"]) {
+        const r = run("revise", target, "a comment");
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain(target);
+      }
+    });
+
+    it("sends a later part to its first part's key", () => {
+      const r = run("revise", ".factory/packets/y-2.md", "a comment");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("zymase revise y ");
     });
   });
 
