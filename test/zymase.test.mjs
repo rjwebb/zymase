@@ -1,9 +1,18 @@
 // @ts-check
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -91,5 +100,187 @@ describe("the zymase command", () => {
   it("is the package's only binary", () => {
     const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
     expect(pkg.bin).toEqual({ zymase: "bin/zymase.mjs" });
+  });
+});
+
+describe("the bundle ID on drafts", () => {
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  /** @type {string[]} */
+  const made = [];
+  afterAll(() => {
+    for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const sections = {
+    "What happens": "Opening `/x` shows a raw code.",
+    Why: "`lib/x.mjs` passes the code through; README.md, X.",
+    "Suggested fix": "Map the code to a sentence.",
+    Scope: "`lib/x.mjs`",
+    "Non-goals": "The rest of the flow.",
+    Reproduction: "`pnpm exec vitest run test/x.test.mjs` fails.",
+    Validation: "`pnpm run test` passes.",
+    "No-op rules": "Stop if the page already shows a sentence.",
+    "Found by": "A test.",
+  };
+
+  /**
+   * A checkout in a temporary directory, with stand-ins for `claude` (which
+   * answers with the packets `answer` was last given) and `gh` (which opens
+   * issues from #101 up and keeps each body it is sent).
+   */
+  function checkout() {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-bundle-"));
+    made.push(dir);
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(path.join(root, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    writeFileSync(path.join(root, ".github", "ISSUE_TEMPLATE", "factory.yml"), "name: packet\n");
+    writeFileSync(
+      path.join(bin, "claude"),
+      `#!/bin/sh\ncat "${path.join(dir, "answer.jsonl")}"\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      path.join(bin, "gh"),
+      [
+        "#!/bin/sh",
+        `d="${dir}"`,
+        `if [ "$1" = repo ]; then echo '{"nameWithOwner":"o/r"}'; exit 0; fi`,
+        `if [ "$1" = issue ]; then`,
+        `  op="$2"`,
+        `  while [ $# -gt 0 ]; do if [ "$1" = --body-file ]; then cat "$2" >> "$d/bodies"; echo "=====" >> "$d/bodies"; fi; shift; done`,
+        `  if [ "$op" = create ]; then n=$(( $(cat "$d/n" 2>/dev/null || echo 100) + 1 )); echo $n > "$d/n"; echo "https://github.com/o/r/issues/$n"; fi`,
+        "fi",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    /** @param {{ title: string }[]} packets */
+    const answer = (packets) =>
+      writeFileSync(
+        path.join(dir, "answer.jsonl"),
+        `${JSON.stringify({
+          type: "result",
+          subtype: "success",
+          session_id: "s1",
+          total_cost_usd: 0,
+          structured_output: {
+            packets: packets.map((p) => ({ ...p, sections, reproduced: "fails" })),
+            split_reason: packets.length > 1 ? "two changes" : "",
+            questions: [],
+          },
+        })}\n`,
+      );
+    const run = (...args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
+        timeout: 20_000,
+      });
+    const read = (file) => readFileSync(path.join(root, file), "utf8");
+    const marker = (file) => read(file).split("\n")[0];
+    const bundleOfDraft = (file) => /bundle=(\S+)/.exec(marker(file))?.[1];
+    const record = (id) => JSON.parse(read(`.factory/bundles/${id}.json`));
+    const bodies = () => {
+      const file = path.join(dir, "bodies");
+      return existsSync(file) ? readFileSync(file, "utf8") : "";
+    };
+    return { root, answer, run, read, bundleOfDraft, record, bodies };
+  }
+
+  it("stamps every part of a split with one new ID, and records the parts and the log", () => {
+    const c = checkout();
+    c.answer([{ title: "One" }, { title: "Two" }]);
+    const r = c.run("draft", "dead links show a raw code", "--no-ask");
+    expect(r.status, r.stderr).toBe(0);
+    const id = c.bundleOfDraft(".factory/packets/dead-links-show-a-raw-code.md");
+    expect(id).toMatch(UUID);
+    expect(c.bundleOfDraft(".factory/packets/dead-links-show-a-raw-code-2.md")).toBe(id);
+    const record = c.record(id);
+    expect(record.idea).toEqual({ description: "dead links show a raw code" });
+    expect(record.packets).toEqual([
+      ".factory/packets/dead-links-show-a-raw-code.md",
+      ".factory/packets/dead-links-show-a-raw-code-2.md",
+    ]);
+    expect(record.logs).toEqual([".factory/packets/dead-links-show-a-raw-code.jsonl"]);
+    const log = c.read(".factory/packets/dead-links-show-a-raw-code.jsonl").split("\n");
+    expect(JSON.parse(log[0])).toEqual({ type: "zymase_bundle", bundle: id });
+  });
+
+  it("uses the idea file's ID when drafting from it", () => {
+    const c = checkout();
+    const idea = c.run("idea", "add a dark mode");
+    expect(idea.status, idea.stderr).toBe(0);
+    const id = /bundle: (\S+)/.exec(idea.stdout)?.[1];
+    expect(id).toMatch(UUID);
+    c.answer([{ title: "Dark mode" }]);
+    const r = c.run("draft", ".factory/ideas/add-a-dark-mode.md", "--no-ask");
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.bundleOfDraft(".factory/packets/add-a-dark-mode.md")).toBe(id);
+    expect(c.record(id)).toMatchObject({
+      idea: { file: ".factory/ideas/add-a-dark-mode.md" },
+      packets: [".factory/packets/add-a-dark-mode.md"],
+    });
+  });
+
+  it("keeps the ID when drafting again with --force, writing the log's stamp once", () => {
+    const c = checkout();
+    c.answer([{ title: "One" }]);
+    expect(c.run("draft", "a thing", "--no-ask").status).toBe(0);
+    const id = c.bundleOfDraft(".factory/packets/a-thing.md");
+    c.answer([{ title: "One again" }, { title: "Two" }]);
+    const r = c.run("draft", "a thing", "--force", "--no-ask");
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.bundleOfDraft(".factory/packets/a-thing.md")).toBe(id);
+    expect(c.bundleOfDraft(".factory/packets/a-thing-2.md")).toBe(id);
+    const stamps = c
+      .read(".factory/packets/a-thing.jsonl")
+      .split("\n")
+      .filter((line) => line.includes("zymase_bundle"));
+    expect(stamps).toHaveLength(1);
+    expect(readdirSync(path.join(c.root, ".factory", "bundles"))).toEqual([`${id}.json`]);
+  });
+
+  it("posts the body with no bundle ID, and records the issues", () => {
+    const c = checkout();
+    c.answer([{ title: "One" }, { title: "Two" }]);
+    expect(c.run("draft", "two changes", "--no-ask").status).toBe(0);
+    const id = c.bundleOfDraft(".factory/packets/two-changes.md");
+    const r = c.run("post", ".factory/packets/two-changes.md", "--yes");
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.bodies()).toContain("## What happens");
+    expect(c.bodies()).not.toContain(id);
+    expect(c.bodies()).not.toMatch(/bundle/i);
+    expect(c.record(id).issues).toEqual([101, 102]);
+    expect(c.bundleOfDraft(".factory/packets/two-changes-2.md")).toBe(id);
+    expect(c.read(".factory/packets/two-changes-2.md").split("\n")[0]).toBe(
+      `<!-- factory-packet bundle=${id} issue=102 part=2 of=2 -->`,
+    );
+  });
+
+  it("gives a draft with no ID one when it is posted", () => {
+    const c = checkout();
+    mkdirSync(path.join(c.root, ".factory", "packets"), { recursive: true });
+    const old = [
+      "<!-- factory-packet -->",
+      "# Old",
+      "",
+      ...Object.entries(sections).flatMap(([name, text]) => [`## ${name}`, "", text, ""]),
+    ].join("\n");
+    writeFileSync(path.join(c.root, ".factory", "packets", "old.md"), old);
+    const r = c.run("post", ".factory/packets/old.md");
+    expect(r.status, r.stderr).toBe(0);
+    const id = c.bundleOfDraft(".factory/packets/old.md");
+    expect(id).toMatch(UUID);
+    expect(c.read(".factory/packets/old.md").split("\n")[0]).toBe(
+      `<!-- factory-packet bundle=${id} issue=101 -->`,
+    );
+    expect(c.record(id)).toMatchObject({ packets: [".factory/packets/old.md"], issues: [101] });
+    expect(c.bodies()).not.toContain(id);
   });
 });

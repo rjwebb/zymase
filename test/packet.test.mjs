@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { bundleLine, createBundle, readBundle } from "../lib/bundle.mjs";
 import {
   READ_DENIALS,
   REQUIRED_SECTIONS,
@@ -14,6 +15,7 @@ import {
 } from "../lib/factory.mjs";
 import {
   DRAFT_SCHEMA,
+  draftBundle,
   draftKey,
   firstPartPath,
   ideaStage,
@@ -27,6 +29,8 @@ import {
   readDraft,
   renderDraft,
   resolveParts,
+  sessionLogStamp,
+  withBundle,
   withFooter,
   withIssue,
   ZYMASE_FOOTER,
@@ -82,6 +86,73 @@ describe("draft file", () => {
     expect(handWritten.title).toBe("Hand title");
     expect(handWritten.issue).toBeNull();
     expect(handWritten.missing).toEqual(REQUIRED_SECTIONS.slice(1));
+  });
+});
+
+describe("a draft's bundle ID", () => {
+  const id = "0b9f3c2e-5a1d-4e8f-9c7b-2d4a6e8f0a1b";
+
+  it("round-trips, first in the marker", () => {
+    const text = renderDraft({ title: "t", sections: good, bundle: id, issue: 4, part: 2, of: 3 });
+    expect(text.split("\n")[0]).toBe(`<!-- factory-packet bundle=${id} issue=4 part=2 of=3 -->`);
+    expect(readDraft(text)).toMatchObject({ bundle: id, issue: 4, part: 2, of: 3, title: "t" });
+    expect(readDraft(renderDraft({ title: "t", sections: good, bundle: id })).bundle).toBe(id);
+  });
+
+  it("is kept by withIssue, and given by it when passed", () => {
+    const text = renderDraft({ title: "t", sections: good, bundle: id, part: 2, of: 3 });
+    const posted = withIssue(text, 302);
+    expect(posted.split("\n")[0]).toBe(
+      `<!-- factory-packet bundle=${id} issue=302 part=2 of=3 -->`,
+    );
+    expect(readDraft(posted)).toMatchObject({ bundle: id, issue: 302 });
+    const old = renderDraft({ title: "t", sections: good });
+    expect(readDraft(withIssue(old, 7, id))).toMatchObject({ bundle: id, issue: 7 });
+  });
+
+  it("reads as null from a marker without one, or one that is not a UUID", () => {
+    expect(readDraft(renderDraft({ title: "t", sections: good, issue: 5 })).bundle).toBeNull();
+    expect(readDraft("<!-- factory-packet issue=5 -->\n# T\n").bundle).toBeNull();
+    expect(readDraft("# Hand title\n\n## What happens\n\nx\n").bundle).toBeNull();
+    expect(readDraft("<!-- factory-packet bundle=nope issue=5 -->\n# T\n").bundle).toBeNull();
+  });
+
+  it("is chosen from the draft, then the idea, then the issue's bundle, else minted", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "packet-bundle-"));
+    try {
+      const first = path.join(root, "draft.md");
+      const ideaFile = path.join(root, "idea.md");
+      writeFileSync(ideaFile, `An idea\n\n${bundleLine(id)}\n`);
+      expect(draftBundle(root, { first, ideaFile, issue: 3 })).toBe(id);
+      const own = "11111111-2222-4333-8444-555555555555";
+      writeFileSync(first, renderDraft({ title: "t", sections: good, bundle: own }));
+      expect(draftBundle(root, { first, ideaFile, issue: 3 })).toBe(own);
+      const fromIssue = createBundle(root, { idea: { issue: 3 } }).id;
+      const none = path.join(root, "none.md");
+      expect(draftBundle(root, { first: none, ideaFile: none, issue: 3 })).toBe(fromIssue);
+      const minted = draftBundle(root, { first: none, issue: 4 });
+      expect(minted).not.toBe(fromIssue);
+      expect(readBundle(root, minted)?.idea).toEqual({ issue: 4 });
+      const described = draftBundle(root, { first: none, description: "a thing" });
+      expect(readBundle(root, described)?.idea).toEqual({ description: "a thing" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("is written into a draft without one by withBundle, and kept in one that has one", () => {
+    const old = renderDraft({ title: "t", sections: good, issue: 8, part: 2, of: 2 });
+    expect(withBundle(old, id).split("\n")[0]).toBe(
+      `<!-- factory-packet bundle=${id} issue=8 part=2 of=2 -->`,
+    );
+    const other = "11111111-2222-4333-8444-555555555555";
+    expect(readDraft(withBundle(withBundle(old, id), other)).bundle).toBe(id);
+  });
+
+  it("leaves the posted body without the ID", () => {
+    const text = renderDraft({ title: "t", sections: good, bundle: id });
+    expect(readDraft(text).body).not.toContain(id);
+    expect(withFooter(readDraft(text).body)).not.toContain("bundle");
   });
 });
 
@@ -349,6 +420,19 @@ describe("session id from a draft's log", () => {
       "",
     ].join("\n");
     expect(lastSessionId(log)).toBe("b");
+  });
+
+  it("skips the bundle stamp on the log's first line", () => {
+    const id = "0b9f3c2e-5a1d-4e8f-9c7b-2d4a6e8f0a1b";
+    const stamp = sessionLogStamp(id);
+    expect(JSON.parse(stamp)).toEqual({ type: "zymase_bundle", bundle: id });
+    const log = [
+      stamp,
+      JSON.stringify({ type: "result", subtype: "success", session_id: "a" }),
+      "",
+    ].join("\n");
+    expect(lastSessionId(log)).toBe("a");
+    expect(lastSessionId(`${stamp}\n`)).toBeNull();
   });
 
   it("is null when the log has no result event", () => {

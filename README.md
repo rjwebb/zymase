@@ -338,7 +338,10 @@ they are posted as, the drafting sessions' logs, the issues' images, the build
 runs, their branches and worktrees, and the PRs, each once. Each local
 artifact also carries the ID, so it can name its bundle: an idea file's last
 line is `<!-- zymase-bundle <id> -->`, and whatever reads the idea (its title,
-the description `draft` works from, the web UI) leaves that line out.
+the description `draft` works from, the web UI) leaves that line out; a
+draft's marker has `bundle=<id>`, and its session log and images directory
+are stamped too (see the draft marker below). Drafting from a GitHub issue or
+from a description mints the ID when there is none yet.
 Bundles are local: `.factory/bundles/` is ignored by git, and nothing about a
 bundle, its ID included, is written to GitHub. A GitHub issue listed as an
 idea gets no ID until it is drafted or built.
@@ -507,9 +510,33 @@ named in a warning, and `post` exits 1. A draft that is not split is posted
 without a question.
 
 A draft file is the issue body under a
-`<!-- factory-packet issue=<n> part=<n> of=<total> -->` marker (`issue=` when
-it belongs to an issue, `part=` and `of=` when it is one part of a split) and
-a `# Title` line.
+`<!-- factory-packet bundle=<uuid> issue=<n> part=<n> of=<total> -->` marker
+(`bundle=` first, the bundle's ID in lowercase hex, 8-4-4-4-12; `issue=` when
+it belongs to an issue; `part=` and `of=` when it is one part of a split) and
+a `# Title` line. A marker without `bundle=`, from a draft made before drafts
+carried one, reads as having no ID.
+
+Every draft's artifacts carry its bundle's ID and are listed in its record:
+
+- `draft` and `revise` choose the ID from the first source that has one: the
+  draft's part 1 as it is on disk (so `revise` and `draft --force` keep the
+  ID of the draft they write over), the idea file's bundle line, the bundle
+  that grew from the issue or lists it among its `issues` (for an issue
+  posted as a part of another bundle), and otherwise a new ID, whose record
+  has `idea: { "issue": <n> }` or `{ "description": "…" }`. A draft made
+  before this change gets an ID the next time it is written.
+- Every part of the draft gets the same `bundle=`, parts that a `revise`
+  adds included, and each part's file is added to `packets`; a part file
+  that a revise deletes is taken out again.
+- The drafting session log, `.factory/packets/<key>.jsonl`, starts with the
+  line `{"type":"zymase_bundle","bundle":"<id>"}`, written once (a session
+  resumed from the log skips it), and is added to `logs`.
+- An issue's images directory, `.factory/packets/<issue>.images/`, holds a
+  `.zymase-bundle` file with the ID, and is added to `images`.
+- `post` first gives a draft with no ID one (from the same sources), written
+  into its marker, adds each part's file to `packets` and each issue it opens
+  or updates to `issues`. The marker is not part of the posted body: posted
+  issues carry no bundle ID in their body, title, labels or comments.
 
 ## Web UI
 
