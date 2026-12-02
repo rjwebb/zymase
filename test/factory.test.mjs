@@ -34,6 +34,7 @@ import {
   inScope,
   issueImages,
   loadConfig,
+  localImagesNote,
   machineryScopePaths,
   OPTIONAL_SECTIONS,
   operatorStepsFrom,
@@ -1342,6 +1343,20 @@ describe("issue images", () => {
       imagesNote([{ url: asset("a"), alt: "", source: "body", skipped: "not an image" }]),
     ).toBe(
       `The issue holds 1 image.\nThese could not be fetched:\n- ${asset("a")} (from the body): not an image`,
+    );
+  });
+
+  it("lists a local idea's images in the idea's wording", () => {
+    expect(localImagesNote([])).toBe("");
+    expect(localImagesNote(["/p/k.images/image-1.png", "/p/k.images/image-2.jpg"])).toBe(
+      [
+        "The idea holds 2 images. They are saved as files you can open with the Read tool:",
+        "- /p/k.images/image-1.png",
+        "- /p/k.images/image-2.jpg",
+      ].join("\n"),
+    );
+    expect(localImagesNote(["/p/k.images/image-1.gif"])).toBe(
+      "The idea holds 1 image. It is saved as a file you can open with the Read tool:\n- /p/k.images/image-1.gif",
     );
   });
 
