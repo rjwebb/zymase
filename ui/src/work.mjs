@@ -272,3 +272,49 @@ export function workItems({ ideas, packets, runs, prs = [] }) {
  * @returns {WorkItem[]}
  */
 export const listedItems = (items) => items.filter((item) => item.stage !== "merged");
+
+/** The stages in the order they come, for the Work screen's filter. */
+export const STAGES = /** @type {const} */ (["idea", "draft", "posted", "built", "merged"]);
+
+/** The stages the Work list shows until you choose: all but merged. */
+export const DEFAULT_STAGES = STAGES.filter((s) => s !== "merged");
+
+/**
+ * How many items are at each stage.
+ * @param {WorkItem[]} items
+ * @returns {Record<Stage, number>}
+ */
+export function stageCounts(items) {
+  /** @type {Record<string, number>} */
+  const counts = Object.fromEntries(STAGES.map((s) => [s, 0]));
+  for (const item of items) counts[item.stage] = (counts[item.stage] ?? 0) + 1;
+  return /** @type {Record<Stage, number>} */ (counts);
+}
+
+/**
+ * The items at one of `stages`, in order.
+ * @param {WorkItem[]} items
+ * @param {readonly string[]} stages
+ */
+export const itemsAt = (items, stages) => items.filter((item) => stages.includes(item.stage));
+
+/**
+ * The item a reference names: its key, or failing that the item with a part
+ * whose draft file is `ref`, or whose issue (or idea's issue) is the number
+ * `ref`. A job's `ref` (GET /api/jobs) is one of these.
+ * @param {WorkItem[]} items
+ * @param {string | null | undefined} ref
+ * @returns {WorkItem | undefined}
+ */
+export function findItem(items, ref) {
+  if (!ref) return undefined;
+  const byKey = items.find((i) => i.key === ref);
+  if (byKey) return byKey;
+  const byFile = items.find((i) => i.parts.some((p) => p.file === ref));
+  if (byFile) return byFile;
+  if (!/^\d+$/.test(ref)) return undefined;
+  const n = Number(ref);
+  return items.find(
+    (i) => i.parts.some((p) => p.issue === n) || (i.idea?.kind === "issue" && i.idea.number === n),
+  );
+}

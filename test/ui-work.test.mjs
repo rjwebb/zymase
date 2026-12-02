@@ -1,6 +1,14 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { listedItems, prsUrl, workItems } from "../ui/src/work.mjs";
+import {
+  DEFAULT_STAGES,
+  findItem,
+  itemsAt,
+  listedItems,
+  prsUrl,
+  stageCounts,
+  workItems,
+} from "../ui/src/work.mjs";
 
 /** @param {Partial<import("../ui/src/targets.mjs").Packet> & { file: string }} p */
 const packet = (p) => ({
@@ -298,5 +306,56 @@ describe("prsUrl", () => {
   it("is null without the issue's URL or a branch", () => {
     expect(prsUrl({ ...run(5, "PR_READY", 1), branch: null })).toBeNull();
     expect(prsUrl({ ...run(5, "PR_READY", 1), issue: null })).toBeNull();
+  });
+});
+
+describe("findItem", () => {
+  const items = workItems({
+    ideas: { local: [local("add-a-flag.md", "Add a flag", "posted")], issues: [] },
+    packets: [
+      packet({ file: "add-a-flag.md", issue: 20, of: 2 }),
+      packet({ file: "add-a-flag-2.md", issue: 21, part: 2, of: 2 }),
+      packet({ file: "30.md", issue: 30 }),
+    ],
+    runs: [],
+  });
+
+  it("finds an item by its key, a part's draft file or a part's issue", () => {
+    expect(findItem(items, "add-a-flag")?.key).toBe("add-a-flag");
+    expect(findItem(items, "add-a-flag-2.md")?.key).toBe("add-a-flag");
+    expect(findItem(items, "21")?.key).toBe("add-a-flag");
+    expect(findItem(items, "30.md")?.key).toBe("30");
+    expect(findItem(items, "30")?.key).toBe("30");
+  });
+
+  it("finds an open issue with no draft by its number, and nothing for an unknown ref", () => {
+    const withIssue = workItems({
+      ideas: { local: [], issues: [{ number: 44, title: "An issue", url: `${URL}/44` }] },
+      packets: [],
+      runs: [],
+    });
+    expect(findItem(withIssue, "44")?.stage).toBe("idea");
+    expect(findItem(items, "nothing-here")).toBeUndefined();
+    expect(findItem(items, "99")).toBeUndefined();
+    expect(findItem(items, undefined)).toBeUndefined();
+  });
+});
+
+describe("stageCounts and itemsAt", () => {
+  const items = workItems({
+    ideas: { local: [local("one.md", "One"), local("two.md", "Two")], issues: [] },
+    packets: [packet({ file: "5.md", issue: 5 }), packet({ file: "draft-only.md" })],
+    runs: [],
+    prs: [pr(9, "MERGED", "factory/5-x")],
+  });
+
+  it("counts the items at each stage", () => {
+    expect(stageCounts(items)).toEqual({ idea: 2, draft: 1, posted: 0, built: 0, merged: 1 });
+  });
+
+  it("keeps the items at the chosen stages, all but merged by default", () => {
+    expect(itemsAt(items, DEFAULT_STAGES).map((i) => i.key)).toEqual(["draft-only", "one", "two"]);
+    expect(itemsAt(items, ["merged"]).map((i) => i.key)).toEqual(["5"]);
+    expect(itemsAt(items, DEFAULT_STAGES)).toEqual(listedItems(items));
   });
 });

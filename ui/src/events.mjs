@@ -8,8 +8,8 @@
  *                                                 one tool call, with its result once it has one
  *   { kind: "result", cost, subtype }             a session turn's end, and its cost
  *   { kind: "out" | "err", text }                 a line the command printed
- *   { kind: "questions", questions, pending, answers? }
- *   { kind: "confirm", question, fallback, pending, answer? }
+ *   { kind: "questions", questions, pending, answers?, stopped? }
+ *   { kind: "confirm", question, fallback, pending, answer?, stopped? }
  *   { kind: "exit", code }
  *
  * A question the job is still waiting on comes last, marked pending, after the
@@ -69,7 +69,8 @@ export function displayItems(events) {
       items.push(open);
     } else if (e.type === "answered" && open) {
       open.pending = false;
-      if (open.kind === "questions") open.answers = e.answers;
+      if (e.stopped) open.stopped = true;
+      else if (open.kind === "questions") open.answers = e.answers;
       else open.answer = e.confirm;
       open = null;
     } else if (e.type === "session") {

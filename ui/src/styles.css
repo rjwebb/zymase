@@ -97,6 +97,24 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
+button.small {
+  font-size: 0.85em;
+}
+button.active {
+  border-color: var(--accent);
+}
+button.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.new-idea summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-bottom: 0.5rem;
+}
+.warnings summary {
+  cursor: pointer;
+}
 .nav,
 .tabs,
 .heading {
@@ -323,4 +341,111 @@ table.list tr.active {
   font-family: ui-monospace, monospace;
   width: 100%;
   box-sizing: border-box;
+}
+/* A link that looks like a button: the sidebar's screens and jobs, "Open in Work". */
+a.button {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.3rem 0.7rem;
+  color: inherit;
+  text-decoration: none;
+}
+a.button.active {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.nav a.button {
+  flex: 1;
+  text-align: center;
+}
+a.job {
+  box-sizing: border-box;
+  /* lets a long command line shrink and end in an ellipsis rather than widen the sidebar */
+  grid-template-columns: minmax(0, 1fr);
+}
+.job.failed {
+  border-left: 3px solid var(--bad);
+}
+.job-view header .buttons {
+  margin-bottom: 0.5rem;
+}
+.note {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.note > span {
+  flex: 1;
+}
+button.dismiss {
+  border: none;
+  padding: 0 0.3rem;
+  color: inherit;
+}
+.chips {
+  border: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.chips legend {
+  float: left;
+  margin-right: 0.4rem;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.chip {
+  border-radius: 1rem;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.chip.on {
+  border-color: var(--accent);
+  color: inherit;
+}
+.chip .count {
+  opacity: 0.7;
+}
+.warnings {
+  display: inline-block;
+  vertical-align: top;
+}
+.warnings ul {
+  margin: 0.2rem 0;
+  padding-left: 1.2rem;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.lint p {
+  margin: 0.1rem 0;
+}
+.inline-form {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 40rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.inline-form p {
+  margin: 0;
+}
+.inline-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+.inline-form label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.inline-form label.short input {
+  max-width: 8rem;
+}
+.inline-form.confirm {
+  border-color: var(--wait);
 }

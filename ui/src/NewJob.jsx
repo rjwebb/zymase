@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.mjs";
+import { ErrorNote } from "./ErrorNote.jsx";
 import { packetTargets } from "./targets.mjs";
 
 /**
@@ -104,7 +105,7 @@ export function NewJob({ preset, onStart }) {
         </label>
         {lists &&
           (loadError ? (
-            <p className="error">{loadError}</p>
+            <ErrorNote message={loadError} />
           ) : targets.length ? (
             <ul className="targets">
               {targets.map((t) => (
@@ -160,7 +161,7 @@ export function NewJob({ preset, onStart }) {
             Start zymase {command}
           </button>
         </div>
-        {error && <p className="error">{error}</p>}
+        <ErrorNote message={error} onDismiss={() => setError("")} />
       </form>
     </section>
   );

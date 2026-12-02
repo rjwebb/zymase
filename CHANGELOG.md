@@ -2,6 +2,31 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` can stop a job: "Stop…" on the job view (`POST
+  /api/jobs/:id/stop`) kills its running session or check and ends it with
+  exit code 130. Under the hood `runSession()` and `checkCommand()` take an
+  `AbortSignal`, which the I/O object (`lib/io.mjs`) carries as `signal`; the
+  CLI passes none and is unchanged. The job view also has "Run again", "Copy
+  command" (the same command at a terminal) and "Open in Work", and the
+  sidebar shows each job's time, the jobs' total cost, failed jobs in red,
+  and "Clear finished" (`DELETE /api/jobs`). Notifications, once allowed, say
+  when a job starts waiting or ends while the tab is in the background.
+
+- `zymase ui` keeps the screen in the address (`#/work/<key>`, `#/job/<id>`,
+  `#/new/<command>?target=…`), so reloads, Back and links work, and opens on
+  Work (or a job waiting for you) rather than New job. The Ideas screen is
+  folded into Work: its "New idea" box is there, and Work's stage buttons
+  show or hide each stage, merged included.
+
+- `zymase ui`'s Work screen acts in place: Revise and Build open their
+  options under the part instead of New job, Build says whether it will open
+  a PR (post is ticked there), and Post asks first. Check, Revise and Post
+  save unsaved edits before they run, leaving with unsaved edits asks first,
+  and an editor whose file a job rewrote offers to load the new text. Work
+  reloads when a job starts waiting or ends, scrolls to the item it opens,
+  has a Close button, and shows lint warnings in the list. Errors can be
+  dismissed; questions focus their first field and submit on Cmd/Ctrl-Enter.
+
 - `zymase ui` no longer runs `gh` on each load of the Ideas and Work screens.
   It keeps a copy of the open issues and the `factory/` PRs in its memory,
   fetched at the first request, again when a `post` or `build` job ends, and

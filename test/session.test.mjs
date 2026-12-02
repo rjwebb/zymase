@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { sessionEnv } from "../lib/session.mjs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { ExitError } from "../lib/io.mjs";
+import { runSession, sessionEnv } from "../lib/session.mjs";
 
 describe("sessionEnv", () => {
   const env = {
@@ -55,5 +59,53 @@ describe("sessionEnv", () => {
     const out = sessionEnv({ PATH: "/bin", SHELL: undefined });
     expect(out).toEqual({ PATH: "/bin" });
     expect(Object.keys(out)).toEqual(["PATH"]);
+  });
+});
+
+describe("runSession with a signal", () => {
+  const savedPath = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = savedPath;
+  });
+
+  /** A fake `claude` on PATH that writes one event and then waits. */
+  function fakeClaude() {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-session-"));
+    const bin = path.join(dir, "claude");
+    writeFileSync(bin, `#!/bin/sh\necho '{"type":"system","subtype":"init"}'\nexec sleep 30\n`);
+    chmodSync(bin, 0o755);
+    process.env.PATH = `${dir}:${savedPath}`;
+    return { dir, log: path.join(dir, "session.jsonl") };
+  }
+
+  it("kills the turn when the signal aborts, and rejects with exit code 130", async () => {
+    const { dir, log } = fakeClaude();
+    const controller = new AbortController();
+    /** @type {any[]} */
+    const events = [];
+    /** @type {string[]} */
+    const errs = [];
+    const turn = runSession({
+      args: [],
+      prompt: "hi",
+      cwd: dir,
+      log,
+      signal: controller.signal,
+      onEvent: (e) => {
+        events.push(e);
+        controller.abort();
+      },
+      err: (t) => errs.push(t),
+    });
+    await expect(turn).rejects.toEqual(new ExitError(130));
+    expect(events).toEqual([{ type: "system", subtype: "init" }]);
+    expect(errs).toContain("stopping the session");
+    expect(readFileSync(log, "utf8")).toContain('"init"');
+  });
+
+  it("rejects at once for a signal already aborted", async () => {
+    const { dir, log } = fakeClaude();
+    const turn = runSession({ args: [], prompt: "hi", cwd: dir, log, signal: AbortSignal.abort() });
+    await expect(turn).rejects.toMatchObject({ code: 130 });
   });
 });
