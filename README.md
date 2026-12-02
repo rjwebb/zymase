@@ -620,17 +620,15 @@ as at the terminal, streams each job's output and its Claude Code session, and
 asks draft's and revise's questions in a form instead of at a terminal.
 
 ```sh
-pnpm exec zymase ui              # http://127.0.0.1:4747/?token=…
+pnpm exec zymase ui              # http://127.0.0.1:4747/
 pnpm exec zymase ui --port 5000  # another port
 ```
 
 It listens on `127.0.0.1` only, on port 4747 by default or a free port when
 that one is taken, and prints the URL to open. The jobs run `claude` and `gh`
-with your logins, so the URL carries a random token made at start: the app
-reads it once, keeps it in the tab's `sessionStorage`, and sends it on every
-API request (the `x-zymase-token` header, or `?token=` on an event stream).
-An API request without it gets 401, and a request whose `Host` is not
-`127.0.0.1:<port>` or `localhost:<port>` gets 403. Stopping the server (Ctrl-C)
+with your logins; the API has no auth of its own, so anything on this machine
+can call it, and a request whose `Host` is not `127.0.0.1:<port>` or
+`localhost:<port>` gets 403, against DNS rebinding. Stopping the server (Ctrl-C)
 ends its jobs; the job list is kept in memory only, while drafts and runs stay
 on disk as usual.
 
@@ -638,7 +636,7 @@ on disk as usual.
 itself: after a `git pull` (or any move of the checkout's HEAD) it runs
 `pnpm install --frozen-lockfile` if `package.json` or `pnpm-lock.yaml`
 changed, builds the web app aside (`ui/dist.<commit>/`), and restarts the
-server into the new code on the same port and token (`lib/ui-watch.mjs`).
+server into the new code on the same port (`lib/ui-watch.mjs`).
 The restart waits until no job is running or waiting; the sidebar names the
 commit it is waiting to start. Open pages reload by themselves, unless a
 draft has unsaved edits, when they offer a Reload button instead. A restart
@@ -773,7 +771,7 @@ When `gh` fails, the copy keeps the lists it last had and records the error.
 The Bundles list and a bundle's view listen on `GET /api/github/events` while
 open and reload each time the copy changes.
 
-The API, all under the token:
+The API:
 
 | Route                         | What it does                                                                 |
 | ----------------------------- | ---------------------------------------------------------------------------- |
@@ -791,14 +789,13 @@ The API, all under the token:
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
 | `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
-| `GET /api/github/events`      | server-sent events (token by `?token=`): a `changed` event each time the server's copy of the issues and PRs changes |
+| `GET /api/github/events`      | server-sent events: a `changed` event each time the server's copy of the issues and PRs changes |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with
 `pnpm run build:ui`; until then `zymase ui` serves a page that lists the API
 and says to. `pnpm run dev:ui` serves the app with Vite and proxies `/api` to
-a running `zymase ui` on port 4747 (or `ZYMASE_UI_PORT`); open it with the
-`?token=` that `zymase ui` printed.
+a running `zymase ui` on port 4747 (or `ZYMASE_UI_PORT`).
 
 ## Developing
 

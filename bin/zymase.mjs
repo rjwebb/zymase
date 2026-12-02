@@ -301,7 +301,7 @@ program
       "build jobs in this process, streams their output and their Claude Code sessions, and " +
       "takes answers to draft's and revise's questions. It lists and edits the drafts in " +
       ".factory/packets/ and lists the runs in .factory/runs/. It listens on 127.0.0.1 only and " +
-      "prints a URL with a random token, which every API request must carry. The job list is " +
+      "prints the URL to open. The job list is " +
       "kept in memory and goes when the server stops.",
   )
   .addOption(
@@ -317,7 +317,7 @@ program
     "--watch",
     "restart on new commits in the zymase checkout this runs from (a git pull, say): " +
       "install if the lockfile changed, rebuild the web app, and restart once no job is " +
-      "running or waiting, on the same port and token",
+      "running or waiting, on the same port",
   )
   .action(async (opts) => {
     try {
@@ -327,15 +327,9 @@ program
         return;
       }
       const { startUi } = await import("../lib/ui-server.mjs");
-      // Under --watch, the supervisor passes the token to keep and prints the URL itself.
-      const { url } = await startUi({
-        port: opts.port,
-        ...(process.env.ZYMASE_UI_TOKEN ? { token: process.env.ZYMASE_UI_TOKEN } : {}),
-      });
-      if (!process.env.ZYMASE_UI_SUPERVISED)
-        console.log(
-          `zymase ui: open ${url}\n(the token in it lets a browser run zymase; Ctrl-C stops)`,
-        );
+      const { url } = await startUi({ port: opts.port });
+      // Under --watch, the supervisor prints the URL itself.
+      if (!process.env.ZYMASE_UI_SUPERVISED) console.log(`zymase ui: open ${url}\n(Ctrl-C stops)`);
     } catch (e) {
       console.error(`zymase ui: ${e instanceof Error ? e.message : e}`);
       process.exit(1);

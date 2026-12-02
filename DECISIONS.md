@@ -248,3 +248,17 @@ Dec 2, 2026.
   before any `gh` call, so a failed close can be retried by archiving again.
   Unarchiving only clears the field and does not reopen the issues: reopening
   is a decision about each issue, made on GitHub.
+
+## zymase ui drops its token
+
+Dec 2, 2026, rjwebb/zymase#58.
+
+- **No token; localhost and the Host check stay.** Every API request had to
+  carry the random token `zymase ui` printed at start, which got in the way
+  of testing: opening `http://127.0.0.1:4747/` directly, calling the API with
+  curl, driving the app from a test, and carrying it across `--watch`
+  restarts all needed it first. The token is gone, and the API answers any
+  request that reaches it. The server still listens on 127.0.0.1 only, and a
+  request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` still
+  gets 403, against DNS rebinding. Proper auth comes when zymase is deployed
+  for production; until then nothing replaces the token.

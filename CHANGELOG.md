@@ -2,6 +2,10 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` no longer prints or requires a token. Its URL is
+  `http://127.0.0.1:<port>/`, and the API answers any request whose `Host` is
+  `127.0.0.1:<port>` or `localhost:<port>`; it still listens on 127.0.0.1
+  only (README.md "Web UI").
 - A bundle can be archived, marked not planned. Its record in
   `.factory/bundles/<id>.json` has an `archived` field, the time it was
   archived or `null` (an older record without it reads as `null`).
