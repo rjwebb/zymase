@@ -529,7 +529,9 @@ The screens:
   (`idea`, `draft`, or `posted #n` linking to the issue); and the open GitHub
   issues with no draft, as `zymase idea` lists them. "Draft" starts a `draft`
   job on an idea's file or an issue's number; for an idea already drafted
-  "Work" opens the Work screen at that idea.
+  "Work" opens the Work screen at that idea. The issues come from the
+  server's copy of the GitHub lists (below), and the list reloads when that
+  copy changes; "Refresh from GitHub" fetches the copy again.
 - **Work**: one row per piece of work, joining an idea to its draft and its
   runs: each draft in `.factory/packets/` (a split's parts grouped under its
   first part's key), with the local idea `.factory/ideas/<key>.md` it was
@@ -542,8 +544,11 @@ The screens:
   or `CLOSED`) as a badge. A part's PR is the newest one (highest number)
   from its run's branch or, failing that, from a `factory/<issue>-` branch,
   so a PR from a run in another checkout still shows; a part with a run and
-  no PR found keeps a link to a search for the run branch's PRs. The PRs come
-  from one `gh pr list` per load (`GET /api/prs`). Its stage is `idea` with no
+  no PR found keeps a link to a search for the run branch's PRs. The issues
+  and PRs come from the server's copy of the GitHub lists (below; `GET
+  /api/prs` for the PRs), and the screen reloads when that copy changes,
+  keeping an open row and its editors as they are; "Refresh from GitHub"
+  fetches the copy again. Its stage is `idea` with no
   draft, `merged` once every part has a merged PR, `built` once a part has a
   run, `draft` while a part has no issue, else `posted` (every part is posted
   and none has a run). An item at `merged` is hidden from the list; one with
@@ -560,6 +565,15 @@ The screens:
   while on a part that already has a run "Build…" opens New job's build tab on
   that issue instead, so `force` can be ticked.
 
+The open issues and the `factory/` PRs are not fetched on each page load:
+the server keeps a copy of them in its memory (never on disk; it goes when
+the server stops), fetched with one `gh issue list` and one `gh pr list` at
+the first request that needs them, again when a `post` or `build` job ends,
+and on "Refresh from GitHub" (`POST /api/github/refresh`), with no timer.
+When `gh` fails, the copy keeps the lists it last had and records the error.
+The Ideas and Work screens listen on `GET /api/github/events` while open and
+reload their lists each time the copy changes.
+
 The API, all under the token:
 
 | Route                         | What it does                                                                 |
@@ -571,9 +585,11 @@ The API, all under the token:
 | `GET /api/packets`            | the drafts, with their title, issue, part and lint result                    |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first                                |
-| `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them; when `gh` fails, `issuesError` says why and the local ideas still come |
+| `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does; 400 for empty text, 409 when the file exists and `force` is not given |
-| `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from one `gh pr list` (up to 200); when `gh` fails, `prs` is empty and `prsError` says why |
+| `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
+| `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
+| `GET /api/github/events`      | server-sent events (token by `?token=`): a `changed` event each time the server's copy of the issues and PRs changes |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with

@@ -49,3 +49,21 @@ export async function api(path, { method = "GET", body } = {}) {
  */
 export const eventsUrl = (id) =>
   `/api/jobs/${encodeURIComponent(id)}/events?token=${encodeURIComponent(token)}`;
+
+/** The URL of the stream that says when the server's copy of the GitHub lists changes. */
+export const githubEventsUrl = () => `/api/github/events?token=${encodeURIComponent(token)}`;
+
+/**
+ * Calls `onChanged` each time the server's copy of the issues and PRs
+ * changes, until the returned function is called.
+ * @param {() => void} onChanged
+ * @returns {() => void}
+ */
+export function watchGithub(onChanged) {
+  const source = new EventSource(githubEventsUrl());
+  source.addEventListener("changed", () => onChanged());
+  return () => source.close();
+}
+
+/** Asks the server to fetch the issues and PRs from GitHub again. */
+export const refreshGithub = () => api("/api/github/refresh", { method: "POST" });

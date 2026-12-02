@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api.mjs";
+import { api, refreshGithub, watchGithub } from "./api.mjs";
 
 /** An idea's stage as `zymase idea` prints it, the posted issue linked when its URL is known. */
 function Stage({ idea, issueUrl }) {
@@ -34,6 +34,12 @@ export function Ideas({ onStart, onOpenWork }) {
       .catch((e) => setError(e.message));
   }, []);
   useEffect(load, [load]);
+  // The open issues come from the server's copy, which says when it changes.
+  useEffect(() => watchGithub(load), [load]);
+  const refresh = () =>
+    refreshGithub()
+      .then(load)
+      .catch((e) => setError(e.message));
 
   const add = async (event) => {
     event.preventDefault();
@@ -50,7 +56,12 @@ export function Ideas({ onStart, onOpenWork }) {
 
   return (
     <section>
-      <h2>Ideas</h2>
+      <div className="heading">
+        <h2>Ideas</h2>
+        <button type="button" onClick={refresh}>
+          Refresh from GitHub
+        </button>
+      </div>
       {error && <p className="error">{error}</p>}
       <form className="new-job" onSubmit={add}>
         <label>
