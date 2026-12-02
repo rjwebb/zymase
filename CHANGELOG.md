@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui --watch` restarts the server into new code when the zymase
+  checkout it runs from moves (a `git pull`, say): it installs if the lockfile
+  changed, builds the web app aside, and restarts on the same port and token
+  once no job is running or waiting (`lib/ui-watch.mjs`). The new
+  `GET /api/server/events` tells open pages of the pending update and of the
+  restart, after which they reload, unless a draft has unsaved edits.
 - `zymase ui` can stop a job: "Stop…" on the job view (`POST
   /api/jobs/:id/stop`) kills its running session or check and ends it with
   exit code 130. Under the hood `runSession()` and `checkCommand()` take an

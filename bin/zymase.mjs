@@ -9,7 +9,7 @@
  *   zymase check <target>              lint an issue's packet or a draft file
  *   zymase post <file>                 write a draft to its issue, or open a new one
  *   zymase build <issue>               work an issue's packet to a terminal state (lib/build.mjs)
- *   zymase ui [--port <n>]             serve the local web app (lib/ui-server.mjs, ui/)
+ *   zymase ui [--port <n>] [--watch]   serve the local web app (lib/ui-server.mjs, ui/)
  *
  * Each subcommand's action ends the process with the exit code the command
  * returns (packetCommand() and build() return it rather than exiting), so
@@ -266,13 +266,29 @@ program
         return Number(value);
       }),
   )
+  .option(
+    "--watch",
+    "restart on new commits in the zymase checkout this runs from (a git pull, say): " +
+      "install if the lockfile changed, rebuild the web app, and restart once no job is " +
+      "running or waiting, on the same port and token",
+  )
   .action(async (opts) => {
-    const { startUi } = await import("../lib/ui-server.mjs");
     try {
-      const { url } = await startUi({ port: opts.port });
-      console.log(
-        `zymase ui: open ${url}\n(the token in it lets a browser run zymase; Ctrl-C stops)`,
-      );
+      if (opts.watch) {
+        const { watchUi } = await import("../lib/ui-watch.mjs");
+        await watchUi({ port: opts.port });
+        return;
+      }
+      const { startUi } = await import("../lib/ui-server.mjs");
+      // Under --watch, the supervisor passes the token to keep and prints the URL itself.
+      const { url } = await startUi({
+        port: opts.port,
+        ...(process.env.ZYMASE_UI_TOKEN ? { token: process.env.ZYMASE_UI_TOKEN } : {}),
+      });
+      if (!process.env.ZYMASE_UI_SUPERVISED)
+        console.log(
+          `zymase ui: open ${url}\n(the token in it lets a browser run zymase; Ctrl-C stops)`,
+        );
     } catch (e) {
       console.error(`zymase ui: ${e instanceof Error ? e.message : e}`);
       process.exit(1);

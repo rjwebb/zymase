@@ -5,8 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { renderDraft } from "../lib/packet.mjs";
-import { createJobs } from "../lib/ui-jobs.mjs";
-import { createApp } from "../lib/ui-server.mjs";
+import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
+import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -494,5 +494,63 @@ describe("the zymase ui ideas routes", () => {
     const res = await request("/api/prs", { headers: { "x-zymase-token": "" } });
     expect(res.status).toBe(401);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("the server's identity and pending update", () => {
+  it("streams the id and update at once and when the update changes", async () => {
+    const jobs = createJobs({ runner: async () => 0 });
+    const server = createServerState("abc");
+    const gh = () => {
+      throw new Error("no gh in these tests");
+    };
+    const app = createApp({ repoRoot, jobs, token, port, gh, server });
+    const refused = await app.request("/api/server/events", { headers: { host } });
+    expect(refused.status).toBe(401);
+    const stream = await app.request(`/api/server/events?token=${token}`, { headers: { host } });
+    expect(stream.status).toBe(200);
+    const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    /** @param {string} wanted */
+    const readUntil = async (wanted) => {
+      while (!text.includes(wanted)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value);
+      }
+    };
+    await readUntil('"update":null');
+    expect(text).toContain("event: server");
+    expect(text).toContain('{"id":"abc","update":null}');
+    server.setUpdate({ commit: "1234567", subject: "Fix it" });
+    await readUntil("1234567");
+    expect(text).toContain('{"id":"abc","update":{"commit":"1234567","subject":"Fix it"}}');
+    await reader.cancel();
+  });
+
+  it("calls whenIdle's callback at once with no job, else when the last one ends", async () => {
+    /** @type {() => void} */
+    let release = () => {};
+    const jobs = createJobs({
+      runner: () =>
+        new Promise((resolve) => {
+          release = () => resolve(0);
+        }),
+    });
+    const idleAtOnce = vi.fn();
+    whenIdle(jobs, idleAtOnce, 5);
+    expect(idleAtOnce).toHaveBeenCalledTimes(1);
+
+    const checked = validateJob({ command: "build", target: "12" }, repoRoot);
+    if ("error" in checked) throw new Error(checked.error);
+    const started = jobs.start(checked.spec);
+    if (!("job" in started)) throw new Error("clash");
+    const idleLater = vi.fn();
+    whenIdle(jobs, idleLater, 5);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(idleLater).not.toHaveBeenCalled();
+    release();
+    await vi.waitFor(() => expect(idleLater).toHaveBeenCalledTimes(1));
   });
 });

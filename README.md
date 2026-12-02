@@ -496,6 +496,20 @@ An API request without it gets 401, and a request whose `Host` is not
 ends its jobs; the job list is kept in memory only, while drafts and runs stay
 on disk as usual.
 
+`--watch` is for running zymase from a checkout of zymase while it works on
+itself: after a `git pull` (or any move of the checkout's HEAD) it runs
+`pnpm install --frozen-lockfile` if `package.json` or `pnpm-lock.yaml`
+changed, builds the web app aside (`ui/dist.<commit>/`), and restarts the
+server into the new code on the same port and token (`lib/ui-watch.mjs`).
+The restart waits until no job is running or waiting; the sidebar names the
+commit it is waiting to start. Open pages reload by themselves, unless a
+draft has unsaved edits, when they offer a Reload button instead. A restart
+empties the job list. A failed install or build keeps the running server.
+
+```sh
+pnpm exec zymase ui --watch      # restart on each pull of the zymase checkout
+```
+
 The screens. Each has its own address (`#/work`, `#/work/<key>`, `#/new`,
 `#/new/<command>?target=…`, `#/job/<id>`), so a reload keeps the screen, Back
 and Forward move between screens, and a job or a piece of work can be linked
