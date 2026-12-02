@@ -2,6 +2,19 @@
 
 ## 0.3.0 (unreleased)
 
+- Drafts carry their bundle's ID: the marker is now
+  `<!-- factory-packet bundle=<uuid> issue=<n> part=<n> of=<total> -->`,
+  with the same ID in every part of a split, parts a `revise` adds included.
+  `draft` and `revise` take the ID from the draft on disk (`draft --force`
+  keeps it), then the idea file, then the bundle holding the issue, and
+  otherwise mint one, so drafting from an issue or a description now starts
+  a bundle. The session log's first line is
+  `{"type":"zymase_bundle","bundle":"<id>"}`, an issue's images directory
+  holds a `.zymase-bundle` file, and the bundle's record lists the parts,
+  the log and the images. `post` gives a draft with no ID one, and records
+  each issue it opens or updates; posted issue bodies are unchanged and
+  carry no bundle ID (README.md "Writing task packets").
+
 - Each bundle now has its own ID, a UUID, and a local record,
   `.factory/bundles/<id>.json` (`lib/bundle.mjs`), listing its idea and what
   is made from it. `zymase idea "…"` and the Bundles screen's New idea box

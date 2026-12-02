@@ -14,6 +14,7 @@ import {
   listBundles,
   newBundleId,
   readBundle,
+  removeFromBundle,
   withoutBundleLine,
 } from "../lib/bundle.mjs";
 
@@ -24,6 +25,18 @@ describe("bundle records", () => {
     root = mkdtempSync(path.join(tmpdir(), "zymase-bundle-"));
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("takes a value out of a list, and leaves a missing record missing", () => {
+    const { id } = createBundle(root);
+    addToBundle(root, id, "packets", ".factory/packets/a.md");
+    addToBundle(root, id, "packets", ".factory/packets/a-2.md");
+    removeFromBundle(root, id, "packets", ".factory/packets/a-2.md");
+    removeFromBundle(root, id, "packets", ".factory/packets/gone.md");
+    expect(readBundle(root, id)?.packets).toEqual([".factory/packets/a.md"]);
+    const other = newBundleId();
+    removeFromBundle(root, other, "packets", "x");
+    expect(readBundle(root, other)).toBeNull();
+  });
 
   it("mints UUIDs, each its own", () => {
     const a = newBundleId();
