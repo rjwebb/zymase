@@ -302,7 +302,11 @@ program
       "takes answers to draft's and revise's questions. It lists and edits the drafts in " +
       ".factory/packets/ and lists the runs in .factory/runs/. It listens on 127.0.0.1 only and " +
       "prints a URL with a random token, which every API request must carry. The job list is " +
-      "kept in memory and goes when the server stops.",
+      "kept in memory and goes when the server stops. Its copy of the open issues and factory/ " +
+      "PRs is kept in sync by running gh webhook forward, which needs the gh-webhook extension " +
+      "(gh extension install cli/gh-webhook), admin rights on the repository and no other " +
+      "forwarder for it; without them the copy is fetched at the first request, after post and " +
+      "build jobs, and on Refresh.",
   )
   .addOption(
     new Option("--port <n>", "the port to listen on; a free one if it is taken")

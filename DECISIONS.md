@@ -172,6 +172,20 @@ away from the terminal that started them.
   carry a random token printed at start, and a request whose `Host` is not
   `127.0.0.1:<port>` or `localhost:<port>` is refused, against DNS rebinding.
   There are no accounts and no remote access.
+- **GitHub's changes come through `gh webhook forward`.** (Dec 2, 2026,
+  rjwebb/zymase#31.) The server's copy of the open issues and `factory/` PRs
+  is kept in sync by GitHub webhook deliveries of `issues` and
+  `pull_request`, which `gh webhook forward` (the cli/gh-webhook extension)
+  receives and posts to `POST /webhook/github` on `127.0.0.1`. So the server
+  still listens on `127.0.0.1` only, with no tunnel service or GitHub App,
+  and that route, the one outside `/api` without the token, takes only
+  deliveries signed with a random secret made at start (HMAC-SHA256,
+  compared in constant time, checked before the body is parsed). The copy
+  stays in memory. The costs, accepted: the extension must be installed, the
+  operator needs admin rights on the repository, and only one forwarder runs
+  per repository at a time. Without the forwarder the copy is fetched as
+  before (first request, after post and build jobs, Refresh), with no timer,
+  and the screens say why it is not synced.
 - **Job history is in memory only.** The job list goes when the server stops;
   drafts in `.factory/packets/` and run records in `.factory/runs/` stay on
   disk and are read from there. Cancelling a running job is left out.

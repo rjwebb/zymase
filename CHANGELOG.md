@@ -2,6 +2,17 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` keeps its copy of the open issues and `factory/` PRs in sync
+  with GitHub: once listening it runs `gh webhook forward` for the
+  repository's `issues` and `pull_request` events, and applies each delivery,
+  posted to the new `POST /webhook/github` route and signed with a secret made
+  at start, to the copy, so open Bundles pages update live when an issue is
+  opened, closed or relabelled or a PR is merged or closed on GitHub. It needs
+  the gh-webhook extension (`gh extension install cli/gh-webhook`), admin
+  rights on the repository and no other forwarder for it; without them the
+  copy is fetched as before and `GET /api/ideas` and `GET /api/prs` carry a
+  `syncError` the screens show as a notice (README.md "Web UI").
+
 - A bundle can be archived, marked not planned. Its record in
   `.factory/bundles/<id>.json` has an `archived` field, the time it was
   archived or `null` (an older record without it reads as `null`).

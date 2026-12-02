@@ -1,6 +1,7 @@
 // @ts-check
+import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { createGithubCache } from "../lib/ui-github.mjs";
+import { createGithubCache, startForwarder } from "../lib/ui-github.mjs";
 
 const ISSUE = { number: 3, title: "An idea", labels: [], url: "https://github.com/o/r/issues/3" };
 const PR = {
@@ -118,5 +119,93 @@ describe("the zymase ui GitHub copy", () => {
     unsubscribe();
     cache.upsertIssue({ ...ISSUE, number: 6 });
     expect(heard).toBe(5);
+  });
+});
+
+describe("the zymase ui webhook forwarder", () => {
+  /**
+   * A spawn stub that records its calls and hands back a fake child process.
+   * @returns {{ spawn: any, calls: any[][], child: any }}
+   */
+  function stubSpawn() {
+    const child = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(),
+      killed: false,
+      kill() {
+        child.killed = true;
+        return true;
+      },
+    });
+    /** @type {any[][]} */
+    const calls = [];
+    const spawn = (/** @type {any[]} */ ...args) => {
+      calls.push(args);
+      return child;
+    };
+    return { spawn, calls, child };
+  }
+
+  const options = { repo: "o/r", url: "http://127.0.0.1:4747/webhook/github", secret: "s" };
+
+  it("runs gh webhook forward for the issues and pull_request events", () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    const { spawn, calls, child } = stubSpawn();
+    const stop = startForwarder({ cache, spawn, ...options });
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe("gh");
+    expect(calls[0][1]).toEqual([
+      "webhook",
+      "forward",
+      "--repo=o/r",
+      "--events=issues,pull_request",
+      "--url=http://127.0.0.1:4747/webhook/github",
+      "--secret=s",
+    ]);
+    stop();
+    expect(child.killed).toBe(true);
+    child.emit("exit", null, "SIGTERM");
+    expect(cache.issues().syncError).toBeUndefined();
+  });
+
+  it("refreshes the copy once gh starts", () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    cache.refresh();
+    state.issues = [];
+    const { spawn, child } = stubSpawn();
+    startForwarder({ cache, spawn, ...options });
+    expect(state.calls.filter((c) => c[0] === "issue")).toHaveLength(1);
+    child.emit("spawn");
+    expect(state.calls.filter((c) => c[0] === "issue")).toHaveLength(2);
+    expect(cache.issues()).toEqual({ issues: [] });
+  });
+
+  it("records gh's failure as the copy's syncError, telling the listeners", () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    let heard = 0;
+    cache.onChange(() => heard++);
+    const { spawn, child } = stubSpawn();
+    startForwarder({ cache, spawn, ...options });
+    child.emit("spawn");
+    heard = 0;
+    child.stderr.emit("data", 'unknown command "webhook" for "gh"\n\nUsage: gh <command>\n');
+    child.emit("exit", 1, null);
+    expect(heard).toBe(1);
+    const { syncError } = cache.prs();
+    expect(syncError).toContain("not syncing with GitHub");
+    expect(syncError).toContain("Usage: gh <command>");
+    expect(syncError).toContain("gh extension install cli/gh-webhook");
+    expect(cache.issues().syncError).toBe(syncError);
+  });
+
+  it("records a spawn error as the copy's syncError", () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    const { spawn, child } = stubSpawn();
+    startForwarder({ cache, spawn, ...options });
+    child.emit("error", new Error("spawn gh ENOENT"));
+    expect(cache.issues().syncError).toContain("spawn gh ENOENT");
   });
 });

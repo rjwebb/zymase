@@ -199,6 +199,11 @@ button.danger {
 .error {
   color: var(--bad);
 }
+/* Not an error in what was asked for, but the GitHub copy is not kept in sync. */
+.notice {
+  color: var(--wait);
+  font-size: 0.9em;
+}
 .items {
   flex: 1;
   min-height: 0;
