@@ -376,3 +376,114 @@ describe("the bundle ID on build runs", () => {
     expect(existsSync(path.join(c.root, ".factory", "bundles"))).toBe(false);
   });
 });
+
+describe("zymase archive and unarchive", () => {
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
+  /** @type {string[]} */
+  const made = [];
+  afterAll(() => {
+    for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /**
+   * A checkout in a temporary directory with a bundle that grew from issue #12
+   * and holds issue #13, and a stand-in `gh` that records each call.
+   */
+  function checkout() {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-archive-"));
+    made.push(dir);
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(path.join(root, ".factory", "bundles"), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    const id = "2b3c4d5e-6f7a-4b2c-9d3e-4f5a6b7c8d9e";
+    const record = path.join(root, ".factory", "bundles", `${id}.json`);
+    writeFileSync(
+      record,
+      JSON.stringify({
+        id,
+        created: "2026-01-01T00:00:00.000Z",
+        idea: { issue: 12 },
+        issues: [13],
+      }),
+    );
+    const calls = path.join(dir, "calls");
+    writeFileSync(
+      path.join(bin, "gh"),
+      [
+        "#!/bin/sh",
+        `echo "$@" >> "${calls}"`,
+        `if [ "$1" = repo ]; then echo '{"nameWithOwner":"o/r"}'; exit 0; fi`,
+        `if [ "$1" = issue ] && [ "$2" = close ]; then exit 0; fi`,
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const run = (...args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
+        timeout: 20_000,
+      });
+    const read = () => JSON.parse(readFileSync(record, "utf8"));
+    const ghCalls = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
+    return { id, run, read, ghCalls, calls };
+  }
+
+  it("archives a bundle by ID and closes its issues as not planned", () => {
+    const c = checkout();
+    const r = c.run("archive", c.id);
+    expect(r.status, r.stderr).toBe(0);
+    expect(typeof c.read().archived).toBe("string");
+    expect(r.stdout).toContain(`archived bundle ${c.id}`);
+    expect(r.stdout).toContain("closed #12 (not planned)");
+    expect(r.stdout).toContain("closed #13 (not planned)");
+    expect(c.ghCalls()).toContain("issue close 12 -R o/r --reason not planned");
+    expect(c.ghCalls()).toContain("issue close 13 -R o/r --reason not planned");
+    expect(c.ghCalls().some((l) => l.startsWith("pr "))).toBe(false);
+  });
+
+  it("archives a bundle by issue number", () => {
+    const c = checkout();
+    const r = c.run("archive", "#13");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`archived bundle ${c.id}`);
+    expect(typeof c.read().archived).toBe("string");
+  });
+
+  it("unarchives a bundle without calling gh", () => {
+    const c = checkout();
+    expect(c.run("archive", c.id).status).toBe(0);
+    rmSync(c.calls);
+    const r = c.run("unarchive", c.id);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`unarchived bundle ${c.id}`);
+    expect(c.read().archived).toBeNull();
+    expect(c.ghCalls()).toEqual([]);
+  });
+
+  it("exits 1 for a bundle that has no record", () => {
+    const c = checkout();
+    const other = "3c4d5e6f-7a8b-4c3d-8e4f-5a6b7c8d9e0f";
+    for (const sub of ["archive", "unarchive"]) {
+      const r = c.run(sub, other);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("no bundle");
+    }
+    const r = c.run("unarchive", "99");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("no bundle");
+    expect(c.ghCalls()).toEqual([]);
+  });
+
+  it("rejects a target that is neither a bundle ID nor an issue number with exit 2", () => {
+    const c = checkout();
+    const r = c.run("archive", "not-a-target");
+    expect(r.status).toBe(2);
+    expect(c.ghCalls()).toEqual([]);
+  });
+});

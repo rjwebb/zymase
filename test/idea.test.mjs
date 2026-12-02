@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { bundleOf } from "../lib/bundle.mjs";
+import { bundleOf, setBundleArchived } from "../lib/bundle.mjs";
 import { listIdeas, renderDraft, writeIdea } from "../lib/packet.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
@@ -171,6 +171,25 @@ esac
     expect(ghCalls()).toContainEqual(
       "issue list -R o/r --state open --json number,title,labels,url --limit 200",
     );
+  });
+
+  it("leaves out a local idea whose bundle is archived, and lists it again once unarchived", async () => {
+    fakeGh(true);
+    const kept = writeIdea(checkout, "keep this one");
+    const dropped = writeIdea(checkout, "drop this one");
+    setBundleArchived(checkout, /** @type {string} */ (dropped.bundle), true);
+    const r = await idea("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("keep-this-one");
+    expect(r.out).not.toContain("drop-this-one");
+    const keys = listIdeas(checkout, []).local.map((i) => i.key);
+    expect(keys).toContain("keep-this-one");
+    expect(keys).toContain("drop-this-one");
+    setBundleArchived(checkout, /** @type {string} */ (dropped.bundle), false);
+    const again = await idea("");
+    expect(again.out).toContain("keep-this-one");
+    expect(again.out).toContain("drop-this-one");
+    expect(kept.bundle).toBeTruthy();
   });
 
   it("still lists the local ideas, and exits 0, when gh fails", async () => {

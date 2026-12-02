@@ -239,3 +239,12 @@ Dec 2, 2026.
   list, the stage chips and the New idea box above it. `parseRoute()` still
   reads the old `#/bundles/<key>` and `#/work/<key>` as that view, so links
   already shared open it; nothing writes them any more.
+- **Archiving closes only the issues, as not planned** (Dec 2, 2026,
+  rjwebb/zymase#54). Archiving a bundle (`zymase archive`) marks its record
+  `archived` and closes its issues with `--reason "not planned"`, so a
+  dropped idea leaves GitHub's open list too. It leaves the bundle's PRs
+  alone (closing one is a separate call the operator may not want), adds no
+  comment or label, and still writes no bundle ID. The record is archived
+  before any `gh` call, so a failed close can be retried by archiving again.
+  Unarchiving only clears the field and does not reopen the issues: reopening
+  is a decision about each issue, made on GitHub.

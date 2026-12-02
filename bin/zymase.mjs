@@ -9,6 +9,8 @@
  *   zymase check <target>              lint an issue's packet or a draft file
  *   zymase post <file>                 write a draft to its issue, or open a new one
  *   zymase build <issue>               work an issue's packet to a terminal state (lib/build.mjs)
+ *   zymase archive <target>            mark a bundle not planned, closing its issues (lib/archive.mjs)
+ *   zymase unarchive <target>          clear a bundle's archived mark; its issues stay closed
  *   zymase ui [--port <n>] [--watch]   serve the local web app (lib/ui-server.mjs, ui/)
  *
  * Each subcommand's action ends the process with the exit code the command
@@ -23,7 +25,9 @@
  * or file write.
  */
 import { Argument, Command, InvalidArgumentError, Option } from "commander";
+import { archiveCommand } from "../lib/archive.mjs";
 import { build } from "../lib/build.mjs";
+import { isBundleId } from "../lib/bundle.mjs";
 import { terminalIo } from "../lib/io.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
@@ -97,7 +101,7 @@ program
       'post). With a "description" in quotes, write it to .factory/ideas/<slug>.md, start no ' +
       "session and call no gh, and print the next step, zymase draft .factory/ideas/<slug>.md. " +
       "With none, list each local idea with its first line and its stage (idea, draft or " +
-      "posted #<n>), then the repository's open GitHub issues that have no draft: no " +
+      "posted #<n>), leaving out those whose bundle is archived (zymase archive), then the repository's open GitHub issues that have no draft: no " +
       ".factory/packets/<n>.md and no factory label, since an issue labelled factory was " +
       "drafted and posted, maybe from another checkout. When gh fails, the local ideas are " +
       "listed alone.",
@@ -246,6 +250,49 @@ Examples:
   )
   // build ends the process as it always has, which also stops the sandbox it started.
   .action(async (issue, opts) => process.exit(await build(issue, opts)));
+/**
+ * archive's and unarchive's target: a bundle ID (a UUID) or an issue number (123 or #123).
+ * @param {string} value
+ */
+const parseArchiveTarget = (value) => {
+  if (/^#?\d+$/.test(value) && Number(value.replace("#", ""))) return value;
+  if (isBundleId(value)) return value;
+  throw new InvalidArgumentError("Not a bundle ID or an issue number.");
+};
+const archiveTarget = () =>
+  new Argument("<target>", "a bundle ID, or an issue number (123 or #123)").argParser(
+    parseArchiveTarget,
+  );
+program
+  .command("archive")
+  .summary("mark a bundle not planned, and close its issues as not planned")
+  .description(
+    "Archive a bundle: mark it not planned. The bundle is named by its ID or by an issue " +
+      "number; an issue with no bundle yet is given one. Sets the record's archived field " +
+      "(.factory/bundles/<id>.json) to the time, then closes every issue the bundle names, its " +
+      'idea\'s issue and its issues, with gh issue close --reason "not planned". Nothing else ' +
+      "goes to GitHub: its PRs are left alone, its issues get no comment or label, and no " +
+      "bundle ID is written. No file, branch or worktree is deleted. zymase idea leaves out a " +
+      "local idea whose bundle is archived. Exits 1 when there is no such bundle, or when an " +
+      "issue could not be closed; the record stays archived, and archiving again closes the " +
+      "issues still open.",
+  )
+  .addArgument(archiveTarget())
+  .action(async (target) => {
+    process.exitCode = await archiveCommand(target, true);
+  });
+program
+  .command("unarchive")
+  .summary("clear a bundle's archived mark; its issues stay closed")
+  .description(
+    "Unarchive a bundle named by its ID or by an issue number: set the record's archived " +
+      "field back to null. It calls no gh and does not reopen the issues archiving closed. " +
+      "Exits 1 when there is no such bundle, an issue whose bundle has no record included.",
+  )
+  .addArgument(archiveTarget())
+  .action(async (target) => {
+    process.exitCode = await archiveCommand(target, false);
+  });
 program
   .command("ui")
   .summary("serve a local web app that runs these subcommands and answers their questions")
