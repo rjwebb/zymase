@@ -1,7 +1,10 @@
 // @ts-check
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { renderDraft } from "../lib/packet.mjs";
 import { createJobs } from "../lib/ui-jobs.mjs";
 import { createApp } from "../lib/ui-server.mjs";
 
@@ -172,5 +175,163 @@ describe("the zymase ui server", () => {
     const root = await request("/", { headers: { "x-zymase-token": "" } });
     expect(root.status).toBe(200);
     expect(await root.text()).toContain("pnpm run build:ui");
+  });
+});
+
+/** The open issues the stubbed gh lists: #1 is drafted here, #2 is labelled factory, #3 is an idea. */
+const ISSUES = [
+  { number: 1, title: "Drafted here", labels: [], url: "https://github.com/o/r/issues/1" },
+  {
+    number: 2,
+    title: "Posted from elsewhere",
+    labels: [{ name: "factory" }],
+    url: "https://github.com/o/r/issues/2",
+  },
+  {
+    number: 3,
+    title: "An idea",
+    labels: [{ name: "bug" }],
+    url: "https://github.com/o/r/issues/3",
+  },
+];
+
+describe("the zymase ui ideas routes", () => {
+  /** The gh calls the stub saw. */
+  /** @type {string[][]} */
+  const calls = [];
+  /** A gh that answers `repo view` and `issue list`. */
+  const workingGh = (/** @type {string[]} */ ...args) => {
+    calls.push(args);
+    if (args[0] === "repo" && args[1] === "view") return JSON.stringify({ nameWithOwner: "o/r" });
+    if (args[0] === "issue" && args[1] === "list") return JSON.stringify(ISSUES);
+    throw new Error(`unexpected gh ${args.join(" ")}`);
+  };
+  /** A gh that fails as a logged-out one does. */
+  const failingGh = () => {
+    throw Object.assign(new Error("Command failed: gh"), { stderr: "gh: not logged in\n" });
+  };
+
+  /**
+   * An app over a fresh checkout, whose gh calls go to `gh`.
+   * @param {(...args: string[]) => string} gh
+   */
+  function ideasSetup(gh) {
+    calls.length = 0;
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-ideas-"));
+    const jobs = createJobs({ runner: async () => 0 });
+    const app = createApp({ repoRoot: root, jobs, token, port, gh });
+    /**
+     * @param {string} url
+     * @param {{ method?: string, body?: any, headers?: Record<string, string> }} [init]
+     */
+    const request = (url, init = {}) =>
+      app.request(url, {
+        method: init.method ?? "GET",
+        headers: {
+          host,
+          "x-zymase-token": token,
+          ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+          ...init.headers,
+        },
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      });
+    return { root, request };
+  }
+
+  it("writes an idea, refusing a repeat without force, and empty text", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    const made = await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+    expect(made.status).toBe(201);
+    expect(await made.json()).toMatchObject({
+      file: "add-a-dark-mode.md",
+      path: path.join(".factory", "ideas", "add-a-dark-mode.md"),
+    });
+    const file = path.join(root, ".factory", "ideas", "add-a-dark-mode.md");
+    expect(readFileSync(file, "utf8")).toBe("Add a dark mode\n");
+
+    const repeat = await request("/api/ideas", {
+      method: "POST",
+      body: { text: "add a DARK mode" },
+    });
+    expect(repeat.status).toBe(409);
+    expect(readFileSync(file, "utf8")).toBe("Add a dark mode\n");
+    const forced = await request("/api/ideas", {
+      method: "POST",
+      body: { text: "add a DARK mode", force: true },
+    });
+    expect(forced.status).toBe(201);
+    expect(readFileSync(file, "utf8")).toBe("add a DARK mode\n");
+
+    const empty = await request("/api/ideas", { method: "POST", body: { text: "  " } });
+    expect(empty.status).toBe(400);
+    const missing = await request("/api/ideas", { method: "POST", body: {} });
+    expect(missing.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it("lists the local ideas with their stage, and the issues with no draft", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+    const packets = path.join(root, ".factory", "packets");
+    mkdirSync(packets, { recursive: true });
+    writeFileSync(
+      path.join(packets, "1.md"),
+      renderDraft({ title: "Drafted here", sections: {}, issue: 1 }),
+    );
+
+    const first = await request("/api/ideas");
+    expect(first.status).toBe(200);
+    const listed = await first.json();
+    expect(listed.local).toEqual([
+      {
+        file: "add-a-dark-mode.md",
+        path: path.join(".factory", "ideas", "add-a-dark-mode.md"),
+        title: "Add a dark mode",
+        text: "Add a dark mode\n",
+        stage: "idea",
+      },
+    ]);
+    // #1 has a draft here, and #2 is labelled factory with none.
+    expect(listed.issues).toEqual([
+      { number: 3, title: "An idea", url: "https://github.com/o/r/issues/3" },
+    ]);
+    expect(listed.issuesError).toBeUndefined();
+    expect(calls.filter((c) => c[0] === "issue" && c[1] === "list")).toHaveLength(1);
+
+    const draft = path.join(packets, "add-a-dark-mode.md");
+    writeFileSync(draft, renderDraft({ title: "Add a dark mode", sections: {} }));
+    const drafted = await (await request("/api/ideas")).json();
+    expect(drafted.local[0].stage).toBe("draft");
+    expect(drafted.local[0].issue).toBeUndefined();
+
+    writeFileSync(draft, renderDraft({ title: "Add a dark mode", sections: {}, issue: 9 }));
+    const posted = await (await request("/api/ideas")).json();
+    expect(posted.local[0]).toMatchObject({ stage: "posted", issue: 9 });
+  });
+
+  it("still lists the local ideas when gh fails", async () => {
+    const { request } = ideasSetup(failingGh);
+    await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+    const res = await request("/api/ideas");
+    expect(res.status).toBe(200);
+    const listed = await res.json();
+    expect(listed.local).toHaveLength(1);
+    expect(listed.local[0]).toMatchObject({ file: "add-a-dark-mode.md", stage: "idea" });
+    expect(listed.issues).toEqual([]);
+    expect(listed.issuesError).toContain("not logged in");
+  });
+
+  it("refuses both routes without the token", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    const list = await request("/api/ideas", { headers: { "x-zymase-token": "" } });
+    expect(list.status).toBe(401);
+    const write = await request("/api/ideas", {
+      method: "POST",
+      body: { text: "Add a dark mode" },
+      headers: { "x-zymase-token": "" },
+    });
+    expect(write.status).toBe(401);
+    expect(existsSync(path.join(root, ".factory", "ideas"))).toBe(false);
+    expect(calls).toEqual([]);
   });
 });

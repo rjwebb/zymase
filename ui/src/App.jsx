@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, hasToken } from "./api.mjs";
 import { sortJobs } from "./events.mjs";
+import { Ideas } from "./Ideas.jsx";
 import { JobView } from "./JobView.jsx";
 import { NewJob } from "./NewJob.jsx";
 import { Packets } from "./Packets.jsx";
@@ -64,6 +65,7 @@ export function App() {
         <div className="nav">
           {[
             ["new", "New job"],
+            ["ideas", "Ideas"],
             ["packets", "Packets"],
             ["runs", "Runs"],
           ].map(([screen, label]) => (
@@ -118,6 +120,9 @@ export function App() {
             preset={view.preset}
             onStart={startJob}
           />
+        )}
+        {view.screen === "ideas" && (
+          <Ideas onStart={startJob} onOpenPackets={() => setView({ screen: "packets" })} />
         )}
         {view.screen === "packets" && (
           <Packets

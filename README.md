@@ -502,6 +502,12 @@ The screens:
   instead, as at the terminal.
 - **New job**: a tab per subcommand, with the arguments and options of
   `zymase <subcommand> --help`.
+- **Ideas**: a box that adds a local idea to `.factory/ideas/`, as
+  `zymase idea "..."` does; the local ideas with their first line and stage
+  (`idea`, `draft`, or `posted #n` linking to the issue); and the open GitHub
+  issues with no draft, as `zymase idea` lists them. "Draft" starts a `draft`
+  job on an idea's file or an issue's number; for an idea already drafted it
+  opens Packets instead.
 - **Packets**: the drafts in `.factory/packets/` with their issue, part and
   lint result. A draft opens in an editor and saves to its file, and "Check",
   "Revise…" and "Post" start those jobs on it.
@@ -519,6 +525,8 @@ The API, all under the token:
 | `GET /api/packets`            | the drafts, with their title, issue, part and lint result                    |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first                                |
+| `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them; when `gh` fails, `issuesError` says why and the local ideas still come |
+| `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does; 400 for empty text, 409 when the file exists and `force` is not given |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with
