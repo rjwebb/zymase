@@ -298,11 +298,23 @@ are drafted with `pnpm exec zymase draft`, below.
 
 ## Writing task packets
 
-`zymase draft`, `revise`, `check` and `post` draft, revise, check and post the
-packets `zymase build` works from.
+`zymase idea`, `draft`, `revise`, `check` and `post` note, draft, revise, check
+and post the packets `zymase build` works from.
+
+Work goes through three stages:
+
+- **idea**: something not yet turned into a packet. It is either a GitHub
+  issue (one anybody opened) or a local idea file, `.factory/ideas/<key>.md`.
+- **draft**: a packet in `.factory/packets/`, made from an idea by `draft`.
+- **posted**: the draft written to GitHub by `post`, as an issue labelled
+  `factory`. The draft's marker then names that issue, and posting it again
+  overwrites it.
 
 ```sh
+pnpm exec zymase idea "add a dark mode"       # write an idea down: .factory/ideas/add-a-dark-mode.md
+pnpm exec zymase idea                         # list the ideas, local and on GitHub
 pnpm exec zymase draft 123                    # a packet for issue #123
+pnpm exec zymase draft .factory/ideas/add-a-dark-mode.md   # one from an idea file
 pnpm exec zymase draft "dead magic links show INVALID_TOKEN"   # one for a new issue
 pnpm exec zymase revise 123 "comment"         # revise issue #123's draft with a comment
 pnpm exec zymase check 123                    # or a draft file: lint a packet
@@ -316,12 +328,37 @@ pnpm exec zymase draft --help                 # one subcommand's arguments and o
 option, a missing or extra argument, or an issue for `revise` that is not a
 number exits 2 with a message, before any `gh` call or session.
 
-Every subcommand (`draft`, `revise`, `check` and `post`) detects the
+Every subcommand (`idea`, `draft`, `revise`, `check` and `post`) detects the
 repository's package manager as `zymase build` does ("Factory runs"), and exits 1
 with a message naming what it found, before any session, file write or `gh`
 call, when the `packageManager` field and the lockfile name different managers,
 when there is more than one lockfile, when there is neither, or when the
 manager has no entry in `PACKAGE_MANAGERS`.
+
+`idea` starts no session. Given a description, it writes the text to
+`.factory/ideas/<key>.md`, the key being the one a draft from that description
+would get (lowercased, other characters than letters and digits made `-`, the
+first six words), prints the file and the next step
+(`zymase draft .factory/ideas/<key>.md`), and makes no `gh` call. If that file
+exists it exits 1, unless `--force` is given. Ideas are local: `.factory/ideas/`
+is ignored by git, as `.factory/packets/` is.
+
+With no description, `idea` lists each local idea with its first line and its
+stage: `idea` while there is no `.factory/packets/<key>.md`, `draft` while
+that draft's marker names no issue, and `posted #<n>` once it does. Then it
+lists the repository's open GitHub issues that have no draft, from one
+`gh issue list --state open --limit 200` call, each with its number, title and
+next step (`zymase draft <n>`). An issue has no draft when there is no
+`.factory/packets/<n>.md` and it is not labelled `factory`: `post` labels every
+issue it writes, so a `factory` issue was drafted and posted already, perhaps
+from another checkout. Closed issues are not listed. When the `gh` call fails,
+`idea` warns on stderr, lists the local ideas alone and still exits 0.
+
+`draft` given the path of an existing `.md` file under `.factory/ideas/` drafts
+from the file's text and files the draft under the file's name, so
+`.factory/ideas/<key>.md` is drafted to `.factory/packets/<key>.md` and its
+stage is read from that draft. The idea file is kept after drafting and
+posting. Any other target is an issue number or a description, as before.
 
 `draft` runs one headless Claude Code session on the current checkout. It may
 read the code, the specs and the history and run tests with

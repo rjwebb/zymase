@@ -14,9 +14,12 @@ import {
 } from "../lib/factory.mjs";
 import {
   DRAFT_SCHEMA,
+  draftKey,
   firstPartPath,
+  ideaStage,
   lastSessionId,
   lint,
+  listIdeas,
   packetSessionTools,
   partPath,
   partRefProblems,
@@ -262,6 +265,76 @@ describe("draft schema", () => {
     const { required, properties } = DRAFT_SCHEMA.properties.packets.items.properties.sections;
     expect(required).toEqual(REQUIRED_SECTIONS.filter((s) => s !== "Found by").concat("Found by"));
     expect(Object.keys(properties)).toEqual(SECTION_ORDER);
+  });
+});
+
+describe("ideas", () => {
+  it("keys a draft as the inline slug rule did", () => {
+    expect(draftKey("dead magic links show INVALID_TOKEN")).toBe(
+      "dead-magic-links-show-invalid-token",
+    );
+    expect(draftKey("  Add a dark mode!  ")).toBe("add-a-dark-mode");
+    expect(draftKey("one two three four five six seven eight")).toBe("one-two-three-four-five-six");
+    expect(draftKey("--Fix: the `zymase check` exit code (#12)")).toBe(
+      "fix-the-zymase-check-exit-code",
+    );
+  });
+
+  describe("in a checkout", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-ideas-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const packets = path.join(dir, ".factory", "packets");
+    const ideas = path.join(dir, ".factory", "ideas");
+    mkdirSync(packets, { recursive: true });
+    mkdirSync(ideas, { recursive: true });
+    writeFileSync(path.join(ideas, "new-thing.md"), "a new thing\nmore words\n");
+    writeFileSync(path.join(ideas, "drafted-thing.md"), "a drafted thing\n");
+    writeFileSync(path.join(ideas, "posted-thing.md"), "a posted thing\n");
+    writeFileSync(
+      path.join(packets, "drafted-thing.md"),
+      renderDraft({ title: "Drafted", sections: good }),
+    );
+    writeFileSync(
+      path.join(packets, "posted-thing.md"),
+      renderDraft({ title: "Posted", sections: good, issue: 42 }),
+    );
+    writeFileSync(
+      path.join(packets, "7.md"),
+      renderDraft({ title: "Seven", sections: good, issue: 7 }),
+    );
+
+    it("gives an idea's stage from its draft", () => {
+      expect(ideaStage(dir, "new-thing")).toEqual({ stage: "idea" });
+      expect(ideaStage(dir, "drafted-thing")).toEqual({ stage: "draft" });
+      expect(ideaStage(dir, "posted-thing")).toEqual({ stage: "posted", issue: 42 });
+    });
+
+    it("lists the local ideas, then the issues with no draft", () => {
+      /** @param {number} number @param {string[]} [labels] */
+      const issue = (number, labels = []) => ({
+        number,
+        title: `issue ${number}`,
+        url: `https://github.com/o/r/issues/${number}`,
+        labels: labels.map((name) => ({ name })),
+      });
+      const listed = listIdeas(dir, [issue(7), issue(8, ["factory"]), issue(9, ["bug"])]);
+      expect(listed.local.map(({ key, title, stage }) => ({ key, title, stage }))).toEqual([
+        { key: "drafted-thing", title: "a drafted thing", stage: { stage: "draft" } },
+        { key: "new-thing", title: "a new thing", stage: { stage: "idea" } },
+        { key: "posted-thing", title: "a posted thing", stage: { stage: "posted", issue: 42 } },
+      ]);
+      expect(listed.local[0].file).toBe(path.join(ideas, "drafted-thing.md"));
+      expect(listed.issues.map((i) => i.number)).toEqual([9]);
+    });
+
+    it("lists no local idea when there is no ideas directory", () => {
+      const empty = mkdtempSync(path.join(tmpdir(), "packet-no-ideas-"));
+      try {
+        expect(listIdeas(empty, [])).toEqual({ local: [], issues: [] });
+      } finally {
+        rmSync(empty, { recursive: true, force: true });
+      }
+    });
   });
 });
 

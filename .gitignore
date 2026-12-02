@@ -4,6 +4,7 @@ coverage/
 .DS_Store
 .claude/
 .factory/packets/
+.factory/ideas/
 .factory/runs/
 .pnpm-store/
 ui/dist/
