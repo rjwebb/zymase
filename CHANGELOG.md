@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- An idea with its packets (one, or the parts of a split from `draft` or a
+  later `revise`), their issues, build runs and PRs is now called a
+  **bundle** (README.md "Writing task packets"). `zymase ui`'s Work screen is
+  renamed Bundles, at `#/bundles` and `#/bundles/<key>`; the old `#/work`
+  and `#/work/<key>` links still open it. A job's "Open in Work" is now
+  "Open its bundle". A build run's PR description and `result.json` are
+  now called its evidence, so "bundle" has one meaning; their text is
+  unchanged.
+
 - `zymase ui`'s New job screen is gone, with its sidebar link and its
   `#/new` and `#/new/<command>?target=…` addresses (an old link opens a
   waiting job or Work): every job starts from Work. A job's target now comes

@@ -1043,7 +1043,7 @@ describe("claim", () => {
   });
 });
 
-describe("evidence bundle", () => {
+describe("evidence", () => {
   const run = {
     issue: { number: 7, title: "x" },
     state: "ESCALATE",

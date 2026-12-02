@@ -1,13 +1,13 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
 import {
+  bundles,
+  bundlesAt,
   DEFAULT_STAGES,
-  findItem,
-  itemsAt,
-  listedItems,
+  findBundle,
+  listedBundles,
   prsUrl,
   stageCounts,
-  workItems,
 } from "../ui/src/work.mjs";
 
 /** @param {Partial<import("../ui/src/targets.mjs").Packet> & { file: string }} p */
@@ -49,9 +49,9 @@ const noIdeas = { local: [], issues: [] };
 /** @param {string} key @param {any[]} items */
 const find = (key, items) => items.find((item) => item.key === key);
 
-describe("workItems", () => {
+describe("bundles", () => {
   it("lists a local idea with no draft at stage idea, keyed by its file name", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: { local: [local("add-a-flag.md", "Add a flag")], issues: [] },
       packets: [],
       runs: [],
@@ -70,7 +70,7 @@ describe("workItems", () => {
   });
 
   it("lists an open GitHub issue with no draft at stage idea, keyed by its number", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: { local: [], issues: [{ number: 7, title: "Fix it", url: `${URL}/7` }] },
       packets: [],
       runs: [],
@@ -86,7 +86,7 @@ describe("workItems", () => {
   });
 
   it("joins an idea to its draft <key>.md, at stage draft while it has no issue", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: { local: [local("add-a-flag.md", "Add a flag", "draft")], issues: [] },
       packets: [packet({ file: "add-a-flag.md", title: "Add a --flag", warnings: ["w"] })],
       runs: [],
@@ -111,7 +111,7 @@ describe("workItems", () => {
   });
 
   it("puts a posted draft from an issue <n>.md at stage posted, with that issue as its idea", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [packet({ file: "12.md", title: "Twelve", issue: 12 })],
       runs: [],
@@ -122,7 +122,7 @@ describe("workItems", () => {
   });
 
   it("groups a split's parts under the first part's key, in part order", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: { local: [local("big.md", "Big", "posted")], issues: [] },
       packets: [
         packet({ file: "big-2.md", title: "Second", issue: 21, part: 2, of: 2 }),
@@ -140,7 +140,7 @@ describe("workItems", () => {
   });
 
   it("is at stage draft while any part of a split has no issue", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [
         packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
@@ -152,7 +152,7 @@ describe("workItems", () => {
   });
 
   it("gives a part the newest of its runs, and the item stage built", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [packet({ file: "12.md", issue: 12 })],
       // newest first, as GET /api/runs returns them
@@ -173,7 +173,7 @@ describe("workItems", () => {
   });
 
   it("makes a run whose issue matches no draft an item of its own, keyed by the issue", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [packet({ file: "12.md", issue: 12 })],
       runs: [run(30, "ESCALATE", 300), run(12, "PR_READY", 200), run(30, "NO_OP", 100)],
@@ -196,9 +196,9 @@ const pr = (number, state, headRefName) => ({
   headRefName,
 });
 
-describe("workItems with PRs", () => {
+describe("bundles with PRs", () => {
   it("joins a PR to a part by its run's branch", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [packet({ file: "12.md", issue: 12 })],
       runs: [run(12, "PR_READY", 200, "factory/12-new")],
@@ -214,7 +214,7 @@ describe("workItems with PRs", () => {
   });
 
   it("joins a PR by factory/<issue>- when no PR is from the run's branch", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [packet({ file: "12.md", issue: 12 })],
       runs: [run(12, "PR_READY", 200, "factory/12-here")],
@@ -224,7 +224,7 @@ describe("workItems with PRs", () => {
   });
 
   it("takes the newest of two PRs from the run's branch", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [packet({ file: "12.md", issue: 12 })],
       runs: [run(12, "PR_READY", 200, "factory/12-x")],
@@ -234,7 +234,7 @@ describe("workItems with PRs", () => {
   });
 
   it("gives a part with a run and no PR pr null, keeping the search link", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [packet({ file: "12.md", issue: 12 })],
       runs: [run(12, "PR_READY", 200, "factory/12-x")],
@@ -251,14 +251,14 @@ describe("workItems with PRs", () => {
       packet({ file: "big-2.md", issue: 21, part: 2, of: 2 }),
     ];
     const runs = [run(21, "PR_READY", 200), run(20, "PR_READY", 100)];
-    const all = workItems({
+    const all = bundles({
       ideas: noIdeas,
       packets,
       runs,
       prs: [pr(31, "MERGED", "factory/21-x"), pr(30, "MERGED", "factory/20-x")],
     });
     expect(all[0].stage).toBe("merged");
-    const some = workItems({
+    const some = bundles({
       ideas: noIdeas,
       packets,
       runs,
@@ -269,7 +269,7 @@ describe("workItems with PRs", () => {
   });
 
   it("is at stage merged for a run with no draft here whose PR is merged", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: noIdeas,
       packets: [],
       runs: [run(30, "PR_READY", 100)],
@@ -277,11 +277,36 @@ describe("workItems with PRs", () => {
     });
     expect(items[0]).toMatchObject({ key: "30", stage: "merged" });
   });
+
+  it("makes a split draft one bundle: its parts, their issues, runs and PRs", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [
+        packet({ file: "5-3.md", title: "Third", issue: 7, part: 3, of: 3 }),
+        packet({ file: "5.md", title: "First", issue: 5, part: 1, of: 3 }),
+        packet({ file: "5-2.md", title: "Second", issue: 6, part: 2, of: 3 }),
+      ],
+      runs: [run(7, "PR_READY", 300), run(6, "PR_READY", 200), run(5, "PR_READY", 100)],
+      prs: [
+        pr(12, "OPEN", "factory/7-x"),
+        pr(11, "OPEN", "factory/6-x"),
+        pr(10, "OPEN", "factory/5-x"),
+      ],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ key: "5", stage: "built", idea: { number: 5 } });
+    expect(items[0].parts.map((p) => [p.file, p.issue, p.run?.state, p.pr?.number])).toEqual([
+      ["5.md", 5, "PR_READY", 10],
+      ["5-2.md", 6, "PR_READY", 11],
+      ["5-3.md", 7, "PR_READY", 12],
+    ]);
+    for (const ref of ["5", "6", "7", "5-3.md"]) expect(findBundle(items, ref)?.key).toBe("5");
+  });
 });
 
-describe("listedItems", () => {
+describe("listedBundles", () => {
   it("leaves out the merged items and keeps the rest in order", () => {
-    const items = workItems({
+    const items = bundles({
       ideas: { local: [local("add-a-flag.md", "Add a flag")], issues: [] },
       packets: [packet({ file: "12.md", issue: 12 }), packet({ file: "13.md", issue: 13 })],
       runs: [run(13, "PR_READY", 200), run(12, "PR_READY", 100)],
@@ -292,7 +317,7 @@ describe("listedItems", () => {
       ["13", "built"],
       ["add-a-flag", "idea"],
     ]);
-    expect(listedItems(items).map((i) => i.key)).toEqual(["13", "add-a-flag"]);
+    expect(listedBundles(items).map((i) => i.key)).toEqual(["13", "add-a-flag"]);
   });
 });
 
@@ -309,8 +334,8 @@ describe("prsUrl", () => {
   });
 });
 
-describe("findItem", () => {
-  const items = workItems({
+describe("findBundle", () => {
+  const items = bundles({
     ideas: { local: [local("add-a-flag.md", "Add a flag", "posted")], issues: [] },
     packets: [
       packet({ file: "add-a-flag.md", issue: 20, of: 2 }),
@@ -321,28 +346,28 @@ describe("findItem", () => {
   });
 
   it("finds an item by its key, a part's draft file or a part's issue", () => {
-    expect(findItem(items, "add-a-flag")?.key).toBe("add-a-flag");
-    expect(findItem(items, "add-a-flag-2.md")?.key).toBe("add-a-flag");
-    expect(findItem(items, "21")?.key).toBe("add-a-flag");
-    expect(findItem(items, "30.md")?.key).toBe("30");
-    expect(findItem(items, "30")?.key).toBe("30");
+    expect(findBundle(items, "add-a-flag")?.key).toBe("add-a-flag");
+    expect(findBundle(items, "add-a-flag-2.md")?.key).toBe("add-a-flag");
+    expect(findBundle(items, "21")?.key).toBe("add-a-flag");
+    expect(findBundle(items, "30.md")?.key).toBe("30");
+    expect(findBundle(items, "30")?.key).toBe("30");
   });
 
   it("finds an open issue with no draft by its number, and nothing for an unknown ref", () => {
-    const withIssue = workItems({
+    const withIssue = bundles({
       ideas: { local: [], issues: [{ number: 44, title: "An issue", url: `${URL}/44` }] },
       packets: [],
       runs: [],
     });
-    expect(findItem(withIssue, "44")?.stage).toBe("idea");
-    expect(findItem(items, "nothing-here")).toBeUndefined();
-    expect(findItem(items, "99")).toBeUndefined();
-    expect(findItem(items, undefined)).toBeUndefined();
+    expect(findBundle(withIssue, "44")?.stage).toBe("idea");
+    expect(findBundle(items, "nothing-here")).toBeUndefined();
+    expect(findBundle(items, "99")).toBeUndefined();
+    expect(findBundle(items, undefined)).toBeUndefined();
   });
 });
 
-describe("stageCounts and itemsAt", () => {
-  const items = workItems({
+describe("stageCounts and bundlesAt", () => {
+  const items = bundles({
     ideas: { local: [local("one.md", "One"), local("two.md", "Two")], issues: [] },
     packets: [packet({ file: "5.md", issue: 5 }), packet({ file: "draft-only.md" })],
     runs: [],
@@ -354,8 +379,12 @@ describe("stageCounts and itemsAt", () => {
   });
 
   it("keeps the items at the chosen stages, all but merged by default", () => {
-    expect(itemsAt(items, DEFAULT_STAGES).map((i) => i.key)).toEqual(["draft-only", "one", "two"]);
-    expect(itemsAt(items, ["merged"]).map((i) => i.key)).toEqual(["5"]);
-    expect(itemsAt(items, DEFAULT_STAGES)).toEqual(listedItems(items));
+    expect(bundlesAt(items, DEFAULT_STAGES).map((i) => i.key)).toEqual([
+      "draft-only",
+      "one",
+      "two",
+    ]);
+    expect(bundlesAt(items, ["merged"]).map((i) => i.key)).toEqual(["5"]);
+    expect(bundlesAt(items, DEFAULT_STAGES)).toEqual(listedBundles(items));
   });
 });

@@ -7,7 +7,7 @@ import { routeHash } from "./route.mjs";
 
 /**
  * The job's actions: Stop (after a second click) while it runs, Run again
- * once it has ended, Copy command, and a link to its piece of work.
+ * once it has ended, Copy command, and a link to its bundle.
  */
 function JobActions({ job, onChanged, onStart }) {
   const [confirmStop, setConfirmStop] = useState(false);
@@ -66,8 +66,8 @@ function JobActions({ job, onChanged, onStart }) {
           </button>
         )}
         {job.ref && (
-          <a className="button" href={routeHash({ screen: "work", key: job.ref })}>
-            Open in Work
+          <a className="button" href={routeHash({ screen: "bundles", key: job.ref })}>
+            Open its bundle
           </a>
         )}
       </div>

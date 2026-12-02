@@ -89,7 +89,7 @@ export function App() {
         return;
       }
       shown.current = window.location.hash;
-      setView(parseRoute(window.location.hash) ?? { screen: "work" });
+      setView(parseRoute(window.location.hash) ?? { screen: "bundles" });
     };
     const onUnload = (e) => {
       if (!anyDirty()) return;
@@ -121,11 +121,11 @@ export function App() {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  // With no screen in the address bar: a job waiting for you if there is one, else Work.
+  // With no screen in the address bar: a job waiting for you if there is one, else Bundles.
   useEffect(() => {
     if (view || (!jobs && !error)) return;
     const waitingJob = sortJobs(jobs ?? []).find((j) => j.state === "waiting");
-    navigate(waitingJob ? { screen: "job", id: waitingJob.id } : { screen: "work" }, {
+    navigate(waitingJob ? { screen: "job", id: waitingJob.id } : { screen: "bundles" }, {
       replace: true,
     });
   }, [view, jobs, error, navigate]);
@@ -152,7 +152,7 @@ export function App() {
       .then(setPermission)
       .catch(() => {});
 
-  // Each job's id and state, so Work reloads the drafts and runs when a job waits or ends.
+  // Each job's id and state, so Bundles reloads the drafts and runs when a job waits or ends.
   const jobsVersion = list.map((j) => `${j.id}:${j.state}`).join(",");
   const spent = totalCost(list);
   const finished = list.some((j) => j.state === "done");
@@ -174,10 +174,10 @@ export function App() {
         <h1>zymase</h1>
         <div className="nav">
           <a
-            className={`button ${view?.screen === "work" ? "active" : ""}`}
-            href={routeHash({ screen: "work" })}
+            className={`button ${view?.screen === "bundles" ? "active" : ""}`}
+            href={routeHash({ screen: "bundles" })}
           >
-            Work
+            Bundles
           </a>
         </div>
         {permission === "default" && (
@@ -246,11 +246,11 @@ export function App() {
             onStart={startJob}
           />
         )}
-        {view?.screen === "work" && (
+        {view?.screen === "bundles" && (
           <Work
             openKey={view.key}
-            onOpen={(key) => navigate({ screen: "work", key })}
-            onClose={() => navigate({ screen: "work" })}
+            onOpen={(key) => navigate({ screen: "bundles", key })}
+            onClose={() => navigate({ screen: "bundles" })}
             onStart={startJob}
             jobsVersion={jobsVersion}
           />

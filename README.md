@@ -310,6 +310,12 @@ Work goes through three stages:
   `factory`. The draft's marker then names that issue, and posting it again
   overwrites it.
 
+A **bundle** is an idea with everything made from it: its packets (one, or
+the parts of a split, whether `draft` split it or a later `revise` did), the
+issues they are posted as, their build runs and their PRs. It is keyed by its
+draft's key, part 1's file name without `.md` (for an issue's draft, the
+issue number). The web UI's Bundles screen lists one row per bundle.
+
 ```sh
 pnpm exec zymase idea "add a dark mode"       # write an idea down: .factory/ideas/add-a-dark-mode.md
 pnpm exec zymase idea                         # list the ideas, local and on GitHub
@@ -399,7 +405,8 @@ with the same limits as `zymase build`'s (GitHub-hosted only, at most 10, 10 MB
 each, a failed download only warns). A draft from a description has no images.
 
 One packet is one pull request, so when an issue holds changes that can each
-be merged on its own, the session splits it into one packet per change, and
+be merged on its own, the session splits it into one packet per change, all
+in one bundle, and
 prefers several small packets whenever the changes are independent. It never
 writes a packet that covers only the first part of the work: each part has
 its own Scope, Reproduction and Validation. Part 1 goes to
@@ -418,7 +425,8 @@ packet. With `--no-ask` the split is kept, and
 `pnpm exec zymase revise <issue or key> "make this one packet"` merges it later.
 
 A draft's question rounds and `revise` send every part's file as it stands to
-the session and write every part back. When an answer has fewer parts than
+the session and write every part back, so a revise can split a draft too, and
+its new parts join the same bundle. When an answer has fewer parts than
 before, the extra part files are deleted, except one whose marker names an
 issue because it was posted: that file is kept, its issue is left as it is,
 and a warning names both.
@@ -510,11 +518,12 @@ empties the job list. A failed install or build keeps the running server.
 pnpm exec zymase ui --watch      # restart on each pull of the zymase checkout
 ```
 
-The screens. Each has its own address (`#/work`, `#/work/<key>`,
+The screens. Each has its own address (`#/bundles`, `#/bundles/<key>`,
 `#/job/<id>`), so a reload keeps the screen, Back and Forward move between
-screens, and a job or a piece of work can be linked
-to. With no address the app opens a job that is waiting for you, if there is
-one, and Work otherwise.
+screens, and a job or a bundle can be linked
+to. The Bundles screen was called Work, and its old `#/work` and
+`#/work/<key>` links still open it. With no address the app opens a job that
+is waiting for you, if there is one, and Bundles otherwise.
 
 - **Jobs** (the sidebar): jobs waiting for an answer first and highlighted,
   then running ones, then finished ones, each with its command, target, state
@@ -543,7 +552,7 @@ one, and Work otherwise.
   and branch, for `--force` to clear. "Run again" starts the same command with
   the same options once a job has ended; "Copy command" copies the command
   line that runs it at a terminal (`pnpm exec zymase build 12 --post`); "Open
-  in Work" opens its piece of work.
+  its bundle" opens its bundle.
 - **Questions**: a waiting question is shown at the bottom of the log, after
   the newest output, with the first field focused. One field per question,
   numbered `i/n`. An empty field keeps
@@ -553,8 +562,8 @@ one, and Work otherwise.
   question (keep a split, or post every part of one) has yes and no buttons
   with the default picked out and focused. `--no-ask` (the "ask" box) prints
   the questions instead, as at the terminal.
-- **Work**: one row per piece of work, joining an idea to its draft and its
-  runs: each draft in `.factory/packets/` (a split's parts grouped under its
+- **Bundles**: one row per bundle, joining an idea to its draft, its runs
+  and its PRs: each draft in `.factory/packets/` (a split's parts grouped under its
   first part's key), with the local idea `.factory/ideas/<key>.md` it was
   drafted from or, for `<n>.md`, issue #n; each local idea with no draft; each
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
@@ -578,9 +587,9 @@ one, and Work otherwise.
   run, `draft` while a part has no issue, else `posted` (every part is posted
   and none has a run). A row of buttons, one per stage with its count, picks
   the stages listed; all but `merged` at first, and the choice is kept for the
-  tab. If `gh` fails to list the PRs, its error is shown and no item is
-  `merged`. Opening a row (its address is `#/work/<key>`; a job's "Open in
-  Work" finds it by key, draft file or issue number, whatever its stage)
+  tab. If `gh` fails to list the PRs, its error is shown and no bundle is
+  `merged`. Opening a row (its address is `#/bundles/<key>`; a job's "Open
+  its bundle" finds it by key, draft file or issue number, whatever its stage)
   scrolls to it and shows the idea's text (or
   its issue's title and link), an editor for each part's draft that saves to
   its file, a Close button, and the actions for the stage, each with the
@@ -589,10 +598,10 @@ one, and Work otherwise.
   draft's options (ask, model, budget) and starts a `draft` job on the idea's
   file or the issue's number; for an open issue with no draft here, "Check"
   and "Build…" also act on the issue's number, so an issue written by hand
-  from the Factory task template can be checked and built without a draft. An
-  item with a draft and an idea to draft from (a local idea or an issue) has
+  from the Factory task template can be checked and built without a draft. A
+  bundle with a draft and an idea to draft from (a local idea or an issue) has
   "Draft again…": the same options, sent with force, and it asks first,
-  saying that it overwrites the item's drafts in `.factory/packets/`
+  saying that it overwrites the bundle's drafts in `.factory/packets/`
   (`<key>.md` and any split parts) and, with unsaved edits open, that they
   are lost. With a draft, "Check" starts a `check` job on the part;
   "Revise…" opens a comment box under the part with ask, model and budget,
@@ -614,14 +623,14 @@ the server stops), fetched with one `gh issue list` and one `gh pr list` at
 the first request that needs them, again when a `post` or `build` job ends,
 and on "Refresh from GitHub" (`POST /api/github/refresh`), with no timer.
 When `gh` fails, the copy keeps the lists it last had and records the error.
-The Work screen listens on `GET /api/github/events` while open and reloads
+The Bundles screen listens on `GET /api/github/events` while open and reloads
 its list each time the copy changes.
 
 The API, all under the token:
 
 | Route                         | What it does                                                                 |
 | ----------------------------- | ---------------------------------------------------------------------------- |
-| `GET /api/jobs`               | the jobs, each with `ref` (what Work finds its piece of work by) and `commandLine` (the same command at a terminal) |
+| `GET /api/jobs`               | the jobs, each with `ref` (what Bundles finds its bundle by) and `commandLine` (the same command at a terminal) |
 | `DELETE /api/jobs`            | remove the jobs that have ended: `{ cleared }`                               |
 | `POST /api/jobs`              | `{ command, target, comment?, opts? }`: start a job; 400 for input `zymase` would reject, 409 while a job writing the same files runs (a draft or revise of the same draft, a build of the same issue) |
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
