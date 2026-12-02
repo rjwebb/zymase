@@ -26,6 +26,7 @@
  */
 import { Argument, Command, InvalidArgumentError, Option } from "commander";
 import { archiveCommand } from "../lib/archive.mjs";
+import { backfillCommand } from "../lib/backfill.mjs";
 import { build } from "../lib/build.mjs";
 import { isBundleId } from "../lib/bundle.mjs";
 import { terminalIo } from "../lib/io.mjs";
@@ -292,6 +293,24 @@ program
   .addArgument(archiveTarget())
   .action(async (target) => {
     process.exitCode = await archiveCommand(target, false);
+  });
+program
+  .command("backfill")
+  .summary("give the ideas, drafts and runs made before bundle IDs a bundle")
+  .description(
+    "Give every local artifact made before bundle IDs a bundle, once. A local idea with no " +
+      "bundle line gets the bundle its draft or session log names, else a new one: its line " +
+      "and a record (.factory/bundles/<id>.json). A " +
+      "draft with no bundle ID in its marker takes its split's, its idea's " +
+      "(.factory/ideas/<key>.md) or its issue's bundle, else a new one whose idea is its " +
+      "issue; the ID is written into its marker, and the record lists the draft, its issue " +
+      "and its session log, which is stamped. A build run with no bundle is listed in its " +
+      "issue's bundle, minted when there is none; its result.json is left as it is. Nothing " +
+      "goes to GitHub, and running it again finds nothing to do.",
+  )
+  .option("--dry-run", "say what it would stamp and list, and write nothing")
+  .action((opts) => {
+    process.exitCode = backfillCommand({ dryRun: Boolean(opts.dryRun) });
   });
 program
   .command("ui")
