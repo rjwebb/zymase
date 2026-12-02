@@ -4,7 +4,7 @@ import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { reviseTarget } from "./targets.mjs";
-import { DEFAULT_STAGES, findItem, itemsAt, STAGES, stageCounts, workItems } from "./work.mjs";
+import { bundles, bundlesAt, DEFAULT_STAGES, findBundle, STAGES, stageCounts } from "./work.mjs";
 
 /**
  * A draft's lint result: the empty sections by name, the warnings in a list
@@ -88,7 +88,7 @@ function RunCell({ run, pr }) {
   );
 }
 
-/** An item's idea in one line: a local idea's first line, or its issue. */
+/** A bundle's idea in one line: a local idea's first line, or its issue. */
 function IdeaCell({ idea }) {
   if (!idea) return <span className="muted">no idea</span>;
   if (idea.kind === "local") return <span>{idea.title}</span>;
@@ -146,10 +146,10 @@ function OptionFields({ fields, values, setValues, extra = {} }) {
 }
 
 /**
- * Draft's options, under the item. Draft again (`again`) sends force, so it
+ * Draft's options, under the bundle. Draft again (`again`) sends force, so it
  * says first what it overwrites, and that unsaved edits here are lost.
  */
-function DraftForm({ itemKey, again, dirty, onStart, onCancel }) {
+function DraftForm({ bundleKey, again, dirty, onStart, onCancel }) {
   const fields = workFields("draft", { again });
   const [values, setValues] = useState(() => initialValues(fields));
   return (
@@ -162,8 +162,8 @@ function DraftForm({ itemKey, again, dirty, onStart, onCancel }) {
     >
       {again && (
         <p className="error">
-          Drafting again overwrites this item's drafts in .factory/packets/ ({itemKey}.md and any
-          split parts).
+          Drafting again overwrites this bundle's drafts in .factory/packets/ ({bundleKey}.md and
+          any split parts).
           {dirty && " Your unsaved edits here are lost."}
         </p>
       )}
@@ -292,19 +292,19 @@ function BuildForm({ issue, run, dirty, onStart, onCancel }) {
 }
 
 /**
- * The item's own actions, above its parts. At `idea`: "Draft…" on the idea's
- * file or issue number and, for an issue, "Check" and "Build…" on it (an
- * issue written by hand needs no draft here). With a draft and an idea to
+ * The bundle's own actions, above its parts. At `idea`: "Draft…" on the
+ * idea's file or issue number and, for an issue, "Check" and "Build…" on it
+ * (an issue written by hand needs no draft here). With a draft and an idea to
  * draft from: "Draft again…", which overwrites the drafts.
  */
-function ItemActions({ item, start, dirty }) {
+function BundleActions({ bundle, start, dirty }) {
   const [action, setAction] = useState(null);
-  const idea = item.idea;
+  const idea = bundle.idea;
   const source =
     idea?.kind === "local" ? idea.path : idea?.kind === "issue" ? String(idea.number) : "";
-  const issueIdea = item.stage === "idea" && idea?.kind === "issue";
-  const canDraft = item.stage === "idea" && Boolean(source);
-  const canDraftAgain = item.parts.some((p) => p.file) && Boolean(source);
+  const issueIdea = bundle.stage === "idea" && idea?.kind === "issue";
+  const canDraft = bundle.stage === "idea" && Boolean(source);
+  const canDraftAgain = bundle.parts.some((p) => p.file) && Boolean(source);
   if (!canDraft && !canDraftAgain) return null;
   const toggle = (name) => setAction(action === name ? null : name);
   return (
@@ -346,7 +346,7 @@ function ItemActions({ item, start, dirty }) {
       {(action === "draft" || action === "again") && (
         <DraftForm
           key={action}
-          itemKey={item.key}
+          bundleKey={bundle.key}
           again={action === "again"}
           dirty={dirty}
           onStart={(opts) => start({ command: "draft", target: source, opts })}
@@ -367,12 +367,12 @@ function ItemActions({ item, start, dirty }) {
 }
 
 /**
- * One part of an opened item: its editor (when it has a draft here) and its
+ * One part of an opened bundle: its editor (when it has a draft here) and its
  * actions. Check, Revise and Post act on the file, so they save unsaved edits
  * first. After each job waits or ends (`version`) the draft is read again: an
  * unedited editor takes the new text, and an edited one says the file changed.
  */
-function PartPanel({ part, item, start, onDirty, onSaved, setError, version }) {
+function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version }) {
   const [text, setText] = useState(null);
   const [saved, setSaved] = useState(null);
   const [onDisk, setOnDisk] = useState(null);
@@ -435,7 +435,7 @@ function PartPanel({ part, item, start, onDirty, onSaved, setError, version }) {
     setOnDisk(null);
   };
   const target = part.file ? reviseTarget(part.file, part.part) : "";
-  const canBuild = (item.stage === "posted" || item.stage === "built") && part.issue;
+  const canBuild = (bundle.stage === "posted" || bundle.stage === "built") && part.issue;
   const toggle = (name) => setAction(action === name ? null : name);
 
   return (
@@ -594,16 +594,16 @@ function savedStages() {
 }
 
 /**
- * The pieces of work: each idea (local, or an open GitHub issue) with its
- * draft's parts and each part's latest run, and the actions for its stage.
- * The open item is the route's (`openKey`, an item's key or a job's ref).
+ * The Bundles screen: each bundle, an idea (local, or an open GitHub issue)
+ * with its packets, their issues, runs and PRs, and the actions for its stage.
+ * The open bundle is the route's (`openKey`, a bundle's key or a job's ref).
  */
 export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
   const [sources, setSources] = useState(null);
   const [error, setError] = useState("");
   const [stages, setStages] = useState(savedStages);
   const detail = useRef(null);
-  // The open item's parts with unsaved edits, for Draft again's warning.
+  // The open bundle's parts with unsaved edits, for Draft again's warning.
   const [dirtyParts, setDirtyParts] = useState(() => new Set());
   const markDirty = useCallback(
     (id, isDirty) =>
@@ -646,13 +646,13 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
       .catch((e) => setError(e.message));
 
   const start = (spec) => onStart(spec).catch((e) => setError(e.message));
-  const all = sources ? workItems(sources) : [];
+  const all = sources ? bundles(sources) : [];
   const counts = stageCounts(all);
-  const items = itemsAt(all, stages);
-  // The open item, found by key, draft file or issue number; it opens whatever its stage.
-  const current = findItem(all, openKey);
+  const shown = bundlesAt(all, stages);
+  // The open bundle, found by key, draft file or issue number; it opens whatever its stage.
+  const current = findBundle(all, openKey);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll only when another item opens
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll only when another bundle opens
   useEffect(() => {
     if (current) detail.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [current?.key]);
@@ -667,7 +667,7 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
   return (
     <section>
       <div className="heading">
-        <h2>Work</h2>
+        <h2>Bundles</h2>
         <button type="button" onClick={refresh}>
           Refresh from GitHub
         </button>
@@ -704,19 +704,19 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => (
-            <tr key={item.key} className={item.key === current?.key ? "active" : ""}>
+          {shown.map((bundle) => (
+            <tr key={bundle.key} className={bundle.key === current?.key ? "active" : ""}>
               <td>
-                <button type="button" className="link" onClick={() => onOpen(item.key)}>
-                  {item.key}
+                <button type="button" className="link" onClick={() => onOpen(bundle.key)}>
+                  {bundle.key}
                 </button>
                 <div>
-                  <IdeaCell idea={item.idea} />
+                  <IdeaCell idea={bundle.idea} />
                 </div>
               </td>
-              <td>{item.stage}</td>
+              <td>{bundle.stage}</td>
               <td>
-                {item.parts.map((part) => (
+                {bundle.parts.map((part) => (
                   <div key={part.file ?? part.run?.dir} className="part">
                     {part.file && <span>{part.title || part.file}</span>} <Issue part={part} />
                     {part.of > 1 && <span className="muted"> {`${part.part} of ${part.of}`}</span>}{" "}
@@ -726,7 +726,7 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
               </td>
             </tr>
           ))}
-          {sources && !items.length && (
+          {sources && !shown.length && (
             <tr>
               <td colSpan={3} className="muted">
                 {all.length ? "Nothing at the stages shown." : "No ideas, drafts or runs."}
@@ -744,7 +744,7 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
       </table>
       {sources && openKey && !current && (
         <p className="muted">
-          No piece of work is named {openKey}.{" "}
+          No bundle is named {openKey}.{" "}
           <button type="button" className="link" onClick={onClose}>
             Close
           </button>
@@ -771,12 +771,17 @@ export function Work({ openKey, onOpen, onClose, onStart, jobsVersion }) {
               <IdeaCell idea={current.idea} />
             </p>
           )}
-          <ItemActions key={current.key} item={current} start={start} dirty={dirtyParts.size > 0} />
+          <BundleActions
+            key={current.key}
+            bundle={current}
+            start={start}
+            dirty={dirtyParts.size > 0}
+          />
           {current.parts.map((part) => (
             <PartPanel
               key={part.file ?? part.run?.dir}
               part={part}
-              item={current}
+              bundle={current}
               start={start}
               onDirty={markDirty}
               onSaved={load}

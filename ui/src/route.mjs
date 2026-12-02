@@ -1,16 +1,19 @@
 // @ts-check
 /**
  * The app's screens as the address bar's hash, so a reload keeps the screen,
- * Back and Forward move between screens, and a job or a piece of work has a
- * link of its own. Pure, so it is tested without a DOM.
+ * Back and Forward move between screens, and a job or a bundle has a link of
+ * its own. Pure, so it is tested without a DOM.
  *
- *   #/work                the Work list
- *   #/work/<key>          the Work list with one piece of work open
+ *   #/bundles             the Bundles list
+ *   #/bundles/<key>       the Bundles list with one bundle open
  *   #/job/<id>            one job
+ *
+ * The screen was called Work, so the old #/work and #/work/<key> links still
+ * open the same views.
  */
 
 /**
- * @typedef {{ screen: "work", key?: string }
+ * @typedef {{ screen: "bundles", key?: string }
  *   | { screen: "job", id: string }} View
  */
 
@@ -23,7 +26,8 @@ export function parseRoute(hash) {
   const [pathPart] = hash.replace(/^#/, "").split("?");
   const [, screen, rest] = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart) ?? [];
   const arg = rest ? safeDecode(rest) : undefined;
-  if (screen === "work") return arg ? { screen: "work", key: arg } : { screen: "work" };
+  if (screen === "bundles" || screen === "work")
+    return arg ? { screen: "bundles", key: arg } : { screen: "bundles" };
   if (screen === "job" && arg) return { screen: "job", id: arg };
   return null;
 }
@@ -34,7 +38,7 @@ export function parseRoute(hash) {
  */
 export function routeHash(view) {
   if (view.screen === "job") return `#/job/${encodeURIComponent(view.id)}`;
-  return view.key ? `#/work/${encodeURIComponent(view.key)}` : "#/work";
+  return view.key ? `#/bundles/${encodeURIComponent(view.key)}` : "#/bundles";
 }
 
 /** @param {string} text */

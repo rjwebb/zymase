@@ -200,3 +200,23 @@ Dec 2, 2026.
   every open issue with no draft; the Ideas screen's only other part was the
   box that adds an idea, which is now on Work.
 
+
+## Bundles
+
+Dec 2, 2026.
+
+- **The group is a bundle, and it includes the runs.** An idea can be split
+  into several packets by `draft`, or by a later `revise`, and each packet is
+  posted as an issue, built in a run and opened as a PR. The group had no
+  single name (the code called it a `WorkItem`). It is now a bundle:
+  the idea, its packets, their issues, their build runs and their PRs. For
+  now a bundle is still keyed by its draft's key; a stored bundle with its
+  own ID comes later.
+- **Work is renamed Bundles.** The screen lists bundles, so it is named for
+  them, at `#/bundles` and `#/bundles/<key>`. `parseRoute()` still reads the
+  old `#/work` addresses as the same views, so links already shared open.
+  The file names (`ui/src/Work.jsx`, `ui/src/work.mjs` and their tests) stay.
+- **A run's evidence is no longer a bundle.** A build run's PR description
+  and `result.json` were called its bundle of evidence in the code, so "bundle"
+  would have had two meanings. The comments and the test say "evidence"; the text a run writes
+  is unchanged.

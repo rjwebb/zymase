@@ -1,9 +1,11 @@
 // @ts-check
 /**
- * The pieces of work for the Work screen: each idea joined to its draft (or
- * the parts of a split), each part's latest run and its pull request, from
- * what GET /api/ideas, GET /api/packets, GET /api/runs and GET /api/prs
- * return. Pure, so it is tested without a DOM.
+ * The bundles for the Bundles screen. A bundle is an idea with its packets
+ * (one, or the parts of a split, made by `draft` or by a later `revise`), the
+ * issues they are posted as, their build runs and their PRs. It is keyed by
+ * its draft key (part 1's file name without `.md`), and is built from what
+ * GET /api/ideas, GET /api/packets, GET /api/runs and GET /api/prs return.
+ * Pure, so it is tested without a DOM.
  */
 import { reviseTarget } from "./targets.mjs";
 
@@ -36,7 +38,7 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
- * An item's idea: a local idea file, or the GitHub issue the draft came from.
+ * A bundle's idea: a local idea file, or the GitHub issue the draft came from.
  * @typedef {{ kind: "local", file: string, path: string, title: string, text: string }
  *   | { kind: "issue", number: number, title: string | null, url: string | null }} Idea
  */
@@ -48,7 +50,7 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
- * One draft of an item (file and path are null for a run with no draft here).
+ * One packet of a bundle (file and path are null for a run with no draft here).
  * @typedef {{
  *   file: string | null,
  *   path: string | null,
@@ -65,7 +67,7 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * @typedef {"idea" | "draft" | "posted" | "built" | "merged"} Stage
- * @typedef {{ key: string, idea: Idea | null, parts: Part[], stage: Stage }} WorkItem
+ * @typedef {{ key: string, idea: Idea | null, parts: Part[], stage: Stage }} Bundle
  */
 
 /**
@@ -90,7 +92,7 @@ const partRun = (run) => ({
 });
 
 /**
- * An item's stage: idea with no draft, merged once every part's PR is merged,
+ * A bundle's stage: idea with no draft, merged once every part's PR is merged,
  * built once a part has a run, draft while a part has no issue, else posted.
  * @param {Part[]} parts
  * @returns {Stage}
@@ -104,15 +106,15 @@ const stageOf = (parts) => {
 };
 
 /**
- * One item per piece of work: each draft (a split's parts grouped under part
- * 1's key) with its idea and each part's newest run; then each local idea and
- * each open GitHub issue with no draft; then each run whose issue has no draft.
- * A part's PR is the newest PR from its run's branch or, failing that, the
- * newest from a `factory/<issue>-` branch.
+ * The bundles: each draft (a split's parts, from `draft` or `revise`, grouped
+ * under part 1's key) with its idea and each part's newest run; then each
+ * local idea and each open GitHub issue with no draft; then each run whose
+ * issue has no draft. A part's PR is the newest PR from its run's branch or,
+ * failing that, the newest from a `factory/<issue>-` branch.
  * @param {{ ideas: Ideas, packets: import("./targets.mjs").Packet[], runs: Run[], prs?: Pr[] }} sources
- * @returns {WorkItem[]}
+ * @returns {Bundle[]}
  */
-export function workItems({ ideas, packets, runs, prs = [] }) {
+export function bundles({ ideas, packets, runs, prs = [] }) {
   const local = ideas?.local ?? [];
   const issues = ideas?.issues ?? [];
   // The repository's issue URL prefix, from any issue URL we have, to link an issue by number.
@@ -189,7 +191,7 @@ export function workItems({ ideas, packets, runs, prs = [] }) {
     };
   };
 
-  /** @type {WorkItem[]} */
+  /** @type {Bundle[]} */
   const items = [];
   const posted = new Set();
   for (const [key, list] of drafts) {
@@ -267,54 +269,54 @@ export function workItems({ ideas, packets, runs, prs = [] }) {
 }
 
 /**
- * The items the Work list shows: all but the merged ones, in order.
- * @param {WorkItem[]} items
- * @returns {WorkItem[]}
+ * The bundles the Bundles list shows: all but the merged ones, in order.
+ * @param {Bundle[]} list
+ * @returns {Bundle[]}
  */
-export const listedItems = (items) => items.filter((item) => item.stage !== "merged");
+export const listedBundles = (list) => list.filter((bundle) => bundle.stage !== "merged");
 
-/** The stages in the order they come, for the Work screen's filter. */
+/** The stages in the order they come, for the Bundles screen's filter. */
 export const STAGES = /** @type {const} */ (["idea", "draft", "posted", "built", "merged"]);
 
-/** The stages the Work list shows until you choose: all but merged. */
+/** The stages the Bundles list shows until you choose: all but merged. */
 export const DEFAULT_STAGES = STAGES.filter((s) => s !== "merged");
 
 /**
- * How many items are at each stage.
- * @param {WorkItem[]} items
+ * How many bundles are at each stage.
+ * @param {Bundle[]} list
  * @returns {Record<Stage, number>}
  */
-export function stageCounts(items) {
+export function stageCounts(list) {
   /** @type {Record<string, number>} */
   const counts = Object.fromEntries(STAGES.map((s) => [s, 0]));
-  for (const item of items) counts[item.stage] = (counts[item.stage] ?? 0) + 1;
+  for (const bundle of list) counts[bundle.stage] = (counts[bundle.stage] ?? 0) + 1;
   return /** @type {Record<Stage, number>} */ (counts);
 }
 
 /**
- * The items at one of `stages`, in order.
- * @param {WorkItem[]} items
+ * The bundles at one of `stages`, in order.
+ * @param {Bundle[]} list
  * @param {readonly string[]} stages
  */
-export const itemsAt = (items, stages) => items.filter((item) => stages.includes(item.stage));
+export const bundlesAt = (list, stages) => list.filter((bundle) => stages.includes(bundle.stage));
 
 /**
- * The item a reference names: its key, or failing that the item with a part
- * whose draft file is `ref`, or whose issue (or idea's issue) is the number
- * `ref`. A job's `ref` (GET /api/jobs) is one of these.
- * @param {WorkItem[]} items
+ * The bundle a reference names: its key, or failing that the bundle with a
+ * part whose draft file is `ref`, or whose issue (or idea's issue) is the
+ * number `ref`. A job's `ref` (GET /api/jobs) is one of these.
+ * @param {Bundle[]} list
  * @param {string | null | undefined} ref
- * @returns {WorkItem | undefined}
+ * @returns {Bundle | undefined}
  */
-export function findItem(items, ref) {
+export function findBundle(list, ref) {
   if (!ref) return undefined;
-  const byKey = items.find((i) => i.key === ref);
+  const byKey = list.find((b) => b.key === ref);
   if (byKey) return byKey;
-  const byFile = items.find((i) => i.parts.some((p) => p.file === ref));
+  const byFile = list.find((b) => b.parts.some((p) => p.file === ref));
   if (byFile) return byFile;
   if (!/^\d+$/.test(ref)) return undefined;
   const n = Number(ref);
-  return items.find(
-    (i) => i.parts.some((p) => p.issue === n) || (i.idea?.kind === "issue" && i.idea.number === n),
+  return list.find(
+    (b) => b.parts.some((p) => p.issue === n) || (b.idea?.kind === "issue" && b.idea.number === n),
   );
 }

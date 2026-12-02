@@ -4,9 +4,15 @@ import { parseRoute, routeHash } from "../ui/src/route.mjs";
 
 describe("parseRoute and routeHash", () => {
   it("reads each screen from the hash", () => {
-    expect(parseRoute("#/work")).toEqual({ screen: "work" });
-    expect(parseRoute("#/work/some-idea")).toEqual({ screen: "work", key: "some-idea" });
+    expect(parseRoute("#/bundles")).toEqual({ screen: "bundles" });
+    expect(parseRoute("#/bundles/5")).toEqual({ screen: "bundles", key: "5" });
+    expect(parseRoute("#/bundles/some-idea")).toEqual({ screen: "bundles", key: "some-idea" });
     expect(parseRoute("#/job/7")).toEqual({ screen: "job", id: "7" });
+  });
+
+  it("reads the old Work links as the Bundles screen", () => {
+    expect(parseRoute("#/work")).toEqual({ screen: "bundles" });
+    expect(parseRoute("#/work/5")).toEqual({ screen: "bundles", key: "5" });
   });
 
   it("answers null for an empty or unknown hash", () => {
@@ -21,16 +27,22 @@ describe("parseRoute and routeHash", () => {
     expect(parseRoute("#/new/build?target=12")).toBeNull();
   });
 
+  it("writes the Bundles addresses", () => {
+    expect(routeHash({ screen: "bundles" })).toBe("#/bundles");
+    expect(routeHash({ screen: "bundles", key: "5" })).toBe("#/bundles/5");
+  });
+
   it("round-trips views, escaping keys", () => {
     for (const view of [
-      { screen: "work" },
-      { screen: "work", key: "a key/with ?odd# chars" },
+      { screen: "bundles" },
+      { screen: "bundles", key: "5" },
+      { screen: "bundles", key: "a key/with ?odd# chars" },
       { screen: "job", id: "12" },
     ])
       expect(parseRoute(routeHash(/** @type {any} */ (view)))).toEqual(view);
   });
 
   it("keeps a malformed escape as written", () => {
-    expect(parseRoute("#/work/100%")).toEqual({ screen: "work", key: "100%" });
+    expect(parseRoute("#/bundles/100%")).toEqual({ screen: "bundles", key: "100%" });
   });
 });
