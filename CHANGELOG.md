@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI a bundle can be archived from its view: "Archive (not
+  planned)…" asks first, then archives it as `zymase archive` does, closing
+  its issues on GitHub as not planned and leaving its PRs alone, and
+  "Unarchive" clears it without reopening the issues. The Bundles screen has
+  an `archived` stage, which overrides the others and, like `merged`, is not
+  shown at first; an archived bundle offers no actions until it is
+  unarchived. The new route is `POST /api/bundles/archive` (README.md "Web
+  UI").
+
 - A bundle can be archived, marked not planned. Its record in
   `.factory/bundles/<id>.json` has an `archived` field, the time it was
   archived or `null` (an older record without it reads as `null`).

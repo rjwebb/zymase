@@ -71,6 +71,17 @@ export function watchGithub(onChanged) {
  */
 export const bundleRecords = () => api("/api/bundles").then((data) => data.bundles ?? []);
 
+/**
+ * Archives (marks not planned) or unarchives a bundle, by its ID or, for an
+ * issue bundle with no ID, its issue: POST /api/bundles/archive. Archiving
+ * closes the bundle's issues as not planned; `errors` lists those it could not.
+ * @param {{ id: string } | { issue: number }} target
+ * @param {boolean} archived
+ * @returns {Promise<{ bundle: import("./work.mjs").BundleRecord, closed: number[], errors: { issue: number, error: string }[] }>}
+ */
+export const archiveBundle = (target, archived) =>
+  api("/api/bundles/archive", { method: "POST", body: { ...target, archived } });
+
 /** Asks the server to fetch the issues and PRs from GitHub again. */
 export const refreshGithub = () => api("/api/github/refresh", { method: "POST" });
 

@@ -7,6 +7,7 @@ import {
   findBundle,
   listedBundles,
   prsUrl,
+  STAGES,
   stageCounts,
 } from "../ui/src/work.mjs";
 
@@ -375,10 +376,18 @@ describe("stageCounts and bundlesAt", () => {
   });
 
   it("counts the items at each stage", () => {
-    expect(stageCounts(items)).toEqual({ idea: 2, draft: 1, posted: 0, built: 0, merged: 1 });
+    expect(stageCounts(items)).toEqual({
+      idea: 2,
+      draft: 1,
+      posted: 0,
+      built: 0,
+      merged: 1,
+      archived: 0,
+    });
   });
 
-  it("keeps the items at the chosen stages, all but merged by default", () => {
+  it("keeps the items at the chosen stages, all but merged and archived by default", () => {
+    expect(DEFAULT_STAGES).toEqual(["idea", "draft", "posted", "built"]);
     expect(bundlesAt(items, DEFAULT_STAGES).map((i) => i.key)).toEqual([
       "draft-only",
       "one",
@@ -500,5 +509,68 @@ describe("bundles by bundle ID", () => {
     expect(findBundle(items, "a.md")?.id).toBe(ID);
     expect(findBundle(items, "a")?.id).toBe(ID);
     expect(findBundle(items, "5")?.id).toBe(ID);
+  });
+
+  const ARCHIVED = "2026-12-02T00:00:00.000Z";
+
+  it("puts a bundle whose record is archived at stage archived, over merged and built", () => {
+    const merged = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A", issue: 5, bundle: ID })],
+      runs: [],
+      prs: [{ number: 40, title: "x", url: "u40", state: "MERGED", headRefName: "elsewhere" }],
+      records: [record(ID, { prs: [40], archived: ARCHIVED })],
+    });
+    expect(merged[0]).toMatchObject({ id: ID, stage: "archived", archived: ARCHIVED });
+    const built = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A", issue: 5, bundle: ID })],
+      runs: [{ ...run(5, "PR_READY", 10), bundle: ID }],
+      records: [record(ID, { archived: ARCHIVED })],
+    });
+    expect(built[0]).toMatchObject({ id: ID, stage: "archived", archived: ARCHIVED });
+    const unarchived = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A", issue: 5, bundle: ID })],
+      runs: [{ ...run(5, "PR_READY", 10), bundle: ID }],
+      records: [record(ID, { archived: null })],
+    });
+    expect(unarchived[0]).toMatchObject({ stage: "built", archived: null });
+  });
+
+  it("archives an issue bundle through a record whose idea is the issue", () => {
+    const items = bundles({
+      ideas: { local: [], issues: [{ number: 7, title: "Fix it", url: `${URL}/7` }] },
+      packets: [],
+      runs: [],
+      records: [record(ID, { idea: { issue: 7 }, archived: ARCHIVED })],
+    });
+    expect(items).toEqual([
+      expect.objectContaining({
+        key: ID,
+        id: ID,
+        stage: "archived",
+        idea: expect.objectContaining({ kind: "issue", number: 7, title: "Fix it" }),
+      }),
+    ]);
+  });
+
+  it("leaves archived bundles off the list and the default stages, and counts them", () => {
+    const items = bundles({
+      ideas: { local: [local("one.md", "One")], issues: [] },
+      packets: [],
+      runs: [],
+      records: [record(ID, { idea: { description: "Do a thing" }, archived: ARCHIVED })],
+    });
+    expect(items.map((i) => [i.key, i.stage])).toEqual([
+      ["one", "idea"],
+      [ID, "archived"],
+    ]);
+    expect(STAGES.at(-1)).toBe("archived");
+    expect(DEFAULT_STAGES).not.toContain("archived");
+    expect(listedBundles(items).map((i) => i.key)).toEqual(["one"]);
+    expect(bundlesAt(items, DEFAULT_STAGES).map((i) => i.key)).toEqual(["one"]);
+    expect(bundlesAt(items, ["archived"]).map((i) => i.key)).toEqual([ID]);
+    expect(stageCounts(items)).toMatchObject({ idea: 1, archived: 1 });
   });
 });
