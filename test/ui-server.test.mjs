@@ -52,6 +52,32 @@ const sseEvents = (/** @type {string} */ body) =>
     .map((l) => JSON.parse(l.slice(5)));
 
 describe("the zymase ui server", () => {
+  it("stops a job on POST /api/jobs/:id/stop, and clears ended jobs on DELETE /api/jobs", async () => {
+    const { jobs, request } = setup(
+      (_job, io) =>
+        new Promise((resolve) =>
+          io.signal?.addEventListener("abort", () => resolve(130), { once: true }),
+        ),
+    );
+    const started = await request("/api/jobs", {
+      method: "POST",
+      body: { command: "build", target: "12" },
+    });
+    const job = await started.json();
+    expect(job).toMatchObject({ ref: "12", commandLine: "pnpm exec zymase build 12" });
+    const stopped = await request(`/api/jobs/${job.id}/stop`, { method: "POST" });
+    expect(stopped.status).toBe(200);
+    await vi.waitFor(() => expect(jobs.get(job.id)?.state).toBe("done"));
+    const listed = await (await request("/api/jobs")).json();
+    expect(listed[0]).toMatchObject({ stopped: true, exitCode: 130 });
+    expect((await request(`/api/jobs/${job.id}/stop`, { method: "POST" })).status).toBe(409);
+    expect((await request("/api/jobs/99/stop", { method: "POST" })).status).toBe(404);
+
+    const cleared = await request("/api/jobs", { method: "DELETE" });
+    expect(await cleared.json()).toEqual({ cleared: 1 });
+    expect(await (await request("/api/jobs")).json()).toEqual([]);
+  });
+
   it("refuses an API request without the token, and one with a foreign Host", async () => {
     const { request } = setup(async () => 0);
     const noToken = await request("/api/jobs", { headers: { "x-zymase-token": "" } });

@@ -159,3 +159,16 @@ describe("sortJobs", () => {
     expect(sortJobs(jobs).map((j) => j.id)).toEqual(["3", "4", "2", "5", "1"]);
   });
 });
+
+describe("displayItems for a stopped job", () => {
+  it("marks a question the job was stopped on, and no longer pending", () => {
+    const items = displayItems([
+      { type: "questions", questions: ["First?"] },
+      { type: "err", text: "stopping the job" },
+      { type: "answered", stopped: true },
+      { type: "exit", code: 130 },
+    ]);
+    expect(items[0]).toMatchObject({ kind: "questions", pending: false, stopped: true });
+    expect(items.at(-1)).toEqual({ kind: "exit", code: 130 });
+  });
+});

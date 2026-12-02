@@ -1,6 +1,80 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, eventsUrl } from "./api.mjs";
+import { ErrorNote } from "./ErrorNote.jsx";
 import { displayItems, isAtBottom, jumpLabel } from "./events.mjs";
+import { duration } from "./jobs.mjs";
+import { routeHash } from "./route.mjs";
+
+/**
+ * The job's actions: Stop (after a second click) while it runs, Run again
+ * once it has ended, Copy command, and a link to its piece of work.
+ */
+function JobActions({ job, onChanged, onStart }) {
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+  const stop = () =>
+    api(`/api/jobs/${encodeURIComponent(job.id)}/stop`, { method: "POST" })
+      .then(onChanged)
+      .catch((e) => setError(e.message))
+      .finally(() => setConfirmStop(false));
+  const again = () =>
+    onStart({
+      command: job.command,
+      target: job.target,
+      ...(job.command === "revise" ? { comment: job.comment } : {}),
+      opts: job.opts,
+    }).catch((e) => setError(e.message));
+  const copy = () =>
+    navigator.clipboard
+      .writeText(job.commandLine)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      })
+      .catch((e) => setError(`could not copy: ${e.message}`));
+  return (
+    <>
+      <div className="buttons">
+        {job.state !== "done" &&
+          (job.stopping ? (
+            <button type="button" className="danger" disabled>
+              Stopping…
+            </button>
+          ) : confirmStop ? (
+            <>
+              <button type="button" className="danger" onClick={stop}>
+                Stop it{job.command === "build" ? " (the worktree stays)" : ""}
+              </button>
+              <button type="button" onClick={() => setConfirmStop(false)}>
+                Keep it running
+              </button>
+            </>
+          ) : (
+            <button type="button" className="danger" onClick={() => setConfirmStop(true)}>
+              Stop…
+            </button>
+          ))}
+        {job.state === "done" && (
+          <button type="button" onClick={again}>
+            Run again
+          </button>
+        )}
+        {job.commandLine && (
+          <button type="button" onClick={copy} title={job.commandLine}>
+            {copied ? "Copied" : "Copy command"}
+          </button>
+        )}
+        {job.ref && (
+          <a className="button" href={routeHash({ screen: "work", key: job.ref })}>
+            Open in Work
+          </a>
+        )}
+      </div>
+      <ErrorNote message={error} onDismiss={() => setError("")} />
+    </>
+  );
+}
 
 /**
  * One job: its events, followed until it exits, and its questions when it waits.
@@ -8,7 +82,7 @@ import { displayItems, isAtBottom, jumpLabel } from "./events.mjs";
  * it follows new output; scrolled up, it holds still and a button counts the
  * items since then and jumps back.
  */
-export function JobView({ id, job, onAnswered }) {
+export function JobView({ id, job, loaded, onChanged, onStart }) {
   const [events, setEvents] = useState([]);
   const paneRef = useRef(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -28,6 +102,10 @@ export function JobView({ id, job, onAnswered }) {
         return nextEvents;
       });
       if (event.type === "exit") source.close();
+    };
+    // A job cleared from the list, or gone with a restarted server, answers 404 once.
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) source.close();
     };
     return () => source.close();
   }, [id]);
@@ -72,17 +150,24 @@ export function JobView({ id, job, onAnswered }) {
         </h2>
         {job && (
           <p className="muted">
-            {job.state}
+            {job.stopped ? "stopped" : job.stopping ? "stopping" : job.state}
             {job.terminal ? ` · ${job.terminal}` : ""}
             {job.cost ? ` · $${job.cost.toFixed(2)}` : ""}
             {` · started ${new Date(job.startedAt).toLocaleTimeString()}`}
+            {job.endedAt ? ` · took ${duration(job.endedAt - job.startedAt)}` : ""}
+          </p>
+        )}
+        {job && <JobActions job={job} onChanged={onChanged} onStart={onStart} />}
+        {loaded && !job && (
+          <p className="muted">
+            This job is no longer in the list: it was cleared, or the server restarted.
           </p>
         )}
       </header>
       <div className="log">
         <div className="items" ref={paneRef} onScroll={onScroll}>
           {keyed.map(({ item, key }) => (
-            <Item key={key} item={item} id={id} onAnswered={onAnswered} />
+            <Item key={key} item={item} id={id} onAnswered={onChanged} />
           ))}
           {!items.length && <p className="muted">Starting…</p>}
         </div>
@@ -124,6 +209,7 @@ function Item({ item, id, onAnswered }) {
     case "exit":
       return <p className={`exit ${item.code === 0 ? "ok" : "failed"}`}>exited with {item.code}</p>;
     case "questions":
+      if (item.stopped) return <p className="answered">The job was stopped before an answer.</p>;
       return item.pending ? (
         <Questions questions={item.questions} id={id} onAnswered={onAnswered} />
       ) : (
@@ -136,6 +222,12 @@ function Item({ item, id, onAnswered }) {
         </div>
       );
     case "confirm":
+      if (item.stopped)
+        return (
+          <p className="answered">
+            <strong>{item.question}</strong> stopped before an answer
+          </p>
+        );
       return item.pending ? (
         <Confirm item={item} id={id} onAnswered={onAnswered} />
       ) : (
@@ -152,6 +244,15 @@ function Item({ item, id, onAnswered }) {
 function Questions({ questions, id, onAnswered }) {
   const [answers, setAnswers] = useState(() => questions.map(() => ""));
   const [error, setError] = useState("");
+  const first = useRef(null);
+  useEffect(() => first.current?.focus({ preventScroll: true }), []);
+  // Cmd-Enter or Ctrl-Enter sends the answers from any field; Enter alone starts a new line.
+  const onKeyDown = (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      e.currentTarget.form?.requestSubmit();
+    }
+  };
   const send = async (given) => {
     try {
       await api(`/api/jobs/${id}/answers`, { method: "POST", body: { answers: given } });
@@ -174,7 +275,9 @@ function Questions({ questions, id, onAnswered }) {
       }}
     >
       <h3>Questions for you</h3>
-      <p className="muted">An empty answer keeps the draft's guess.</p>
+      <p className="muted">
+        An empty answer keeps the draft's guess. ⌘-Enter or Ctrl-Enter submits.
+      </p>
       {questions.map((q, i) => (
         <label key={q}>
           <span>
@@ -182,6 +285,8 @@ function Questions({ questions, id, onAnswered }) {
           </span>
           <textarea
             rows={2}
+            ref={i === 0 ? first : undefined}
+            onKeyDown={onKeyDown}
             value={answers[i]}
             onChange={(e) => setAnswers(answers.map((a, j) => (j === i ? e.target.value : a)))}
           />
@@ -195,7 +300,7 @@ function Questions({ questions, id, onAnswered }) {
           Keep the rest
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
+      <ErrorNote message={error} onDismiss={() => setError("")} />
     </form>
   );
 }
@@ -203,6 +308,8 @@ function Questions({ questions, id, onAnswered }) {
 /** A yes-or-no question, with its default picked out. */
 function Confirm({ item, id, onAnswered }) {
   const [error, setError] = useState("");
+  const fallback = useRef(null);
+  useEffect(() => fallback.current?.focus({ preventScroll: true }), []);
   const send = async (yes) => {
     try {
       await api(`/api/jobs/${id}/answers`, { method: "POST", body: { confirm: yes } });
@@ -215,18 +322,24 @@ function Confirm({ item, id, onAnswered }) {
     <div className="questions">
       <h3>{item.question}</h3>
       <div className="buttons">
-        <button type="button" className={item.fallback ? "primary" : ""} onClick={() => send(true)}>
+        <button
+          type="button"
+          ref={item.fallback ? fallback : undefined}
+          className={item.fallback ? "primary" : ""}
+          onClick={() => send(true)}
+        >
           Yes{item.fallback ? " (default)" : ""}
         </button>
         <button
           type="button"
+          ref={item.fallback ? undefined : fallback}
           className={item.fallback ? "" : "primary"}
           onClick={() => send(false)}
         >
           No{item.fallback ? "" : " (default)"}
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
+      <ErrorNote message={error} onDismiss={() => setError("")} />
     </div>
   );
 }

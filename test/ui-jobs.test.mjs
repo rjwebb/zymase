@@ -1,7 +1,15 @@
 // @ts-check
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { clashKey, validateJob } from "../lib/ui-jobs.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { STOPPED_EXIT } from "../lib/io.mjs";
+import {
+  clashKey,
+  commandLine,
+  createJobs,
+  jobView,
+  validateJob,
+  workRef,
+} from "../lib/ui-jobs.mjs";
 
 const repoRoot = path.resolve("/somewhere", "checkout");
 
@@ -89,5 +97,154 @@ describe("clashKey", () => {
     expect(clashKey({ command: "draft", target: "Add a dark mode", comment: "", opts: {} })).toBe(
       "draft:add-a-dark-mode",
     );
+  });
+});
+
+/** @param {any} input */
+const specOf = (input) => {
+  const checked = validateJob(input, repoRoot);
+  if ("error" in checked) throw new Error(checked.error);
+  return checked.spec;
+};
+
+describe("workRef", () => {
+  it("names the draft's key, the issue or the draft file", () => {
+    expect(workRef(specOf({ command: "build", target: "12" }))).toBe("12");
+    expect(workRef(specOf({ command: "draft", target: "#12" }))).toBe("12");
+    expect(workRef(specOf({ command: "draft", target: ".factory/ideas/add-a-flag.md" }))).toBe(
+      "add-a-flag",
+    );
+    expect(workRef(specOf({ command: "revise", target: "some-idea", comment: "shorter" }))).toBe(
+      "some-idea",
+    );
+    expect(workRef(specOf({ command: "check", target: "#7" }))).toBe("7");
+    expect(workRef(specOf({ command: "post", target: ".factory/packets/some-idea-2.md" }))).toBe(
+      "some-idea-2.md",
+    );
+  });
+});
+
+describe("commandLine", () => {
+  it("writes the command as typed at a terminal, leaving out the defaults", () => {
+    expect(commandLine(specOf({ command: "build", target: "12" }), repoRoot)).toBe(
+      "pnpm exec zymase build 12",
+    );
+    expect(
+      commandLine(
+        specOf({
+          command: "build",
+          target: "12",
+          opts: { post: true, force: true, budget: "8", repairs: 2, dryRun: false },
+        }),
+        repoRoot,
+      ),
+    ).toBe("pnpm exec zymase build 12 --budget 8 --repairs 2 --post --force");
+  });
+
+  it("makes file targets relative and quotes what a shell would split", () => {
+    expect(
+      commandLine(specOf({ command: "post", target: ".factory/packets/12.md" }), repoRoot),
+    ).toBe("pnpm exec zymase post .factory/packets/12.md");
+    expect(
+      commandLine(
+        specOf({
+          command: "revise",
+          target: "some-idea",
+          comment: "don't split it",
+          opts: { ask: false, model: "opus" },
+        }),
+        repoRoot,
+      ),
+    ).toBe("pnpm exec zymase revise some-idea 'don'\\''t split it' --no-ask --model opus");
+    expect(commandLine(specOf({ command: "draft", target: "add a dark mode" }), repoRoot)).toBe(
+      "pnpm exec zymase draft 'add a dark mode'",
+    );
+  });
+});
+
+describe("createJobs stop and clear", () => {
+  it("stops a running job through its signal, and refuses to stop it again once it ends", async () => {
+    const jobs = createJobs({
+      runner: (_job, io) =>
+        new Promise((resolve) =>
+          io.signal?.addEventListener("abort", () => resolve(STOPPED_EXIT), { once: true }),
+        ),
+    });
+    const started = jobs.start(specOf({ command: "build", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    await new Promise((r) => setImmediate(r));
+    expect(jobs.stop(job.id)).toEqual({ status: 200 });
+    expect(jobs.stop(job.id)).toEqual({ status: 200 });
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect(job.exitCode).toBe(130);
+    expect(jobView(job, repoRoot)).toMatchObject({
+      stopping: true,
+      stopped: true,
+      ref: "12",
+      commandLine: "pnpm exec zymase build 12",
+    });
+    expect(jobView(job).endedAt).toBeGreaterThanOrEqual(job.startedAt);
+    expect(jobs.stop(job.id)).toEqual({ status: 409, error: "the job has ended" });
+    expect(jobs.stop("nope")).toEqual({ status: 404, error: "no such job" });
+  });
+
+  it("answers a waiting question with the stop", async () => {
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        try {
+          await io.ask(["First?"]);
+          return 0;
+        } catch (e) {
+          return /** @type {any} */ (e).code;
+        }
+      },
+    });
+    const started = jobs.start(specOf({ command: "draft", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    await vi.waitFor(() => expect(job.state).toBe("waiting"));
+    jobs.stop(job.id);
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect(job.exitCode).toBe(130);
+    expect(job.events.map((e) => e.type)).toEqual(["questions", "err", "answered", "exit"]);
+    expect(job.events[2]).toEqual({ type: "answered", stopped: true });
+  });
+
+  it("ends a job stopped before it began without running it", async () => {
+    let ran = false;
+    const jobs = createJobs({
+      runner: async () => {
+        ran = true;
+        return 0;
+      },
+    });
+    const started = jobs.start(specOf({ command: "build", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    jobs.stop(started.job.id);
+    await vi.waitFor(() => expect(started.job.state).toBe("done"));
+    expect(ran).toBe(false);
+    expect(started.job.exitCode).toBe(130);
+  });
+
+  it("clears the jobs that have ended, and keeps the running ones", async () => {
+    /** @type {() => void} */
+    let release = () => {};
+    const blocked = new Promise((resolve) => {
+      release = () => resolve(0);
+    });
+    const jobs = createJobs({
+      runner: (job) =>
+        job.command === "build" ? /** @type {Promise<number>} */ (blocked) : Promise.resolve(0),
+    });
+    jobs.start(specOf({ command: "check", target: "12" }));
+    jobs.start(specOf({ command: "build", target: "12" }));
+    await vi.waitFor(() => expect(jobs.list()[0].state).toBe("done"));
+    expect(jobs.clear()).toBe(1);
+    expect(jobs.list().map((j) => j.command)).toEqual(["build"]);
+    release();
+    await vi.waitFor(() => expect(jobs.list()[0].state).toBe("done"));
+    expect(jobs.clear()).toBe(1);
+    expect(jobs.list()).toEqual([]);
   });
 });

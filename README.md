@@ -496,74 +496,98 @@ An API request without it gets 401, and a request whose `Host` is not
 ends its jobs; the job list is kept in memory only, while drafts and runs stay
 on disk as usual.
 
-The screens:
+The screens. Each has its own address (`#/work`, `#/work/<key>`, `#/new`,
+`#/new/<command>?target=…`, `#/job/<id>`), so a reload keeps the screen, Back
+and Forward move between screens, and a job or a piece of work can be linked
+to. With no address the app opens a job that is waiting for you, if there is
+one, and Work otherwise.
 
 - **Jobs** (the sidebar): jobs waiting for an answer first and highlighted,
-  then running ones, then finished ones, each with its command, target and
-  state; a build also shows its terminal state and cost. The page title counts
-  the jobs waiting for you.
+  then running ones, then finished ones, each with its command, target, state
+  and time (`running 3m`, or `exit 0 · took 5m · 2m ago`); a build also shows
+  its terminal state and cost, and a job that failed (a non-zero exit, or a
+  build at `ESCALATE` or `RETRYABLE_FAILURE`) has a red edge. The heading adds
+  up what the jobs cost, and "Clear finished" removes the ended jobs from the
+  list (`DELETE /api/jobs`). The page title counts the jobs waiting for you;
+  "Notify me when a job waits or ends" asks the browser for notifications,
+  after which a job that starts waiting or ends while the tab is in the
+  background shows one, and clicking it opens the job.
 - **Job view**: the session's text as prose, each tool call as one line as the
   terminal prints it (`Bash pnpm test`), which opens to its input and result,
   the command's own lines, each session turn's cost, and the exit code. The
-  header (command, state, cost) stays at the top and the log scrolls under it,
+  header (command, state, cost, how long it took) stays at the top and the log
+  scrolls under it,
   following new output while you are at the bottom, as a terminal or a chat
   does; opening a job starts at its latest output. Scrolling up stops it
   following, and a "Jump to latest" button with the count of new items since
   then (each line, prose block, tool call, cost or question counting as one)
   takes you back down and resumes it; while a question is waiting the button
-  says so.
+  says so. Under the header: "Stop…" (a second click confirms) stops a running
+  or waiting job (`POST /api/jobs/:id/stop`): its running session or check is
+  killed, a question it waits on is dropped, and it ends with exit code 130,
+  as for Ctrl-C; a stopped build writes no run record and leaves its worktree
+  and branch, for `--force` to clear. "Run again" starts the same command with
+  the same options once a job has ended; "Copy command" copies the command
+  line that runs it at a terminal (`pnpm exec zymase build 12 --post`); "Open
+  in Work" opens its piece of work.
 - **Questions**: a waiting question is shown at the bottom of the log, after
-  the newest output. One field per question, numbered `i/n`. An empty field keeps
+  the newest output, with the first field focused. One field per question,
+  numbered `i/n`. An empty field keeps
   the draft's guess, as Enter does; "Keep the rest" sends the answers up to the
-  first empty field and keeps the guesses after it, as Ctrl-D does. A yes-or-no
+  first empty field and keeps the guesses after it, as Ctrl-D does; Cmd-Enter
+  or Ctrl-Enter in any field submits. A yes-or-no
   question (keep a split, or post every part of one) has yes and no buttons
-  with the default picked out. `--no-ask` (the "ask" box) prints the questions
-  instead, as at the terminal.
+  with the default picked out and focused. `--no-ask` (the "ask" box) prints
+  the questions instead, as at the terminal.
 - **New job**: a tab per subcommand, with the arguments and options of
   `zymase <subcommand> --help`. The check, post, revise and build tabs list
   the drafts in `.factory/packets/` they can act on (build only the posted
   ones), with each one's file, title, issue and part; clicking one fills the
   target, which can still be typed.
-- **Ideas**: a box that adds a local idea to `.factory/ideas/`, as
-  `zymase idea "..."` does; the local ideas with their first line and stage
-  (`idea`, `draft`, or `posted #n` linking to the issue); and the open GitHub
-  issues with no draft, as `zymase idea` lists them. "Draft" starts a `draft`
-  job on an idea's file or an issue's number; for an idea already drafted
-  "Work" opens the Work screen at that idea. The issues come from the
-  server's copy of the GitHub lists (below), and the list reloads when that
-  copy changes; "Refresh from GitHub" fetches the copy again.
 - **Work**: one row per piece of work, joining an idea to its draft and its
   runs: each draft in `.factory/packets/` (a split's parts grouped under its
   first part's key), with the local idea `.factory/ideas/<key>.md` it was
   drafted from or, for `<n>.md`, issue #n; each local idea with no draft; each
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
   rest still listed); and each run whose issue has no draft here, keyed by the
-  issue. A row shows the idea, then each part's title, issue link, part n of m
-  and lint result, the part's latest run (state, reasons and cost), and its
+  issue. "New idea" opens a box that adds a local idea to `.factory/ideas/`,
+  as `zymase idea "..."` does, and opens it. A row shows the idea, then each
+  part's title, issue link, part n of m and lint result (the empty sections by
+  name, and the warnings in a list that opens), the part's latest run (state,
+  reasons and cost), and its
   pull request: `#<number>` linking to it, with its state (`OPEN`, `MERGED`
   or `CLOSED`) as a badge. A part's PR is the newest one (highest number)
   from its run's branch or, failing that, from a `factory/<issue>-` branch,
   so a PR from a run in another checkout still shows; a part with a run and
   no PR found keeps a link to a search for the run branch's PRs. The issues
   and PRs come from the server's copy of the GitHub lists (below; `GET
-  /api/prs` for the PRs), and the screen reloads when that copy changes,
-  keeping an open row and its editors as they are; "Refresh from GitHub"
-  fetches the copy again. Its stage is `idea` with no
+  /api/prs` for the PRs), and the screen reloads when that copy changes and
+  each time a job starts waiting or ends, keeping an open row and its editors
+  as they are; "Refresh from GitHub" fetches the copy again. Its stage is
+  `idea` with no
   draft, `merged` once every part has a merged PR, `built` once a part has a
   run, `draft` while a part has no issue, else `posted` (every part is posted
-  and none has a run). An item at `merged` is hidden from the list; one with
-  some parts merged and some not stays, showing each part's state. A merged
-  item still opens from the Ideas screen's "Work", showing its parts and PRs,
-  with no Build action. If `gh` fails to list the PRs, its error is shown,
-  no item is `merged`, and nothing is hidden. Opening a row shows the idea's text (or
+  and none has a run). A row of buttons, one per stage with its count, picks
+  the stages listed; all but `merged` at first, and the choice is kept for the
+  tab. If `gh` fails to list the PRs, its error is shown and no item is
+  `merged`. Opening a row (its address is `#/work/<key>`; a job's "Open in
+  Work" finds it by key, draft file or issue number, whatever its stage)
+  scrolls to it and shows the idea's text (or
   its issue's title and link), an editor for each part's draft that saves to
-  its file, and the actions for the stage: at `idea`, "Draft" starts a `draft`
-  job on the idea's file or the issue's number; with a draft, "Check" and
-  "Post" start those jobs on a part, and "Revise…" opens New job's revise tab
-  on the first part's issue number or key; at `posted` and `built`, "Build"
-  starts a `build` job with the default options on a posted part with no run,
-  while on a part that already has a run "Build…" opens New job's build tab on
-  that issue instead, so `force` can be ticked.
+  its file, a Close button, and the actions for the stage: at `idea`, "Draft"
+  starts a `draft` job on the idea's file or the issue's number. With a
+  draft, "Check" starts a `check` job on the part; "Revise…" opens a comment
+  box under the part and starts a `revise` job on the first part's issue
+  number or key; "Post…" asks before starting a `post` job, saying whether it
+  writes to the part's issue or opens a new one. Check, Revise and Post act on
+  the file, so with unsaved edits they save first ("Save and check"). Leaving
+  the screen, or the page, with unsaved edits asks first; and when a job
+  writes a draft that has unsaved edits open, the editor says so and offers to
+  load the new text. At `posted` and `built`, "Build…" opens the build's
+  options under the part: post (ticked: push and open the draft PR), force
+  (on a part with an earlier run) and budget, with the button saying "Build
+  and open a PR" or "Build locally". Revise and Build also have "More
+  options…", which opens New job's tab filled in.
 
 The open issues and the `factory/` PRs are not fetched on each page load:
 the server keeps a copy of them in its memory (never on disk; it goes when
@@ -571,16 +595,18 @@ the server stops), fetched with one `gh issue list` and one `gh pr list` at
 the first request that needs them, again when a `post` or `build` job ends,
 and on "Refresh from GitHub" (`POST /api/github/refresh`), with no timer.
 When `gh` fails, the copy keeps the lists it last had and records the error.
-The Ideas and Work screens listen on `GET /api/github/events` while open and
-reload their lists each time the copy changes.
+The Work screen listens on `GET /api/github/events` while open and reloads
+its list each time the copy changes.
 
 The API, all under the token:
 
 | Route                         | What it does                                                                 |
 | ----------------------------- | ---------------------------------------------------------------------------- |
-| `GET /api/jobs`               | the jobs                                                                     |
+| `GET /api/jobs`               | the jobs, each with `ref` (what Work finds its piece of work by) and `commandLine` (the same command at a terminal) |
+| `DELETE /api/jobs`            | remove the jobs that have ended: `{ cleared }`                               |
 | `POST /api/jobs`              | `{ command, target, comment?, opts? }`: start a job; 400 for input `zymase` would reject, 409 while a job writing the same files runs (a draft or revise of the same draft, a build of the same issue) |
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
+| `POST /api/jobs/:id/stop`     | stop a running or waiting job, which ends with exit code 130; 409 once it has ended |
 | `POST /api/jobs/:id/answers`  | `{ answers: string[] }` or `{ confirm: boolean }`; 409 when the job is not waiting |
 | `GET /api/packets`            | the drafts, with their title, issue, part and lint result                    |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |

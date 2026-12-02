@@ -1,25 +1,93 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, hasToken } from "./api.mjs";
+import { anyDirty } from "./dirty.mjs";
+import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
-import { Ideas } from "./Ideas.jsx";
 import { JobView } from "./JobView.jsx";
+import { failed, jobChanges, jobStatus, notice, totalCost } from "./jobs.mjs";
 import { NewJob } from "./NewJob.jsx";
+import { parseRoute, routeHash } from "./route.mjs";
 import { Work } from "./Work.jsx";
 
 /** A job's command line, as it would be typed. */
 export const jobLabel = (job) =>
   `${job.command} ${job.target.split("/").pop()}${job.comment ? ` "${job.comment}"` : ""}`;
 
-/** The app: the job list in a sidebar, and one screen beside it. */
+const LEAVE = "A draft has edits you have not saved. Leave without saving them?";
+
+const notifications = () => (typeof Notification === "undefined" ? null : Notification);
+
+/**
+ * Shows a desktop notification for each job that began waiting or ended,
+ * while the tab is hidden or out of focus; clicking one opens the job.
+ * @param {ReturnType<typeof jobChanges>} changes
+ */
+function notify(changes) {
+  const N = notifications();
+  if (N?.permission !== "granted" || !changes.length) return;
+  if (!document.hidden && document.hasFocus()) return;
+  for (const change of changes) {
+    const { title, body } = notice(change, jobLabel(change.job));
+    const n = new N(title, { body, tag: `zymase-${change.job.id}-${change.change}` });
+    n.onclick = () => {
+      window.focus();
+      window.location.hash = routeHash({ screen: "job", id: change.job.id });
+      n.close();
+    };
+  }
+}
+
+/**
+ * The app: the job list in a sidebar, and one screen beside it. The screen is
+ * the address bar's hash (route.mjs), so reloads, Back and links keep it.
+ */
 export function App() {
-  const [jobs, setJobs] = useState([]);
-  /** @type {[{ screen: string, id?: string, preset?: any, key?: string }, Function]} */
-  const [view, setView] = useState({ screen: "new" });
+  /** null until the first load */
+  const [jobs, setJobs] = useState(null);
+  const [view, setView] = useState(() => parseRoute(window.location.hash));
   const [error, setError] = useState("");
+  const [permission, setPermission] = useState(() => notifications()?.permission ?? "denied");
+  const previous = useRef(null);
+  // The hash of the screen on show, to put back when a move away is cancelled.
+  const shown = useRef(window.location.hash);
+
+  const navigate = useCallback((next, { replace = false } = {}) => {
+    const hash = routeHash(next);
+    if (replace) {
+      window.history.replaceState(null, "", hash);
+      shown.current = hash;
+      setView(next);
+    } else if (hash !== window.location.hash) window.location.hash = hash;
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === shown.current) return;
+      if (anyDirty() && !window.confirm(LEAVE)) {
+        window.history.pushState(null, "", shown.current);
+        return;
+      }
+      shown.current = window.location.hash;
+      setView(parseRoute(window.location.hash) ?? { screen: "work" });
+    };
+    const onUnload = (e) => {
+      if (!anyDirty()) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("hashchange", onHash);
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, []);
 
   const refresh = useCallback(() => {
     api("/api/jobs")
       .then((list) => {
+        if (previous.current) notify(jobChanges(previous.current, list));
+        previous.current = list;
         setJobs(list);
         setError("");
       })
@@ -32,20 +100,42 @@ export function App() {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const waiting = jobs.filter((j) => j.state === "waiting").length;
+  // With no screen in the address bar: a job waiting for you if there is one, else Work.
+  useEffect(() => {
+    if (view || (!jobs && !error)) return;
+    const waitingJob = sortJobs(jobs ?? []).find((j) => j.state === "waiting");
+    navigate(waitingJob ? { screen: "job", id: waitingJob.id } : { screen: "work" }, {
+      replace: true,
+    });
+  }, [view, jobs, error, navigate]);
+
+  const list = jobs ?? [];
+  const waiting = list.filter((j) => j.state === "waiting").length;
   useEffect(() => {
     document.title = waiting ? `(${waiting}) zymase: waiting for you` : "zymase";
   }, [waiting]);
 
-  const started = (job) => {
-    refresh();
-    setView({ screen: "job", id: job.id });
-  };
   const startJob = async (spec) => {
     const job = await api("/api/jobs", { method: "POST", body: spec });
-    started(job);
+    refresh();
+    navigate({ screen: "job", id: job.id });
     return job;
   };
+  const clearFinished = () =>
+    api("/api/jobs", { method: "DELETE" })
+      .then(refresh)
+      .catch((e) => setError(e.message));
+  const askPermission = () =>
+    notifications()
+      ?.requestPermission()
+      .then(setPermission)
+      .catch(() => {});
+
+  // Each job's id and state, so Work reloads the drafts and runs when a job waits or ends.
+  const jobsVersion = list.map((j) => `${j.id}:${j.state}`).join(",");
+  const spent = totalCost(list);
+  const finished = list.some((j) => j.state === "done");
+  const now = Date.now();
 
   if (!hasToken())
     return (
@@ -63,72 +153,83 @@ export function App() {
         <h1>zymase</h1>
         <div className="nav">
           {[
-            ["new", "New job"],
-            ["ideas", "Ideas"],
             ["work", "Work"],
+            ["new", "New job"],
           ].map(([screen, label]) => (
-            <button
-              type="button"
+            <a
               key={screen}
-              className={view.screen === screen ? "active" : ""}
-              onClick={() => setView({ screen })}
+              className={`button ${view?.screen === screen ? "active" : ""}`}
+              href={routeHash({ screen })}
             >
               {label}
-            </button>
+            </a>
           ))}
         </div>
-        {error && <p className="error">{error}</p>}
-        <h2>Jobs{waiting ? ` (${waiting} waiting)` : ""}</h2>
+        {permission === "default" && (
+          <button type="button" className="link small" onClick={askPermission}>
+            Notify me when a job waits or ends
+          </button>
+        )}
+        <ErrorNote message={error} onDismiss={() => setError("")} />
+        <div className="heading">
+          <h2>
+            Jobs{waiting ? ` (${waiting} waiting)` : ""}
+            {spent > 0 && <span className="muted"> · ${spent.toFixed(2)}</span>}
+          </h2>
+          {finished && (
+            <button type="button" className="link small" onClick={clearFinished}>
+              Clear finished
+            </button>
+          )}
+        </div>
         <ul className="jobs">
-          {sortJobs(jobs).map((job) => (
+          {sortJobs(list).map((job) => (
             <li key={job.id}>
-              <button
-                type="button"
-                className={`job ${job.state} ${view.id === job.id ? "active" : ""}`}
-                onClick={() => setView({ screen: "job", id: job.id })}
+              <a
+                href={routeHash({ screen: "job", id: job.id })}
+                className={`button job ${job.state} ${failed(job) ? "failed" : ""} ${
+                  view?.screen === "job" && view.id === job.id ? "active" : ""
+                }`}
               >
                 <span className="cmd">{jobLabel(job)}</span>
                 <span className="meta">
-                  {job.state === "waiting"
-                    ? "waiting for you"
-                    : job.state === "running"
-                      ? "running"
-                      : `exit ${job.exitCode}`}
+                  <span>{jobStatus(job, now)}</span>
                   {job.terminal && <span className={`state ${job.terminal}`}>{job.terminal}</span>}
                   {job.cost > 0 && <span> ${job.cost.toFixed(2)}</span>}
                 </span>
-              </button>
+              </a>
             </li>
           ))}
-          {!jobs.length && <li className="muted">No jobs yet.</li>}
+          {jobs && !list.length && <li className="muted">No jobs yet.</li>}
         </ul>
       </nav>
       <main className="main">
-        {view.screen === "job" && view.id && (
+        {!view && <p className="muted">Loading…</p>}
+        {view?.screen === "job" && (
           <JobView
             key={view.id}
-            job={jobs.find((j) => j.id === view.id)}
+            job={list.find((j) => j.id === view.id)}
+            loaded={jobs !== null}
             id={view.id}
-            onAnswered={refresh}
+            onChanged={refresh}
+            onStart={startJob}
           />
         )}
-        {view.screen === "new" && (
+        {view?.screen === "new" && (
           <NewJob
-            key={JSON.stringify(view.preset ?? null)}
-            preset={view.preset}
+            key={JSON.stringify([view.command ?? null, view.target ?? null])}
+            preset={view}
             onStart={startJob}
           />
         )}
-        {view.screen === "ideas" && (
-          <Ideas onStart={startJob} onOpenWork={(key) => setView({ screen: "work", key })} />
-        )}
-        {view.screen === "work" && (
+        {view?.screen === "work" && (
           <Work
-            key={view.key ?? ""}
-            initialKey={view.key}
+            openKey={view.key}
+            onOpen={(key) => navigate({ screen: "work", key })}
+            onClose={() => navigate({ screen: "work" })}
             onStart={startJob}
-            onRevise={(target) => setView({ screen: "new", preset: { command: "revise", target } })}
-            onBuild={(target) => setView({ screen: "new", preset: { command: "build", target } })}
+            onMoreOptions={(command, target) => navigate({ screen: "new", command, target })}
+            jobsVersion={jobsVersion}
           />
         )}
       </main>
