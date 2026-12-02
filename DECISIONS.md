@@ -233,3 +233,9 @@ Dec 2, 2026.
   this machine, so `.factory/bundles/` is ignored by git, and posted issues,
   PRs and comments carry no bundle ID. A GitHub issue only listed as an idea
   gets no ID; its bundle is minted when it is drafted or built.
+- **A bundle has a view of its own** (Dec 2, 2026, rjwebb/zymase#50). It
+  opens at `#/bundle/<id>` from its idea's title on the list, rather than as
+  a panel under the whole list, so it can be linked to and read without the
+  list, the stage chips and the New idea box above it. `parseRoute()` still
+  reads the old `#/bundles/<key>` and `#/work/<key>` as that view, so links
+  already shared open it; nothing writes them any more.
