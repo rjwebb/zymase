@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui`'s Work screen replaces the Packets and Runs screens. It lists
+  each piece of work once: an idea (local, or an open GitHub issue with no
+  draft) with its draft's parts and each part's latest run, at its stage
+  (idea, draft, posted or built), with the actions for that stage: Draft;
+  the draft editor, Check, Revise… and Post; and Build, which opens New job
+  for a part that already has a run. The Ideas screen's "Packets" button is
+  now "Work" and opens Work at that idea. See README.md "Web UI".
+
 - `zymase ui`'s New job screen lists the drafts in `.factory/packets/` under
   the target on the check, post, revise and build tabs (build only the posted
   ones); clicking one fills the target. The revise tab's target reads "issue

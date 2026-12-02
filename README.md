@@ -528,14 +528,27 @@ The screens:
   `zymase idea "..."` does; the local ideas with their first line and stage
   (`idea`, `draft`, or `posted #n` linking to the issue); and the open GitHub
   issues with no draft, as `zymase idea` lists them. "Draft" starts a `draft`
-  job on an idea's file or an issue's number; for an idea already drafted it
-  opens Packets instead.
-- **Packets**: the drafts in `.factory/packets/` with their issue, part and
-  lint result. A draft opens in an editor and saves to its file, and "Check",
-  "Revise…" and "Post" start those jobs on it. "Revise…" is there for every
-  draft and names its first part's issue number or key.
-- **Runs**: the runs in `.factory/runs/`, with their state, reasons, cost and
-  links to the issue and to the run branch's PRs.
+  job on an idea's file or an issue's number; for an idea already drafted
+  "Work" opens the Work screen at that idea.
+- **Work**: one row per piece of work, joining an idea to its draft and its
+  runs: each draft in `.factory/packets/` (a split's parts grouped under its
+  first part's key), with the local idea `.factory/ideas/<key>.md` it was
+  drafted from or, for `<n>.md`, issue #n; each local idea with no draft; each
+  open GitHub issue with no draft (if `gh` fails, its error is shown and the
+  rest still listed); and each run whose issue has no draft here, keyed by the
+  issue. A row shows the idea, then each part's title, issue link, part n of m
+  and lint result, and the part's latest run (state, reasons, cost and a link
+  to the run branch's PRs). Its stage is `idea` with no draft, `draft` while a
+  part has no issue, `posted` when every part is posted and none has a run,
+  and `built` once a part has a run. Opening a row shows the idea's text (or
+  its issue's title and link), an editor for each part's draft that saves to
+  its file, and the actions for the stage: at `idea`, "Draft" starts a `draft`
+  job on the idea's file or the issue's number; with a draft, "Check" and
+  "Post" start those jobs on a part, and "Revise…" opens New job's revise tab
+  on the first part's issue number or key; at `posted` and `built`, "Build"
+  starts a `build` job with the default options on a posted part with no run,
+  while on a part that already has a run "Build…" opens New job's build tab on
+  that issue instead, so `force` can be ticked.
 
 The API, all under the token:
 
