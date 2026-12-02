@@ -2,6 +2,18 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` keeps its copy of the open issues and `factory/` PRs in sync
+  with GitHub while it runs: it starts `gh webhook forward` (the
+  `cli/gh-webhook` extension) for the repository's `issues` and
+  `pull_request` events, which reach the new signed route
+  `POST /webhook/github`, so an issue opened, closed or relabelled, or a PR
+  merged or closed, shows on open Bundles screens without a reload or
+  Refresh. It needs the extension (`gh extension install cli/gh-webhook`),
+  admin rights on the repository, and no other forwarder running for it;
+  without them the copy is fetched as before (first request, after `post`
+  and `build` jobs, Refresh) and the screens show why, from the new
+  `syncError` on `GET /api/ideas` and `GET /api/prs` (README.md "Web UI").
+
 - In the web UI each bundle has a view of its own at `#/bundle/<id>` (its
   key for a bundle with no ID), opened from its idea's title on the Bundles
   list, and showing just that bundle: its ID, idea, parts, editors and

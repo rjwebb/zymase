@@ -1,6 +1,8 @@
 // @ts-check
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createGithubCache } from "../lib/ui-github.mjs";
+import { createGithubCache, startForwarder } from "../lib/ui-github.mjs";
 
 const ISSUE = { number: 3, title: "An idea", labels: [], url: "https://github.com/o/r/issues/3" };
 const PR = {
@@ -118,5 +120,98 @@ describe("the zymase ui GitHub copy", () => {
     unsubscribe();
     cache.upsertIssue({ ...ISSUE, number: 6 });
     expect(heard).toBe(5);
+  });
+});
+
+describe("the gh webhook forward child", () => {
+  /** A stand-in for node:child_process's spawn, recording its calls. */
+  function stubSpawn() {
+    /** @type {{ command: string, args: string[], child: any }[]} */
+    const spawned = [];
+    const spawn = (/** @type {string} */ command, /** @type {string[]} */ args) => {
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        killed: false,
+        kill() {
+          child.killed = true;
+          child.emit("close", null, "SIGTERM");
+          return true;
+        },
+      });
+      spawned.push({ command, args, child });
+      return child;
+    };
+    return { spawned, spawn: /** @type {any} */ (spawn) };
+  }
+  const options = {
+    repo: "o/r",
+    url: "http://127.0.0.1:4747/webhook/github",
+    secret: "s3cret",
+  };
+  const freshState = () => ({ issues: [ISSUE], prs: [PR], failing: false, calls: [] });
+
+  it("runs gh webhook forward for the repo's issues and pull_request events", () => {
+    const cache = createGithubCache(stubGh(freshState()));
+    const { spawned, spawn } = stubSpawn();
+    startForwarder({ ...options, cache, spawn });
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0].command).toBe("gh");
+    expect(spawned[0].args).toEqual([
+      "webhook",
+      "forward",
+      "--repo=o/r",
+      "--events=issues,pull_request",
+      "--url=http://127.0.0.1:4747/webhook/github",
+      "--secret=s3cret",
+    ]);
+  });
+
+  it("fetches the copy again once the child has started", () => {
+    const state = freshState();
+    const cache = createGithubCache(stubGh(state));
+    cache.refresh();
+    const { spawned, spawn } = stubSpawn();
+    startForwarder({ ...options, cache, spawn });
+    expect(state.calls.filter((c) => c[0] === "issue")).toHaveLength(1);
+    spawned[0].child.emit("spawn");
+    expect(state.calls.filter((c) => c[0] === "issue")).toHaveLength(2);
+    expect(state.calls.filter((c) => c[0] === "pr")).toHaveLength(2);
+  });
+
+  it("records a syncError, with stderr's last line, when the child exits non-zero", async () => {
+    const cache = createGithubCache(stubGh(freshState()));
+    let heard = 0;
+    cache.onChange(() => heard++);
+    const { spawned, spawn } = stubSpawn();
+    startForwarder({ ...options, cache, spawn });
+    const { child } = spawned[0];
+    child.emit("spawn");
+    const before = heard;
+    child.stderr.write("starting\nunknown command webhook for gh\n");
+    await new Promise((resolve) => setImmediate(resolve));
+    child.emit("close", 1, null);
+    expect(heard).toBe(before + 1);
+    const { syncError } = cache.issues();
+    expect(syncError).toContain("not syncing with GitHub");
+    expect(syncError).toContain("exited with code 1: unknown command webhook for gh");
+    expect(syncError).toContain("gh extension install cli/gh-webhook");
+    expect(cache.prs().syncError).toBe(syncError);
+    expect(cache.issues().issues).toEqual([ISSUE]);
+  });
+
+  it("records a syncError when gh cannot start, and none once stopped", () => {
+    const cache = createGithubCache(stubGh(freshState()));
+    const { spawned, spawn } = stubSpawn();
+    startForwarder({ ...options, cache, spawn });
+    spawned[0].child.emit("error", new Error("spawn gh ENOENT"));
+    expect(cache.issues().syncError).toContain("could not start (spawn gh ENOENT)");
+
+    const quiet = createGithubCache(stubGh(freshState()));
+    const second = stubSpawn();
+    const stop = startForwarder({ ...options, cache: quiet, spawn: second.spawn });
+    stop();
+    expect(second.spawned[0].child.killed).toBe(true);
+    expect(quiet.issues().syncError).toBeUndefined();
   });
 });

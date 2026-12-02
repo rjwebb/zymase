@@ -721,6 +721,25 @@ When `gh` fails, the copy keeps the lists it last had and records the error.
 The Bundles list and a bundle's view listen on `GET /api/github/events` while
 open and reload each time the copy changes.
 
+While it runs, `zymase ui` keeps the copy in sync with GitHub: once
+listening, it starts `gh webhook forward --repo=<owner/name>
+--events=issues,pull_request --url=http://127.0.0.1:<port>/webhook/github
+--secret=<random>`, which creates a webhook on the repository and forwards
+its deliveries to the server, and fetches the copy once more when the
+forwarder starts. An issue opened, reopened, edited or relabelled, or closed,
+deleted or transferred, and a PR opened, closed or merged, then changes the
+copy, and open pages update without a reload or Refresh. It needs:
+
+- the gh-webhook extension: `gh extension install cli/gh-webhook`;
+- admin rights on the repository, to create its webhook;
+- no other `gh webhook forward` running for the repository (GitHub allows one
+  at a time, so a second `zymase ui` on the same repository does not sync).
+
+Without them the forwarder fails, the UI works as above (fetched at the first
+request, after `post` and `build` jobs, and on Refresh), and the Bundles
+screens show a notice saying why, from `syncError` on `GET /api/ideas` and
+`GET /api/prs`. The server still listens on `127.0.0.1` only.
+
 The API, all under the token:
 
 | Route                         | What it does                                                                 |
@@ -740,6 +759,15 @@ The API, all under the token:
 | `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events (token by `?token=`): a `changed` event each time the server's copy of the issues and PRs changes |
+
+`GET /api/ideas` and `GET /api/prs` also give `syncError` when the copy is not
+kept in sync with GitHub (the forwarder could not start or has stopped).
+
+One route takes no token, as GitHub cannot send it:
+
+| Route                         | What it does                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `POST /webhook/github`        | a delivery from `gh webhook forward`, signed in `X-Hub-Signature-256` (`sha256=` and the HMAC-SHA256 of the body with the secret made at each start), else 401 before anything is read; `issues` and `pull_request` events change the copy, `ping` and other events are ignored; 204, or 400 for a malformed body |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with

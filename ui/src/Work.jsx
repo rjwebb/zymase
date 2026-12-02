@@ -659,6 +659,8 @@ function useSources(jobsVersion) {
           runs,
           prs: prList.prs,
           prsError: prList.prsError,
+          // Why the server's copy is not kept in sync with GitHub (the forwarder is not running).
+          syncError: ideas.syncError ?? prList.syncError,
           records,
         });
         setError("");
@@ -687,6 +689,11 @@ function SourceErrors({ sources, error, setError }) {
       <ErrorNote message={error} onDismiss={() => setError("")} />
       <ErrorNote message={sources?.ideas.issuesError} />
       <ErrorNote message={sources?.prsError} />
+      {sources?.syncError && (
+        <p className="sync note" role="status">
+          {sources.syncError}
+        </p>
+      )}
     </>
   );
 }

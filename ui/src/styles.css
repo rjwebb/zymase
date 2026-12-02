@@ -383,6 +383,10 @@ a.job {
 .note > span {
   flex: 1;
 }
+/* The GitHub copy is not kept in sync live: a warning, not an error. */
+.sync.note {
+  color: var(--wait);
+}
 button.dismiss {
   border: none;
   padding: 0 0.3rem;
