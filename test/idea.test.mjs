@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -11,7 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { renderDraft } from "../lib/packet.mjs";
+import { bundleOf } from "../lib/bundle.mjs";
+import { listIdeas, renderDraft, writeIdea } from "../lib/packet.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
 /** The open issues the fake gh lists: #1 is drafted here, #2 is labelled factory, #3 is an idea. */
@@ -117,7 +119,9 @@ esac
     const r = await idea("Add a dark mode!");
     expect(r.code).toBe(0);
     const file = path.join(checkout, ".factory", "ideas", "add-a-dark-mode.md");
-    expect(readFileSync(file, "utf8")).toBe("Add a dark mode!\n");
+    const id = bundleOf(readFileSync(file, "utf8"));
+    expect(readFileSync(file, "utf8")).toBe(`Add a dark mode!\n\n<!-- zymase-bundle ${id} -->\n`);
+    expect(r.out).toContain(`bundle: ${id}`);
     expect(r.out).toContain(path.join(".factory", "ideas", "add-a-dark-mode.md"));
     expect(r.out).toContain("zymase draft .factory/ideas/add-a-dark-mode.md");
     expect(ghCalls()).toEqual([]);
@@ -126,13 +130,15 @@ esac
   it("exits 1 for an idea that exists, unless --force is given", async () => {
     fakeGh(true);
     const file = path.join(checkout, ".factory", "ideas", "add-a-dark-mode.md");
+    const before = readFileSync(file, "utf8");
+    const id = bundleOf(before);
     const again = await idea("add a dark mode");
     expect(again.code).toBe(1);
     expect(again.err).toContain("--force");
-    expect(readFileSync(file, "utf8")).toBe("Add a dark mode!\n");
+    expect(readFileSync(file, "utf8")).toBe(before);
     const forced = await idea("add a dark mode", { force: true });
     expect(forced.code).toBe(0);
-    expect(readFileSync(file, "utf8")).toBe("add a dark mode\n");
+    expect(readFileSync(file, "utf8")).toBe(`add a dark mode\n\n<!-- zymase-bundle ${id} -->\n`);
   });
 
   it("lists the local ideas with their stage, then only the issues with no draft", async () => {
@@ -174,5 +180,53 @@ esac
     expect(r.out).toContain("add-a-dark-mode");
     expect(r.out).not.toContain("Someone else's idea");
     expect(r.err).toMatch(/gh/);
+  });
+});
+
+describe("writeIdea", () => {
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+  /** @type {string} */
+  let root;
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "zymase-write-idea-"));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("ends the idea with its bundle line, and writes the bundle record naming the idea", () => {
+    const { file, written, bundle } = writeIdea(root, "add a dark mode");
+    expect(written).toBe(true);
+    const text = readFileSync(file, "utf8");
+    const last = text.trimEnd().split("\n").at(-1) ?? "";
+    const id = last.match(new RegExp(`^<!-- zymase-bundle (${UUID.source}) -->$`))?.[1];
+    expect(id).toBeTruthy();
+    expect(bundle).toBe(id);
+    const record = JSON.parse(
+      readFileSync(path.join(root, ".factory", "bundles", `${id}.json`), "utf8"),
+    );
+    expect(record).toMatchObject({
+      id,
+      idea: { file: path.join(".factory", "ideas", "add-a-dark-mode.md") },
+      packets: [],
+      prs: [],
+    });
+    expect(typeof record.created).toBe("string");
+  });
+
+  it("lists the idea's first line as its title, with its bundle", () => {
+    const { bundle } = writeIdea(root, "add a dark mode\n\nso it is easy on the eyes");
+    const { local } = listIdeas(root, []);
+    expect(local).toHaveLength(1);
+    expect(local[0]).toMatchObject({ title: "add a dark mode", bundle });
+  });
+
+  it("keeps the bundle ID when --force writes over an idea that has one", () => {
+    const first = writeIdea(root, "add a dark mode");
+    const forced = writeIdea(root, "add a DARK mode", true);
+    expect(forced.written).toBe(true);
+    expect(forced.bundle).toBe(first.bundle);
+    expect(readFileSync(forced.file, "utf8")).toBe(
+      `add a DARK mode\n\n<!-- zymase-bundle ${first.bundle} -->\n`,
+    );
+    expect(readdirSync(path.join(root, ".factory", "bundles"))).toEqual([`${first.bundle}.json`]);
   });
 });

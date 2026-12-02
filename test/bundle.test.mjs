@@ -1,0 +1,115 @@
+// @ts-check
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  addToBundle,
+  bundleFile,
+  bundleForIssue,
+  bundleLine,
+  bundleOf,
+  createBundle,
+  isBundleId,
+  listBundles,
+  newBundleId,
+  readBundle,
+  withoutBundleLine,
+} from "../lib/bundle.mjs";
+
+describe("bundle records", () => {
+  /** @type {string} */
+  let root;
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "zymase-bundle-"));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("mints UUIDs, each its own", () => {
+    const a = newBundleId();
+    expect(isBundleId(a)).toBe(true);
+    expect(newBundleId()).not.toBe(a);
+  });
+
+  it("creates a record with every list empty, and reads it back", () => {
+    const bundle = createBundle(root, { idea: { file: ".factory/ideas/x.md" } });
+    expect(isBundleId(bundle.id)).toBe(true);
+    const file = bundleFile(root, bundle.id);
+    expect(file).toBe(path.join(root, ".factory", "bundles", `${bundle.id}.json`));
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      id: bundle.id,
+      created: bundle.created,
+      idea: { file: ".factory/ideas/x.md" },
+      packets: [],
+      issues: [],
+      logs: [],
+      images: [],
+      runs: [],
+      branches: [],
+      worktrees: [],
+      prs: [],
+    });
+    expect(readBundle(root, bundle.id)).toEqual(bundle);
+    const given = newBundleId();
+    expect(createBundle(root, { id: given, idea: { issue: 7 } }).id).toBe(given);
+  });
+
+  it("reads a missing or malformed record as null, and lists only those it can read", () => {
+    expect(readBundle(root, newBundleId())).toBeNull();
+    expect(readBundle(root, "../escape")).toBeNull();
+    expect(() => bundleFile(root, "../escape")).toThrow();
+    const good = createBundle(root, { idea: { description: "add a dark mode" } });
+    const bad = newBundleId();
+    writeFileSync(bundleFile(root, bad), "{ not json");
+    expect(readBundle(root, bad)).toBeNull();
+    expect(listBundles(root).map((b) => b.id)).toEqual([good.id]);
+    expect(listBundles(mkdtempSync(path.join(tmpdir(), "zymase-bundle-none-")))).toEqual([]);
+  });
+
+  it("adds a value to a list once, creating the record when it is missing", () => {
+    const id = newBundleId();
+    addToBundle(root, id, "packets", ".factory/packets/x.md");
+    addToBundle(root, id, "packets", ".factory/packets/x.md");
+    addToBundle(root, id, "prs", 12);
+    const bundle = readBundle(root, id);
+    expect(bundle?.packets).toEqual([".factory/packets/x.md"]);
+    expect(bundle?.prs).toEqual([12]);
+    expect(bundle?.idea).toBeNull();
+  });
+
+  it("finds the bundle an issue belongs to", () => {
+    mkdirSync(path.join(root, ".factory", "bundles"), { recursive: true });
+    const fromIssue = createBundle(root, { idea: { issue: 5 } });
+    const fromIdea = createBundle(root, { idea: { file: ".factory/ideas/y.md" } });
+    addToBundle(root, fromIdea.id, "issues", 9);
+    expect(bundleForIssue(root, 5)).toBe(fromIssue.id);
+    expect(bundleForIssue(root, 9)).toBe(fromIdea.id);
+    expect(bundleForIssue(root, 6)).toBeNull();
+  });
+});
+
+describe("bundle lines", () => {
+  const id = "0b9a3c1e-4f5d-4a6b-8c7d-9e0f1a2b3c4d";
+
+  it("stamps and reads an ID", () => {
+    expect(bundleLine(id)).toBe(`<!-- zymase-bundle ${id} -->`);
+    expect(bundleOf(`add a dark mode\n\n${bundleLine(id)}\n`)).toBe(id);
+    expect(bundleOf("add a dark mode\n")).toBeNull();
+    expect(bundleOf("<!-- zymase-bundle not-an-id -->\n")).toBeNull();
+  });
+
+  it("strips the line, and the blank lines it leaves at the end", () => {
+    expect(withoutBundleLine(`add a dark mode\n\n${bundleLine(id)}\n`)).toBe("add a dark mode\n");
+    expect(withoutBundleLine("add a dark mode\n\n")).toBe("add a dark mode\n\n");
+  });
+
+  it("ignores a line inside a code fence", () => {
+    const fenced = `an example:\n\n\`\`\`\n${bundleLine(id)}\n\`\`\`\n`;
+    expect(bundleOf(fenced)).toBeNull();
+    expect(withoutBundleLine(fenced)).toBe(fenced);
+    const other = "1b9a3c1e-4f5d-4a6b-8c7d-9e0f1a2b3c4d";
+    const both = `${fenced}\n${bundleLine(other)}\n`;
+    expect(bundleOf(both)).toBe(other);
+    expect(withoutBundleLine(both)).toBe(fenced);
+  });
+});
