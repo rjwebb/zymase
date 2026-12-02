@@ -25,6 +25,10 @@
 - In the web UI's Markdown, HTML comments (a draft's `factory-packet` marker)
   are hidden, and section headings are bold again.
 
+- When `gh webhook forward` fails, the web UI's "not syncing with GitHub"
+  message gives gh's `Error:` line, not the last line of the usage gh prints
+  after it.
+
 - `zymase ui` keeps its copy of the open issues and `factory/` PRs in sync
   with GitHub: it runs `gh webhook forward` for the `issues` and
   `pull_request` events, which forwards the deliveries to a new
