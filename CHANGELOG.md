@@ -2,6 +2,16 @@
 
 ## 0.3.0 (unreleased)
 
+- Each bundle now has its own ID, a UUID, and a local record,
+  `.factory/bundles/<id>.json` (`lib/bundle.mjs`), listing its idea and what
+  is made from it. `zymase idea "…"` and the Bundles screen's New idea box
+  mint it: the idea file ends with `<!-- zymase-bundle <id> -->`, `zymase
+  idea` prints the ID, and `--force` over an idea keeps its ID. The idea's
+  title, the text `draft` works from and `GET /api/ideas`'s `text` leave the
+  line out; `GET /api/ideas` and `POST /api/ideas` give the `bundle`.
+  `.factory/bundles/` is ignored by git, and nothing about bundles is
+  written to GitHub (README.md "Writing task packets").
+
 - An idea with its packets (one, or the parts of a split from `draft` or a
   later `revise`), their issues, build runs and PRs is now called a
   **bundle** (README.md "Writing task packets"). `zymase ui`'s Work screen is

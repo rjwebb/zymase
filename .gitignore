@@ -6,6 +6,7 @@ coverage/
 .factory/packets/
 .factory/ideas/
 .factory/runs/
+.factory/bundles/
 .pnpm-store/
 ui/dist/
 ui/dist.*/

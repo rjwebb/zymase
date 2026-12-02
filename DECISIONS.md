@@ -220,3 +220,16 @@ Dec 2, 2026.
   and `result.json` were called its bundle of evidence in the code, so "bundle"
   would have had two meanings. The comments and the test say "evidence"; the text a run writes
   is unchanged.
+- **A bundle is a record file and an ID on each local artifact.** Each bundle
+  has a UUID, minted when zymase makes its first artifact (for a local idea,
+  `zymase idea`), and a record of its own, `.factory/bundles/<id>.json`, that
+  lists its idea, packets, issues, logs, images, runs, branches, worktrees
+  and PRs. The record is the index; the ID stamped on each local artifact
+  (an idea file's last line is `<!-- zymase-bundle <id> -->`, which readers
+  strip so the first line stays the title) lets any artifact name its bundle
+  without a search. A file per bundle, rather than one index, keeps writes to
+  different bundles apart.
+- **Bundles are local only.** The point of the ID is to link artifacts on
+  this machine, so `.factory/bundles/` is ignored by git, and posted issues,
+  PRs and comments carry no bundle ID. A GitHub issue only listed as an idea
+  gets no ID; its bundle is minted when it is drafted or built.

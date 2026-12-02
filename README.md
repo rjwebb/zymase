@@ -316,6 +316,33 @@ issues they are posted as, their build runs and their PRs. It is keyed by its
 draft's key, part 1's file name without `.md` (for an issue's draft, the
 issue number). The web UI's Bundles screen lists one row per bundle.
 
+Each bundle also has an ID of its own, a UUID, minted when zymase makes the
+bundle's first artifact; for a local idea that is `zymase idea` (or the
+Bundles screen's New idea box). The ID links the bundle's artifacts together,
+and its record is a file of its own, `.factory/bundles/<id>.json`:
+
+```json
+{
+  "id": "<uuid>",
+  "created": "<ISO time>",
+  "idea": { "file": ".factory/ideas/add-a-dark-mode.md" },
+  "packets": [], "issues": [], "logs": [], "images": [],
+  "runs": [], "branches": [], "worktrees": [], "prs": []
+}
+```
+
+`idea` is what the bundle grew from: `{ "file" }` for a local idea file,
+`{ "issue" }` for a GitHub issue, or `{ "description" }` for a description
+given on the command line. The lists name the bundle's packets, the issues
+they are posted as, the drafting sessions' logs, the issues' images, the build
+runs, their branches and worktrees, and the PRs, each once. Each local
+artifact also carries the ID, so it can name its bundle: an idea file's last
+line is `<!-- zymase-bundle <id> -->`, and whatever reads the idea (its title,
+the description `draft` works from, the web UI) leaves that line out.
+Bundles are local: `.factory/bundles/` is ignored by git, and nothing about a
+bundle, its ID included, is written to GitHub. A GitHub issue listed as an
+idea gets no ID until it is drafted or built.
+
 ```sh
 pnpm exec zymase idea "add a dark mode"       # write an idea down: .factory/ideas/add-a-dark-mode.md
 pnpm exec zymase idea                         # list the ideas, local and on GitHub
@@ -348,13 +375,17 @@ manager has no entry in `PACKAGE_MANAGERS`.
 `idea` starts no session. Given a description, it writes the text to
 `.factory/ideas/<key>.md`, the key being the one a draft from that description
 would get (lowercased, other characters than letters and digits made `-`, the
-first six words), prints the file and the next step
+first six words), followed by a blank line and the bundle line
+`<!-- zymase-bundle <id> -->`. It mints the bundle's ID, writes its record
+`.factory/bundles/<id>.json` with `idea: { "file": ".factory/ideas/<key>.md" }`,
+prints the file, the bundle's ID and the next step
 (`zymase draft .factory/ideas/<key>.md`), and makes no `gh` call. If that file
-exists it exits 1, unless `--force` is given. Ideas are local: `.factory/ideas/`
-is ignored by git, as `.factory/packets/` is.
+exists it exits 1, unless `--force` is given; writing over an idea that has a
+bundle line keeps its ID. Ideas are local: `.factory/ideas/` is ignored by git,
+as `.factory/packets/` is.
 
 With no description, `idea` lists each local idea with its first line and its
-stage: `idea` while there is no `.factory/packets/<key>.md`, `draft` while
+stage (the bundle line is never the first line): `idea` while there is no `.factory/packets/<key>.md`, `draft` while
 that draft's marker names no issue, and `posted #<n>` once it does. Then it
 lists the repository's open GitHub issues that have no draft, from one
 `gh issue list --state open --limit 200` call, each with its number, title and
@@ -365,7 +396,7 @@ from another checkout. Closed issues are not listed. When the `gh` call fails,
 `idea` warns on stderr, lists the local ideas alone and still exits 0.
 
 `draft` given the path of an existing `.md` file under `.factory/ideas/` drafts
-from the file's text and files the draft under the file's name, so
+from the file's text, without its bundle line, and files the draft under the file's name, so
 `.factory/ideas/<key>.md` is drafted to `.factory/packets/<key>.md` and its
 stage is read from that draft. The idea file is kept after drafting and
 posting. Any other target is an issue number or a description, as before.
@@ -639,8 +670,8 @@ The API, all under the token:
 | `GET /api/packets`            | the drafts, with their title, issue, part and lint result                    |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first                                |
-| `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
-| `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does; 400 for empty text, 409 when the file exists and `force` is not given |
+| `GET /api/ideas`              | `{ local, issues, issuesError? }`: the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null) and stage (`idea`, `draft`, or `posted` with its `issue`), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
+| `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
 | `GET /api/prs`                | `{ prs, prsError? }`: the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events (token by `?token=`): a `changed` event each time the server's copy of the issues and PRs changes |

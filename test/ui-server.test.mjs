@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { bundleLine, isBundleId } from "../lib/bundle.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -298,25 +299,31 @@ describe("the zymase ui ideas routes", () => {
     const { root, request } = ideasSetup(workingGh);
     const made = await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
     expect(made.status).toBe(201);
-    expect(await made.json()).toMatchObject({
+    const madeBody = await made.json();
+    expect(madeBody).toMatchObject({
       file: "add-a-dark-mode.md",
       path: path.join(".factory", "ideas", "add-a-dark-mode.md"),
+      text: "Add a dark mode\n",
     });
+    const id = madeBody.bundle;
+    expect(isBundleId(id)).toBe(true);
     const file = path.join(root, ".factory", "ideas", "add-a-dark-mode.md");
-    expect(readFileSync(file, "utf8")).toBe("Add a dark mode\n");
+    expect(readFileSync(file, "utf8")).toBe(`Add a dark mode\n\n${bundleLine(id)}\n`);
+    expect(existsSync(path.join(root, ".factory", "bundles", `${id}.json`))).toBe(true);
 
     const repeat = await request("/api/ideas", {
       method: "POST",
       body: { text: "add a DARK mode" },
     });
     expect(repeat.status).toBe(409);
-    expect(readFileSync(file, "utf8")).toBe("Add a dark mode\n");
+    expect(readFileSync(file, "utf8")).toBe(`Add a dark mode\n\n${bundleLine(id)}\n`);
     const forced = await request("/api/ideas", {
       method: "POST",
       body: { text: "add a DARK mode", force: true },
     });
     expect(forced.status).toBe(201);
-    expect(readFileSync(file, "utf8")).toBe("add a DARK mode\n");
+    expect((await forced.json()).bundle).toBe(id);
+    expect(readFileSync(file, "utf8")).toBe(`add a DARK mode\n\n${bundleLine(id)}\n`);
 
     const empty = await request("/api/ideas", { method: "POST", body: { text: "  " } });
     expect(empty.status).toBe(400);
@@ -327,7 +334,11 @@ describe("the zymase ui ideas routes", () => {
 
   it("lists the local ideas with their stage, and the issues with no draft", async () => {
     const { root, request } = ideasSetup(workingGh);
-    await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+    const made = await request("/api/ideas", {
+      method: "POST",
+      body: { text: "Add a dark mode" },
+    });
+    const { bundle } = await made.json();
     const packets = path.join(root, ".factory", "packets");
     mkdirSync(packets, { recursive: true });
     writeFileSync(
@@ -344,9 +355,12 @@ describe("the zymase ui ideas routes", () => {
         path: path.join(".factory", "ideas", "add-a-dark-mode.md"),
         title: "Add a dark mode",
         text: "Add a dark mode\n",
+        bundle,
         stage: "idea",
       },
     ]);
+    expect(isBundleId(bundle)).toBe(true);
+    expect(listed.local[0].text).not.toContain("zymase-bundle");
     // #1 has a draft here, and #2 is labelled factory with none.
     expect(listed.issues).toEqual([
       { number: 3, title: "An idea", url: "https://github.com/o/r/issues/3" },
