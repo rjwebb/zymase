@@ -18,6 +18,15 @@
   and every part of a split) with a footer saying the issue was drafted with
   zymase by a Claude Code session. The footer is added once, at post time;
   draft files are unchanged. See README.md "Writing task packets".
+- `zymase idea "<description>"` writes an idea down in
+  `.factory/ideas/<key>.md` (ignored by git) without starting a session, and
+  `zymase idea` lists the local ideas with their stage (idea, draft or
+  posted #<n>), then the open GitHub issues that have no draft (no
+  `.factory/packets/<n>.md` and no `factory` label). `zymase draft
+  .factory/ideas/<key>.md` drafts from an idea file into
+  `.factory/packets/<key>.md`. `lib/packet.mjs` exports `draftKey`,
+  `ideaStage` and `listIdeas`. Drafts from an issue number or a description
+  keep the keys they had. See README.md "Writing task packets".
 
 ## 0.2.0
 

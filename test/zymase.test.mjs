@@ -62,6 +62,19 @@ describe("the zymase command", () => {
     expect(r.stdout).toMatch(/^ +ui\b.*\S {2,}\S/m);
   });
 
+  it("lists the idea subcommand", () => {
+    const r = cli("--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^ +idea\b.*\S {2,}\S/m);
+  });
+
+  it("lists idea's options", () => {
+    const r = cli("idea", "--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Usage: zymase idea");
+    expect(r.stdout).toContain("--force");
+  });
+
   it("lists ui's options", () => {
     const r = cli("ui", "--help");
     expect(r.status).toBe(0);

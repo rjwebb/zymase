@@ -3,6 +3,7 @@
 /**
  * The zymase command: one program with a subcommand for each job.
  *
+ *   zymase idea [description]          write an idea down, or list the ideas (lib/packet-command.mjs)
  *   zymase draft <target>              draft a task packet (lib/packet-command.mjs)
  *   zymase revise <issue> <comment>    revise an issue's draft with a comment
  *   zymase check <target>              lint an issue's packet or a draft file
@@ -27,7 +28,7 @@ import { terminalIo } from "../lib/io.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
 /**
- * Runs a draft, revise, check or post at the terminal and ends the process
+ * Runs an idea, draft, revise, check or post at the terminal and ends the process
  * with the exit code it returns.
  * @param {Parameters<typeof packetCommand>[0]} parsed
  */
@@ -61,8 +62,8 @@ const program = new Command("zymase")
   .description(
     "A factory station. `zymase build` works one GitHub issue, written as a task packet " +
       "(.github/ISSUE_TEMPLATE/factory.yml), in one headless Claude Code session, and " +
-      "`zymase draft`, `revise`, `check` and `post` help write those packets. Drafts go to " +
-      ".factory/packets/; nothing is posted to GitHub until `post`. An issue that holds several " +
+      "`zymase idea`, `draft`, `revise`, `check` and `post` help write those packets. Ideas go " +
+      "to .factory/ideas/ and drafts to .factory/packets/; nothing is posted to GitHub until `post`. An issue that holds several " +
       "independent changes is split into one packet per change (part n in <key>-<n>.md), and " +
       "`post` posts every part of a split after asking, or with --yes. `zymase ui` serves a " +
       "local web app that runs the other subcommands, streams their output and takes answers " +
@@ -84,11 +85,35 @@ const budgetOption = () =>
 const askOption = () =>
   new Option("--no-ask", "print the questions instead of asking them at the terminal");
 program
-  .command("draft")
-  .summary("draft a packet from an issue number or a description")
+  .command("idea")
+  .summary("write an idea down, or list the ideas not yet drafted")
   .description(
-    "Draft a packet from an issue number (123 or #123), or for a new issue from a description " +
-      "in quotes. One headless Claude Code session reads the code, specs and history, fills every " +
+    "Work goes from an idea to a draft (zymase draft) to an issue labelled factory (zymase " +
+      'post). With a "description" in quotes, write it to .factory/ideas/<slug>.md, start no ' +
+      "session and call no gh, and print the next step, zymase draft .factory/ideas/<slug>.md. " +
+      "With none, list each local idea with its first line and its stage (idea, draft or " +
+      "posted #<n>), then the repository's open GitHub issues that have no draft: no " +
+      ".factory/packets/<n>.md and no factory label, since an issue labelled factory was " +
+      "drafted and posted, maybe from another checkout. When gh fails, the local ideas are " +
+      "listed alone.",
+  )
+  .addArgument(
+    new Argument("[description]", "the idea, in quotes").argParser((value) => {
+      if (!value.trim()) throw new InvalidArgumentError("The description is empty.");
+      return value;
+    }),
+  )
+  .option("--force", "write over an existing idea file")
+  .action((description, opts) =>
+    runPacketCommand({ command: "idea", target: description ?? "", comment: "", opts }),
+  );
+program
+  .command("draft")
+  .summary("draft a packet from an issue number, an idea file or a description")
+  .description(
+    "Draft a packet from an issue number (123 or #123), from an idea file " +
+      "(.factory/ideas/<slug>.md, written by zymase idea; the draft is filed under the same " +
+      "slug), or for a new issue from a description in quotes. One headless Claude Code session reads the code, specs and history, fills every " +
       "section, runs the Reproduction it proposes, and lists the decisions it guessed at as " +
       "questions. The draft goes to .factory/packets/<issue or slug>.md. At a terminal, each " +
       "question is asked in turn (Enter keeps the guess) and the session revises the draft with " +
@@ -97,7 +122,10 @@ program
       "part n to <key>-<n>.md. At a terminal you are asked whether to keep the split (Enter keeps " +
       "it; a no merges the parts into one packet); with --no-ask the split is kept.",
   )
-  .argument("<target>", 'an issue number (123 or #123) or a "description" of a new issue')
+  .argument(
+    "<target>",
+    'an issue number (123 or #123), an idea file, or a "description" of a new issue',
+  )
   .addOption(modelOption())
   .addOption(budgetOption())
   .option("--force", "overwrite an existing draft")
