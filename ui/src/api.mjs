@@ -5,20 +5,57 @@
  */
 
 /**
- * Calls the API and resolves with its JSON; rejects with the API's error.
+ * Calls the API and resolves with its JSON; rejects with the API's error. A
+ * FormData body is sent as multipart, with the content type fetch gives it;
+ * any other body as JSON.
  * @param {string} path
  * @param {{ method?: string, body?: any }} [init]
  */
 export async function api(path, { method = "GET", body } = {}) {
+  const form = typeof FormData !== "undefined" && body instanceof FormData;
   const res = await fetch(path, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers: body === undefined || form ? {} : { "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error ?? `${res.status} ${res.statusText}`);
   return data;
 }
+
+/**
+ * An idea's or a draft's image list, `{ name, url }` each.
+ * @typedef {{ name: string, url: string }[]} ImageList
+ */
+
+/**
+ * Uploads `files` as the `image` fields of a multipart POST to `path` (an
+ * idea's or a draft's images route); resolves with the images now there.
+ * @param {string} path
+ * @param {Iterable<File>} files
+ * @returns {Promise<ImageList>}
+ */
+export async function upload(path, files) {
+  const body = new FormData();
+  for (const file of files) body.append("image", file);
+  return (await api(path, { method: "POST", body })).images;
+}
+
+/**
+ * The images route of a local idea's file or a draft's file.
+ * @param {"ideas" | "packets"} kind
+ * @param {string} file
+ */
+export const imagesPath = (kind, file) => `/api/${kind}/${encodeURIComponent(file)}/images`;
+
+/**
+ * The URL an `<img>` shows an image from: its URL from the list, with
+ * `version` added so a re-added `image-1.png` is not shown from the cache.
+ * The API needs no token, so the URL is all the request needs.
+ * @param {string} url
+ * @param {number} version
+ */
+export const imageUrl = (url, version) => `${url}?v=${version}`;
 
 /**
  * The URL of a job's event stream.

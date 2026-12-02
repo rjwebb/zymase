@@ -5,6 +5,7 @@ import {
   bundlesAt,
   DEFAULT_STAGES,
   findBundle,
+  imagesFromIssue,
   listedBundles,
   prsUrl,
   STAGES,
@@ -50,6 +51,16 @@ const noIdeas = { local: [], issues: [] };
 /** @param {string} key @param {any[]} items */
 const find = (key, items) => items.find((item) => item.key === key);
 
+describe("imagesFromIssue", () => {
+  it("names the issue of a draft of an issue, and null for a draft of an idea", () => {
+    expect(imagesFromIssue("12.md")).toBe(12);
+    expect(imagesFromIssue("12-2.md")).toBe(12);
+    expect(imagesFromIssue("some-idea.md")).toBeNull();
+    expect(imagesFromIssue("some-idea-2.md")).toBeNull();
+    expect(imagesFromIssue("fix-404.md")).toBeNull();
+  });
+});
+
 describe("bundles", () => {
   it("lists a local idea with no draft at stage idea, keyed by its file name", () => {
     const items = bundles({
@@ -68,6 +79,32 @@ describe("bundles", () => {
       },
       parts: [],
     });
+  });
+
+  it("carries the image counts of a local idea and each draft, 0 when not given", () => {
+    const items = bundles({
+      ideas: {
+        local: [{ ...local("add-a-flag.md", "Add a flag", "draft"), images: 2 }],
+        issues: [],
+      },
+      packets: [
+        { ...packet({ file: "add-a-flag.md", part: 1, of: 2 }), images: 3 },
+        packet({ file: "add-a-flag-2.md", part: 2, of: 2 }),
+      ],
+      runs: [],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].idea).toMatchObject({ kind: "local", images: 2 });
+    expect(items[0].parts.map((p) => [p.file, p.images])).toEqual([
+      ["add-a-flag.md", 3],
+      ["add-a-flag-2.md", 0],
+    ]);
+    const bare = bundles({
+      ideas: { local: [local("x.md", "X")], issues: [] },
+      packets: [],
+      runs: [],
+    });
+    expect(bare[0].idea).toMatchObject({ images: 0 });
   });
 
   it("lists an open GitHub issue with no draft at stage idea, keyed by its number", () => {

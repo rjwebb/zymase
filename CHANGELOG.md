@@ -2,6 +2,19 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI, images can be uploaded to a local idea and to a draft, and
+  viewed and removed there: "New idea" has a file input, a bundle's view
+  shows the idea's and each open part's images as thumbnails with Remove and
+  "Add images", and the list shows a local idea's image count. They are kept
+  in `.factory/ideas/<key>.images/` and `.factory/packets/<key>.images/` and
+  are references for draft and revise only, not uploaded to GitHub, as the
+  screen says beside each upload. A draft of a GitHub issue takes no uploads;
+  its images are shown read-only. New routes: `GET` and `POST
+  /api/ideas/:file/images`, `GET` and `DELETE /api/ideas/:file/images/:name`,
+  and the same under `/api/packets/:file/images`; `GET /api/ideas` and `GET
+  /api/packets` give each idea's and draft's `images` count (README.md "Web
+  UI").
+
 - `zymase ui` keeps its copy of the open issues and `factory/` PRs in sync
   with GitHub: it runs `gh webhook forward` for the `issues` and
   `pull_request` events, which forwards the deliveries to a new

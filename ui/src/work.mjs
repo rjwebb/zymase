@@ -30,7 +30,7 @@ import { reviseTarget } from "./targets.mjs";
 /**
  * GET /api/ideas's response.
  * @typedef {{
- *   local: { file: string, path: string, title: string, text: string, stage: string, issue?: number, bundle?: string | null }[],
+ *   local: { file: string, path: string, title: string, text: string, stage: string, issue?: number, bundle?: string | null, images?: number }[],
  *   issues: { number: number, title: string, url: string }[],
  *   issuesError?: string,
  * }} Ideas
@@ -38,7 +38,7 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * A draft as GET /api/packets returns it, with its bundle ID (or null).
- * @typedef {import("./targets.mjs").Packet & { bundle?: string | null }} DraftPacket
+ * @typedef {import("./targets.mjs").Packet & { bundle?: string | null, images?: number }} DraftPacket
  */
 
 /**
@@ -65,8 +65,9 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
- * A bundle's idea: a local idea file, or the GitHub issue the draft came from.
- * @typedef {{ kind: "local", file: string, path: string, title: string, text: string }
+ * A bundle's idea: a local idea file (with the count of its images), or the
+ * GitHub issue the draft came from.
+ * @typedef {{ kind: "local", file: string, path: string, title: string, text: string, images: number }
  *   | { kind: "issue", number: number, title: string | null, url: string | null }} Idea
  */
 
@@ -89,6 +90,7 @@ import { reviseTarget } from "./targets.mjs";
  *   lint: { missing: string[], warnings: string[] } | null,
  *   run: PartRun | null,
  *   pr: { number: number, url: string, state: string } | null,
+ *   images: number,
  * }} Part
  */
 
@@ -100,6 +102,18 @@ import { reviseTarget } from "./targets.mjs";
  * @typedef {{ key: string, id: string | null, idea: Idea | null, parts: Part[], stage: Stage,
  *   archived: string | null }} Bundle
  */
+
+/**
+ * The issue a draft of a GitHub issue (`<n>.md` or `<n>-<m>.md`) belongs to,
+ * whose images come from the issue, so it takes no uploads (as
+ * localImagesAllowed in lib/packet.mjs); null for any other draft.
+ * @param {string} file
+ * @returns {number | null}
+ */
+export function imagesFromIssue(file) {
+  const m = /^(\d+)(-\d+)?\.md$/.exec(file);
+  return m ? Number(m[1]) : null;
+}
 
 /**
  * The pull requests from a run's branch, on GitHub: a search for `is:pr head:<branch>`.
@@ -199,6 +213,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
     path: idea.path,
     title: idea.title,
     text: idea.text,
+    images: idea.images ?? 0,
   });
 
   /** @param {number} number @returns {Idea} */
@@ -271,6 +286,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       lint: { missing: p.missing ?? [], warnings: p.warnings ?? [] },
       run: run ? partRun(run) : null,
       pr: null,
+      images: p.images ?? 0,
     };
     runOf.set(part, run);
     const bundle = bundleAt(id ?? key, id);
@@ -340,6 +356,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       lint: null,
       run: partRun(run),
       pr: null,
+      images: 0,
     };
     runOf.set(part, run);
     return part;
