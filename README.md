@@ -520,7 +520,10 @@ The screens:
   with the default picked out. `--no-ask` (the "ask" box) prints the questions
   instead, as at the terminal.
 - **New job**: a tab per subcommand, with the arguments and options of
-  `zymase <subcommand> --help`.
+  `zymase <subcommand> --help`. The check, post, revise and build tabs list
+  the drafts in `.factory/packets/` they can act on (build only the posted
+  ones), with each one's file, title, issue and part; clicking one fills the
+  target, which can still be typed.
 - **Ideas**: a box that adds a local idea to `.factory/ideas/`, as
   `zymase idea "..."` does; the local ideas with their first line and stage
   (`idea`, `draft`, or `posted #n` linking to the issue); and the open GitHub

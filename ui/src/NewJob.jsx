@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "./api.mjs";
+import { packetTargets } from "./targets.mjs";
 
 /**
  * Each subcommand's arguments and options, as `zymase <subcommand> --help`
@@ -15,7 +17,7 @@ const FORMS = {
     ],
   },
   revise: {
-    target: "issue number",
+    target: "issue number or draft key",
     comment: true,
     fields: [
       ["model", "model", "text", ""],
@@ -51,7 +53,17 @@ export function NewJob({ preset, onStart }) {
   const [comment, setComment] = useState("");
   const [opts, setOpts] = useState(() => defaults(preset?.command ?? "draft"));
   const [error, setError] = useState("");
+  const [packets, setPackets] = useState([]);
+  const [loadError, setLoadError] = useState("");
   const form = FORMS[command];
+  const lists = command !== "draft";
+  const targets = packetTargets(command, packets);
+
+  useEffect(() => {
+    api("/api/packets")
+      .then(setPackets)
+      .catch((e) => setLoadError(e.message));
+  }, []);
 
   const pick = (next) => {
     setCommand(next);
@@ -90,6 +102,28 @@ export function NewJob({ preset, onStart }) {
           <span>{form.target}</span>
           <input value={target} onChange={(e) => setTarget(e.target.value)} required />
         </label>
+        {lists &&
+          (loadError ? (
+            <p className="error">{loadError}</p>
+          ) : targets.length ? (
+            <ul className="targets">
+              {targets.map((t) => (
+                <li key={t.target}>
+                  <button
+                    type="button"
+                    className={t.target === target ? "active" : ""}
+                    onClick={() => setTarget(t.target)}
+                  >
+                    {t.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">
+              {command === "build" ? "No posted drafts." : "No drafts in .factory/packets/."}
+            </p>
+          ))}
         {form.comment && (
           <label>
             <span>comment</span>
