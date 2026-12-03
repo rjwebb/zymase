@@ -1149,8 +1149,10 @@ export function Work({ onAdded, jobsVersion }) {
  * One bundle's view, at `#/bundle/<key>`: its idea, its actions and each of
  * its parts, with nothing of the list. `bundleKey` is a bundle's ID or key, a
  * draft file or an issue number (a job's ref); it opens whatever its stage.
+ * `onTitle` is called with the bundle's title once it is loaded (the key if
+ * no bundle has it), for the page title.
  */
-export function BundleView({ bundleKey, onStart, jobsVersion }) {
+export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
   const { sources, error, setError, load, refresh } = useSources(jobsVersion);
   // The bundle's parts with unsaved edits, for Draft again's warning.
   const [dirtyParts, setDirtyParts] = useState(() => new Set());
@@ -1168,6 +1170,10 @@ export function BundleView({ bundleKey, onStart, jobsVersion }) {
 
   const start = (spec) => onStart(spec).catch((e) => setError(e.message));
   const current = sources ? findBundle(bundles(sources), bundleKey) : undefined;
+  const title = current ? bundleTitle(current) : bundleKey;
+  useEffect(() => {
+    if (sources) onTitle?.(title);
+  }, [sources, title, onTitle]);
   const back = (
     <a className="small" href={routeHash({ screen: "bundles" })}>
       ← Bundles

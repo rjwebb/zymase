@@ -957,7 +957,7 @@ describe("the server's identity and pending update", () => {
     const gh = () => {
       throw new Error("no gh in these tests");
     };
-    const app = createApp({ repoRoot, jobs, port, gh, server });
+    const app = createApp({ repoRoot, jobs, port, gh, server, repo: "rjwebb/zymase" });
     const stream = await app.request("/api/server/events", { headers: { host } });
     expect(stream.status).toBe(200);
     const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
@@ -973,10 +973,33 @@ describe("the server's identity and pending update", () => {
     };
     await readUntil('"update":null');
     expect(text).toContain("event: server");
-    expect(text).toContain('{"id":"abc","update":null}');
+    expect(text).toContain('{"id":"abc","repo":"rjwebb/zymase","update":null}');
     server.setUpdate({ commit: "1234567", subject: "Fix it" });
     await readUntil("1234567");
-    expect(text).toContain('{"id":"abc","update":{"commit":"1234567","subject":"Fix it"}}');
+    expect(text).toContain(
+      '{"id":"abc","repo":"rjwebb/zymase","update":{"commit":"1234567","subject":"Fix it"}}',
+    );
+    await reader.cancel();
+  });
+
+  it("names the checkout directory as the repository when not given one", async () => {
+    const jobs = createJobs({ runner: async () => 0 });
+    const gh = () => {
+      throw new Error("no gh in these tests");
+    };
+    const app = createApp({ repoRoot, jobs, port, gh, server: createServerState("abc") });
+    const stream = await app.request("/api/server/events", { headers: { host } });
+    const reader = /** @type {ReadableStream<Uint8Array>} */ (stream.body).getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes('"update":null')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+    }
+    expect(text).toContain(
+      JSON.stringify({ id: "abc", repo: path.basename(repoRoot), update: null }),
+    );
     await reader.cancel();
   });
 

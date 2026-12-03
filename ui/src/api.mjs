@@ -99,11 +99,12 @@ export const archiveBundle = (target, archived) =>
 export const refreshGithub = () => api("/api/github/refresh", { method: "POST" });
 
 /**
- * Calls `onServer` with { id, update } (GET /api/server/events in
+ * Calls `onServer` with { id, repo, update } (GET /api/server/events in
  * lib/ui-server.mjs) when the page connects, each time the pending update
  * changes, and again after the server restarts, when EventSource reconnects
- * by itself; until the returned function is called.
- * @param {(server: { id: string, update: { commit: string, subject: string } | null }) => void} onServer
+ * by itself; until the returned function is called. `repo` is GitHub's
+ * owner/name, or the checkout directory's name.
+ * @param {(server: { id: string, repo: string, update: { commit: string, subject: string } | null }) => void} onServer
  * @returns {() => void}
  */
 export function watchServer(onServer) {
