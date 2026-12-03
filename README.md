@@ -811,8 +811,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   unsaved edits asks first; and when a job writes a draft that has unsaved
   edits open, the editor says so and offers to load the new text. At `posted`
   and `built`, "Build…" opens the build's options under the part: post
-  (ticked: push and open the draft PR), dry run, force (on a part with an
-  earlier run), model, budget and repairs, with the button saying "Dry run",
+  (ticked: push and open the draft PR), dry run, force (when an earlier run
+  of the issue left a record, or a worktree or branch `--force` would remove,
+  as a run that stopped before writing its `result.json` does), model,
+  budget and repairs, with the button saying "Dry run",
   "Build and open a PR" or "Build locally". Starting a job leaves you where
   you are, even a draft or revise that may ask a question: the action's form
   closes (it stays open, with the error, if the job could not start), and the
@@ -893,6 +895,7 @@ The API:
 | `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result, `images` (the count of their images) and `modifiedAt` (the file's modified time, in ms) |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) and `finishedAt`, the record file's modified time (ms) |
+| `GET /api/runs/leftovers/:issue` | `{ worktrees, branches }`: what an earlier run of the issue left, which `zymase build` will not start over without `--force`, found even when that run wrote no `result.json`; 400 for an issue that is not a number |
 | `GET /api/bundles`            | `{ bundles }`: the bundle records in `.factory/bundles/`, a file that cannot be read left out |
 | `POST /api/bundles/archive`   | `{ id, archived }` or `{ issue, archived }` (`archived` true or false): archive or unarchive the bundle as `zymase archive` and `zymase unarchive` do (`archiveBundle` in `lib/archive.mjs`), minting a record with `idea: { issue }` for an issue with no bundle when archiving, and give `{ bundle, closed, errors }`; the closed issues leave the server's copy. 404 when there is no such bundle, 400 for a malformed ID or any other body |
 | `GET /api/ideas`              | `{ local, issues, issueTimes, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null), stage (`idea`, `draft`, or `posted` with its `issue`), `images` (the count of its images) and `modifiedAt` (its file's modified time, in ms), and the open issues with no draft (`number`, `title`, `url`, `createdAt`, `updatedAt`: when GitHub says it was opened and last updated, ISO 8601), as `zymase idea` lists them, from the server's copy of the issues, and `issueTimes`, `{ [number]: { createdAt, updatedAt } }` for every open issue in the copy, drafted or not; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |

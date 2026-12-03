@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI the Build form offers force whenever `zymase build` would
+  ask for it: when an earlier run of the issue left a worktree or branch,
+  even a run that stopped before writing its `result.json`, and on an idea
+  that is an issue as well as on a draft's part. A new `GET
+  /api/runs/leftovers/:issue` gives those worktrees and branches, found as
+  `zymase build` finds them (README.md "Web UI").
+
 - In the web UI the Job view's header shows the date as well as the time
   the job started (`started <date time>`), not only the time of day
   (README.md "Web UI").

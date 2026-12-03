@@ -437,12 +437,26 @@ function PostConfirm({ part, dirty, onPost, onCancel }) {
 
 /**
  * Build's options: post, dry run, force (after an earlier run), and model,
- * budget and repairs under "Options".
+ * budget and repairs under "Options". An earlier run is the part's `run`, or
+ * a worktree or branch the server says a run of `issue` left: a run that
+ * stopped before writing its result leaves those but no `run`, and build
+ * will not start over them without force.
  */
 function BuildForm({ issue, run, dirty, onStart, onCancel }) {
-  const context = { run: Boolean(run) };
+  const [left, setLeft] = useState(false);
+  useEffect(() => {
+    if (!issue) return;
+    let live = true;
+    api(`/api/runs/leftovers/${issue}`)
+      .then((r) => live && setLeft(r.worktrees.length + r.branches.length > 0))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [issue]);
+  const context = { run: Boolean(run) || left };
   const fields = workFields("build", context);
-  const [values, setValues] = useState(() => initialValues(fields));
+  const [values, setValues] = useState(() => initialValues(workFields("build", { run: true })));
   return (
     <form
       className="inline-form"
