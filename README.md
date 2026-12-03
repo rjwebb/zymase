@@ -709,7 +709,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   killed, a question it waits on is dropped, and it ends with exit code 130,
   as for Ctrl-C; a stopped build writes no run record and leaves its worktree
   and branch, for `--force` to clear. "Run again" starts the same command with
-  the same options once a job has ended; "Copy command" copies the command
+  the same options once a job has ended, staying on this job's page while the
+  new one appears in the sidebar; "Copy command" copies the command
   line that runs it at a terminal (`pnpm exec zymase build 12 --post`); "Open
   its bundle" opens its bundle's view (`#/bundle/<ref>`).
 - **Questions**: a waiting question is shown at the bottom of the log, after
@@ -795,7 +796,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   and `built`, "Build…" opens the build's options under the part: post
   (ticked: push and open the draft PR), dry run, force (on a part with an
   earlier run), model, budget and repairs, with the button saying "Dry run",
-  "Build and open a PR" or "Build locally".
+  "Build and open a PR" or "Build locally". Starting a job leaves you where
+  you are, even a draft or revise that may ask a question: the action's form
+  closes (it stays open, with the error, if the job could not start), and the
+  job appears in the sidebar's Jobs list, marked when it waits for you.
   A bundle that is not archived, with an ID or an issue as its idea, has
   "Archive (not planned)…", which asks first, saying that the bundle leaves
   the Bundles list until the `archived` stage is picked and that its issues
