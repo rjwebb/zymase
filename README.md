@@ -697,7 +697,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
 - **Job view**: the session's text as prose, each tool call as one line as the
   terminal prints it (`Bash pnpm test`), which opens to its input and result,
   the command's own lines, each session turn's cost, and the exit code. The
-  header (command, state, cost, how long it took) stays at the top and the log
+  header (command, state, cost, the date and time it started, how long it
+  took) stays at the top and the log
   scrolls under it,
   following new output while you are at the bottom, as a terminal or a chat
   does; opening a job starts at its latest output. Scrolling up stops it

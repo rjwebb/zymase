@@ -9,6 +9,10 @@
   /api/runs/leftovers/:issue` gives those worktrees and branches, found as
   `zymase build` finds them (README.md "Web UI").
 
+- In the web UI the Job view's header shows the date as well as the time
+  the job started (`started <date time>`), not only the time of day
+  (README.md "Web UI").
+
 - In the web UI an issue's and a PR's `#n` show when GitHub says it was
   opened and last updated (`created <date time> · updated <date time>`), and
   a bundle's updated time, and so its place in the Bundles list, also counts
