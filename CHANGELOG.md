@@ -2,6 +2,11 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI a job you start appears in the sidebar's Jobs list as soon
+  as the server accepts it, when the action's form closes, not a second or
+  more later at the list's next refresh, which waited while the job's first
+  `gh` and `git` calls held up the server (README.md "Web UI").
+
 - `zymase build --dry-run` and the web UI's Build "dry run" option are
   removed. `zymase build 123 --dry-run` now exits 2 as an unknown option;
   `zymase check` checks a packet (README.md "zymase build", "Web UI").

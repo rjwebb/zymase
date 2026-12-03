@@ -816,7 +816,9 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   repairs, with the button saying "Build and open a PR" or "Build locally". Starting a job leaves you where
   you are, even a draft or revise that may ask a question: the action's form
   closes (it stays open, with the error, if the job could not start), and the
-  job appears in the sidebar's Jobs list, marked when it waits for you.
+  job appears in the sidebar's Jobs list as soon as the server accepts it,
+  when the form closes rather than at the list's next refresh, marked when it
+  waits for you.
   A bundle that is not archived, with an ID or an issue as its idea, has
   "Archive (not planned)…", which asks first, saying that the bundle leaves
   the Bundles list until the `archived` stage is picked and that its issues
