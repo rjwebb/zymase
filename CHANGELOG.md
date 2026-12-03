@@ -2,6 +2,10 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI, starting a job (Draft, Check, Revise, Post, Build, Run
+  again) no longer opens the job's page; it appears in the sidebar, which
+  marks it when it waits on a question (README.md "Web UI").
+
 - `zymase draft` and `zymase revise` ask questions that can be answered
   briefly: each is one line, put as a yes/no question or as lettered (or
   numbered) choices, `(a) …, (b) …`, and names the answer or option the draft

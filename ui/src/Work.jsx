@@ -506,7 +506,9 @@ function BundleActions({ bundle, start, dirty }) {
           bundleKey={draftKeyOf(bundle)}
           again={action === "again"}
           dirty={dirty}
-          onStart={(opts) => start({ command: "draft", target: source, opts })}
+          onStart={(opts) =>
+            start({ command: "draft", target: source, opts }).then((job) => job && setAction(null))
+          }
           onCancel={() => setAction(null)}
         />
       )}
@@ -515,7 +517,9 @@ function BundleActions({ bundle, start, dirty }) {
           issue={idea.number}
           run={null}
           dirty={false}
-          onStart={(opts) => start({ command: "build", target: source, opts })}
+          onStart={(opts) =>
+            start({ command: "build", target: source, opts }).then((job) => job && setAction(null))
+          }
           onCancel={() => setAction(null)}
         />
       )}
@@ -715,8 +719,9 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
       return false;
     }
   };
+  /** Saves, then starts the job; resolves the job, or nothing if either failed. */
   const saveThenStart = async (spec) => {
-    if (await save()) start(spec);
+    if (await save()) return start(spec);
   };
   const loadDisk = () => {
     setText(onDisk);
@@ -877,7 +882,9 @@ function PartButtons({
         <ReviseForm
           dirty={dirty}
           onStart={({ comment, opts }) =>
-            saveThenStart({ command: "revise", target, comment, opts })
+            saveThenStart({ command: "revise", target, comment, opts }).then(
+              (job) => job && setAction(null),
+            )
           }
           onCancel={() => setAction(null)}
         />
@@ -886,7 +893,11 @@ function PartButtons({
         <PostConfirm
           part={part}
           dirty={dirty}
-          onPost={(opts) => saveThenStart({ command: "post", target: part.path, opts })}
+          onPost={(opts) =>
+            saveThenStart({ command: "post", target: part.path, opts }).then(
+              (job) => job && setAction(null),
+            )
+          }
           onCancel={() => setAction(null)}
         />
       )}
@@ -895,7 +906,11 @@ function PartButtons({
           issue={part.issue}
           run={part.run}
           dirty={dirty}
-          onStart={(opts) => start({ command: "build", target: String(part.issue), opts })}
+          onStart={(opts) =>
+            start({ command: "build", target: String(part.issue), opts }).then(
+              (job) => job && setAction(null),
+            )
+          }
           onCancel={() => setAction(null)}
         />
       )}

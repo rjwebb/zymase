@@ -156,7 +156,6 @@ export function App() {
   const startJob = async (spec) => {
     const job = await api("/api/jobs", { method: "POST", body: spec });
     refresh();
-    navigate({ screen: "job", id: job.id });
     return job;
   };
   const clearFinished = () =>
