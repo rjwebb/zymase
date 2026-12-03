@@ -1,6 +1,14 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { duration, failed, jobChanges, jobStatus, notice, totalCost } from "../ui/src/jobs.mjs";
+import {
+  duration,
+  failed,
+  jobChanges,
+  jobStatus,
+  notice,
+  startedLabel,
+  totalCost,
+} from "../ui/src/jobs.mjs";
 
 /** @param {Partial<import("../ui/src/jobs.mjs").Job>} j */
 const job = (j) => ({
@@ -23,6 +31,14 @@ describe("duration", () => {
     expect(duration(65 * 60_000)).toBe("1h 5m");
     expect(duration(2 * 3_600_000)).toBe("2h");
     expect(duration(-5)).toBe("0s");
+  });
+});
+
+describe("startedLabel", () => {
+  it("gives the date as well as the time a job started", () => {
+    const t = Date.parse("2026-01-01T12:00:00Z");
+    expect(startedLabel({ startedAt: t })).toBe(`started ${new Date(t).toLocaleString()}`);
+    expect(startedLabel({ startedAt: t })).toContain("2026");
   });
 });
 

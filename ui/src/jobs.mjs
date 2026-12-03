@@ -61,6 +61,12 @@ export function jobStatus(job, now) {
 }
 
 /**
+ * The Job view header's start time, with the date as well as the time.
+ * @param {Pick<Job, "startedAt">} job
+ */
+export const startedLabel = (job) => `started ${new Date(job.startedAt).toLocaleString()}`;
+
+/**
  * What all the jobs cost, in USD.
  * @param {Job[]} jobs
  */

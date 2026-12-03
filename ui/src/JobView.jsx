@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, eventsUrl } from "./api.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { displayItems, isAtBottom, jumpLabel } from "./events.mjs";
-import { duration } from "./jobs.mjs";
+import { duration, startedLabel } from "./jobs.mjs";
 import { routeHash } from "./route.mjs";
 
 /**
@@ -153,7 +153,7 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
             {job.stopped ? "stopped" : job.stopping ? "stopping" : job.state}
             {job.terminal ? ` · ${job.terminal}` : ""}
             {job.cost ? ` · $${job.cost.toFixed(2)}` : ""}
-            {` · started ${new Date(job.startedAt).toLocaleTimeString()}`}
+            {` · ${startedLabel(job)}`}
             {job.endedAt ? ` · took ${duration(job.endedAt - job.startedAt)}` : ""}
           </p>
         )}
