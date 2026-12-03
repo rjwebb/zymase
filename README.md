@@ -742,15 +742,20 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   title links to the bundle's view; an issue's `#n` links to GitHub), with
   its image count when it has images, and the bundle's key, then each
   part's title, issue link, part n of m and lint result (the empty sections by
-  name, and the warnings in a list that opens), the part's latest run (state,
-  reasons and cost), and its
+  name, and the warnings in a list that opens), when its draft was last
+  modified, the part's latest run (state, reasons, cost and when it
+  finished), and its
   pull request: `#<number>` linking to it, with its state (`OPEN`, `MERGED`
   or `CLOSED`) as a badge. A part's PR is the newest one (highest number)
   from its run's branch; else, in a bundle with an ID, one the ID joins (the
   part's issue's first, and any for a bundle of one part); else the newest
   from a `factory/<issue>-` branch,
   so a PR from a run in another checkout still shows; a part with a run and
-  no PR found keeps a link to a search for the run branch's PRs. The issues
+  no PR found keeps a link to a search for the run branch's PRs. The last
+  column is when the bundle was updated: the latest of its local idea's
+  file, its drafts' files and its runs' records (modified times). The rows
+  are newest updated first; bundles with no known time come last, and ties
+  keep their order. The issues
   and PRs come from the server's copy of the GitHub lists (below; `GET
   /api/prs` for the PRs), and the screen reloads when that copy changes and
   each time a job starts waiting or ends, keeping an open bundle's editors
@@ -766,10 +771,14 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   `#/bundle/<id>` (`#/bundle/<key>` for a bundle with no ID; a job's "Open
   its bundle" opens the same view, finding the bundle by ID, key, draft file
   or issue number, whatever its stage). The view shows just that bundle: its
-  idea's title and stage, a link back to Bundles, "Refresh from GitHub", its
+  idea's title and stage, a link back to Bundles, "Refresh from GitHub",
+  when it was created and updated (each left out when not known), its
   bundle ID, the idea's text (or its issue's title and link), and each part
-  in a box that opens from its line (title, part n of m, issue, lint, run and
-  PR), closed at first. An open part shows its actions, then its draft
+  in a box that opens from its line (title, part n of m, issue, lint, when
+  its draft was modified, run with when it finished, and PR), closed at
+  first. Its created time is its record's `created`; with no record, or no
+  `created` in it, the oldest of the times its updated time is the latest
+  of. Times are shown in the browser's locale. An open part shows its actions, then its draft
   rendered as Markdown (`ui/src/Markdown.jsx`, which makes no raw HTML).
   "Edit…" opens the draft's text in a dialog: Save writes it to its file,
   Revert drops the edits, and Close keeps them unsaved, marked on the part's
@@ -865,12 +874,12 @@ The API:
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
 | `POST /api/jobs/:id/stop`     | stop a running or waiting job, which ends with exit code 130; 409 once it has ended |
 | `POST /api/jobs/:id/answers`  | `{ answers: string[] }` or `{ confirm: boolean }`; 409 when the job is not waiting |
-| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result and `images` (the count of their images) |
+| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result, `images` (the count of their images) and `modifiedAt` (the file's modified time, in ms) |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
-| `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) |
+| `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) and `finishedAt`, the record file's modified time (ms) |
 | `GET /api/bundles`            | `{ bundles }`: the bundle records in `.factory/bundles/`, a file that cannot be read left out |
 | `POST /api/bundles/archive`   | `{ id, archived }` or `{ issue, archived }` (`archived` true or false): archive or unarchive the bundle as `zymase archive` and `zymase unarchive` do (`archiveBundle` in `lib/archive.mjs`), minting a record with `idea: { issue }` for an issue with no bundle when archiving, and give `{ bundle, closed, errors }`; the closed issues leave the server's copy. 404 when there is no such bundle, 400 for a malformed ID or any other body |
-| `GET /api/ideas`              | `{ local, issues, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null), stage (`idea`, `draft`, or `posted` with its `issue`) and `images` (the count of its images), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
+| `GET /api/ideas`              | `{ local, issues, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null), stage (`idea`, `draft`, or `posted` with its `issue`), `images` (the count of its images) and `modifiedAt` (the file's modified time, in ms), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
 | `GET /api/ideas/:file/images` | `{ images: [{ name, url }] }`: the idea's images in `.factory/ideas/<key>.images/`; 400 for a name with a path separator, `..` or no `.md` ending, 404 when the idea does not exist |
 | `POST /api/ideas/:file/images` | multipart, one or more `image` fields: add each as `image-<n>.<ext>` (`addLocalImage` in `lib/packet.mjs`), all or none, and give the list (201); 400 with why for a file that is not a PNG, JPEG, GIF or WebP image, one over 10 MB, an 11th image, or no `image` field; 413 for a body over 10 images of 10 MB. The images are references for draft and revise only, not uploaded to GitHub |

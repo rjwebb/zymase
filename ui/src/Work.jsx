@@ -15,9 +15,11 @@ import { Markdown } from "./Markdown.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
+import { dateTime } from "./time.mjs";
 import {
   bundles,
   bundlesAt,
+  byUpdated,
   DEFAULT_STAGES,
   findBundle,
   imagesFromIssue,
@@ -184,6 +186,9 @@ function RunCell({ run, pr }) {
       <span className={`state ${run.state}`}>{run.state}</span>
       {run.reasons.length > 0 && <span className="muted"> {run.reasons.join("; ")}</span>}
       <span> ${Number(run.cost).toFixed(2)}</span>
+      {run.finishedAt != null && (
+        <span className="muted time"> run finished {dateTime(run.finishedAt)}</span>
+      )}
       {pr ? (
         <>
           {" "}
@@ -241,13 +246,22 @@ function bundleTitle(bundle) {
   return bundle.key;
 }
 
-/** A part in one line, as the list shows it: draft, issue, part n of m, lint, run and PR. */
+/** When a part's draft was last written, or nothing when it has no draft or no time. */
+function DraftTime({ part }) {
+  if (part.modifiedAt == null) return null;
+  return <span className="muted time">draft modified {dateTime(part.modifiedAt)}</span>;
+}
+
+/**
+ * A part in one line, as the list shows it: draft, issue, part n of m, lint,
+ * the draft's modified time, run and PR.
+ */
 function PartSummary({ part }) {
   return (
     <div className="part">
       {part.file && <span>{part.title || part.file}</span>} <Issue part={part} />
       {part.of > 1 && <span className="muted"> {`${part.part} of ${part.of}`}</span>}{" "}
-      <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
+      <Lint lint={part.lint} /> <DraftTime part={part} /> <RunCell run={part.run} pr={part.pr} />
     </div>
   );
 }
@@ -747,7 +761,8 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
           {part.title || part.file || `#${part.issue ?? ""} (no draft here)`}
         </span>
         {part.of > 1 && <span className="muted">{` · part ${part.part} of ${part.of}`}</span>} ·{" "}
-        <Issue part={part} /> <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
+        <Issue part={part} /> <Lint lint={part.lint} /> <DraftTime part={part} />{" "}
+        <RunCell run={part.run} pr={part.pr} />
         {dirty && <span className="badge unsaved">unsaved</span>}
       </summary>
       {part.path && <p className="muted small">{part.path}</p>}
@@ -1076,7 +1091,7 @@ export function Work({ onAdded, jobsVersion }) {
 
   const all = sources ? bundles(sources) : [];
   const counts = stageCounts(all);
-  const shown = bundlesAt(all, stages);
+  const shown = byUpdated(bundlesAt(all, stages));
 
   const toggleStage = (stage) =>
     setStages(
@@ -1115,6 +1130,7 @@ export function Work({ onAdded, jobsVersion }) {
             <th>idea</th>
             <th>stage</th>
             <th>parts</th>
+            <th>updated</th>
           </tr>
         </thead>
         <tbody>
@@ -1138,18 +1154,19 @@ export function Work({ onAdded, jobsVersion }) {
                   <PartSummary key={part.file ?? part.run?.dir} part={part} />
                 ))}
               </td>
+              <td className="time">{dateTime(bundle.updated)}</td>
             </tr>
           ))}
           {sources && !shown.length && (
             <tr>
-              <td colSpan={3} className="muted">
+              <td colSpan={4} className="muted">
                 {all.length ? "Nothing at the stages shown." : "No ideas, drafts or runs."}
               </td>
             </tr>
           )}
           {!sources && !error && (
             <tr>
-              <td colSpan={3} className="muted">
+              <td colSpan={4} className="muted">
                 Loading…
               </td>
             </tr>
@@ -1212,6 +1229,13 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
       {sources && !current && (
         <p className="muted">
           No bundle is named {bundleKey}. {back}
+        </p>
+      )}
+      {current && (current.created !== null || current.updated !== null) && (
+        <p className="muted small times">
+          {current.created !== null && <span>created {dateTime(current.created)}</span>}
+          {current.created !== null && current.updated !== null && " · "}
+          {current.updated !== null && <span>updated {dateTime(current.updated)}</span>}
         </p>
       )}
       {current && (

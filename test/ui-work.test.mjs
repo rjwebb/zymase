@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   bundles,
   bundlesAt,
+  byUpdated,
   DEFAULT_STAGES,
   findBundle,
   imagesFromIssue,
@@ -609,5 +610,91 @@ describe("bundles by bundle ID", () => {
     expect(bundlesAt(items, DEFAULT_STAGES).map((i) => i.key)).toEqual(["one"]);
     expect(bundlesAt(items, ["archived"]).map((i) => i.key)).toEqual([ID]);
     expect(stageCounts(items)).toMatchObject({ idea: 1, archived: 1 });
+  });
+});
+
+describe("bundle times", () => {
+  const ID = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
+  const CREATED = "2026-01-01T00:00:00.000Z";
+  /** @param {Partial<import("../ui/src/work.mjs").BundleRecord>} [r] */
+  const record = (r = {}) => ({
+    id: ID,
+    created: CREATED,
+    idea: null,
+    packets: [],
+    issues: [],
+    runs: [],
+    branches: [],
+    prs: [],
+    ...r,
+  });
+
+  it("takes created from the record, and updated from the latest idea, draft or run time", () => {
+    const ideaAt = Date.parse("2026-01-15T00:00:00.000Z");
+    const draftAt = Date.parse("2026-02-01T00:00:00.000Z");
+    const runAt = Date.parse("2026-03-01T00:00:00.000Z");
+    const items = bundles({
+      ideas: { local: [{ ...local("x.md", "X"), bundle: ID, modifiedAt: ideaAt }], issues: [] },
+      packets: [packet({ file: "x.md", issue: 5, bundle: ID, modifiedAt: draftAt })],
+      runs: [{ ...run(5, "PR_READY", runAt), bundle: ID }],
+      records: [record()],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].created).toBe(Date.parse(CREATED));
+    expect(items[0].updated).toBe(runAt);
+    expect(items[0].parts[0].modifiedAt).toBe(draftAt);
+  });
+
+  it("falls back to the oldest file time for created when there is no record", () => {
+    const items = bundles({
+      ideas: { local: [{ ...local("x.md", "X"), modifiedAt: 300 }], issues: [] },
+      packets: [packet({ file: "x.md", modifiedAt: 200 })],
+      runs: [],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ created: 200, updated: 300 });
+    const draftOnly = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "y.md", modifiedAt: 500 })],
+      runs: [],
+    });
+    expect(draftOnly[0]).toMatchObject({ created: 500, updated: 500 });
+  });
+
+  it("falls back for a record with no created, and is null when nothing is known", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "b.md", bundle: ID, modifiedAt: 800 })],
+      runs: [],
+      records: [record({ created: undefined })],
+    });
+    expect(find(ID, items)).toMatchObject({ created: 800, updated: 800 });
+    const bare = bundles({
+      ideas: { local: [local("c.md", "C")], issues: [] },
+      packets: [],
+      runs: [],
+    });
+    expect(bare[0]).toMatchObject({ created: null, updated: null });
+  });
+});
+
+describe("byUpdated", () => {
+  /** @param {string} key @param {number | null} updated */
+  const b = (key, updated) =>
+    /** @type {import("../ui/src/work.mjs").Bundle} */ ({
+      key,
+      id: null,
+      idea: null,
+      parts: [],
+      stage: "idea",
+      archived: null,
+      created: null,
+      updated,
+    });
+
+  it("puts the newest first, null last, and keeps the order of ties", () => {
+    const list = [b("a", null), b("b", 10), b("c", 30), b("d", 10), b("e", null), b("f", 20)];
+    expect(byUpdated(list).map((x) => x.key)).toEqual(["c", "f", "b", "d", "a", "e"]);
+    expect(list.map((x) => x.key)).toEqual(["a", "b", "c", "d", "e", "f"]);
   });
 });

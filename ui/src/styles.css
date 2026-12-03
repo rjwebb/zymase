@@ -333,6 +333,10 @@ table.list tr.active {
 .small {
   font-size: 0.85em;
 }
+/* A date and time: kept on one line. */
+.time {
+  white-space: nowrap;
+}
 .work-item {
   margin-top: 1rem;
   display: grid;

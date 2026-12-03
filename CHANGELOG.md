@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- The web UI shows times: the Bundles list has an "updated" column (the
+  latest modified time of the bundle's idea, drafts and run records) and
+  lists the bundles newest first; a bundle's view shows when it was created
+  (its record's `created`, else its oldest file time) and updated; and each
+  part shows when its draft was modified and its run finished. `GET
+  /api/packets` and `GET /api/ideas` give each draft and local idea a
+  `modifiedAt` (README.md "Web UI").
+
 - In the web UI, starting a job (Draft, Check, Revise, Post, Build, Run
   again) no longer opens the job's page; it appears in the sidebar, which
   marks it when it waits on a question (README.md "Web UI").
