@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI the Bundles list shows when each bundle was last updated
+  (the latest of its local idea's and drafts' modified times and its runs'
+  finished times) and lists the bundles newest first. A bundle's view shows
+  when it was created (its record's `created`, or else the oldest of those
+  times) and updated, and each part shows when its draft was modified and
+  when its run finished. `GET /api/packets` and `GET /api/ideas` give each
+  draft and local idea a `modifiedAt` (README.md "Web UI").
+
 - `zymase ui` starts `gh webhook forward` again when it exits, as it does
   when GitHub drops its connection (`websocket: close 1006`): after 1 second,
   doubling after each failure in a row up to 5 minutes, fetching the GitHub
