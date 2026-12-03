@@ -663,7 +663,13 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   its terminal state and cost, and a job that failed (a non-zero exit, or a
   build at `ESCALATE` or `RETRYABLE_FAILURE`) has a red edge. The heading adds
   up what the jobs cost, and "Clear finished" removes the ended jobs from the
-  list (`DELETE /api/jobs`). The page title counts the jobs waiting for you;
+  list (`DELETE /api/jobs`). The page title names the screen and the
+  repository, `<screen> | zymase @ <owner/name>` (`Bundles`, a bundle's
+  title, or a job's command line such as `zymase build 12`), with the
+  checkout directory's name in place of GitHub's `owner/name` when gh cannot
+  find the repository, and the count of jobs waiting for you in front when
+  there are any: `(2) Bundles | zymase @ rjwebb/bobnet`. The server gives the
+  page the name as `repo` in the `server` event of `GET /api/server/events`;
   "Notify me when a job waits or ends" asks the browser for notifications,
   after which a job that starts waiting or ends while the tab is in the
   background shows one, and clicking it opens the job.

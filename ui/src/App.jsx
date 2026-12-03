@@ -6,6 +6,7 @@ import { sortJobs } from "./events.mjs";
 import { JobView } from "./JobView.jsx";
 import { failed, jobChanges, jobStatus, notice, totalCost } from "./jobs.mjs";
 import { parseRoute, routeHash } from "./route.mjs";
+import { pageTitle } from "./title.mjs";
 import { BundleView, Work } from "./Work.jsx";
 
 /** A job's command line, as it would be typed. */
@@ -54,6 +55,10 @@ export function App() {
   const [update, setUpdate] = useState(null);
   const [restarted, setRestarted] = useState(false);
   const serverId = useRef(null);
+  // The repository's name from the server (GitHub's owner/name, or the checkout directory's).
+  const [repo, setRepo] = useState(null);
+  // The open bundle's title, from BundleView, for the page title, with the key it is for.
+  const [bundleTitle, setBundleTitle] = useState({ key: null, title: "" });
 
   useEffect(
     () =>
@@ -68,6 +73,7 @@ export function App() {
           setRestarted(true);
         }
         setUpdate(server.update);
+        setRepo(server.repo ?? null);
       }),
     [],
   );
@@ -132,9 +138,20 @@ export function App() {
 
   const list = jobs ?? [];
   const waiting = list.filter((j) => j.state === "waiting").length;
+  const bundleKey = view?.screen === "bundle" ? view.key : null;
+  const onBundleTitle = useCallback(
+    (title) => setBundleTitle({ key: bundleKey, title }),
+    [bundleKey],
+  );
+  const shownJob = view?.screen === "job" ? list.find((j) => j.id === view.id) : undefined;
+  let screen = "";
+  if (view?.screen === "bundles") screen = "Bundles";
+  else if (view?.screen === "job") screen = shownJob ? jobLabel(shownJob) : `job ${view.id}`;
+  else if (view?.screen === "bundle")
+    screen = (bundleTitle.key === view.key && bundleTitle.title) || view.key;
   useEffect(() => {
-    document.title = waiting ? `(${waiting}) zymase: waiting for you` : "zymase";
-  }, [waiting]);
+    document.title = pageTitle({ screen, repo, waiting });
+  }, [screen, repo, waiting]);
 
   const startJob = async (spec) => {
     const job = await api("/api/jobs", { method: "POST", body: spec });
@@ -243,6 +260,7 @@ export function App() {
           <BundleView
             key={view.key}
             bundleKey={view.key}
+            onTitle={onBundleTitle}
             onStart={startJob}
             jobsVersion={jobsVersion}
           />

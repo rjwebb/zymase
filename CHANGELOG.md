@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI the page title names the screen and the repository, as in
+  `Bundles | zymase @ rjwebb/bobnet`, a bundle's title or a job's command
+  line in place of `Bundles`, so tabs for several repositories tell apart.
+  The repository is GitHub's `owner/name`, from the `gh repo view` call
+  `zymase ui` already makes, or the checkout directory's name when gh cannot
+  find it; jobs waiting for you are counted in front, `(2) Bundles | zymase
+  @ rjwebb/bobnet`, in place of `(2) zymase: waiting for you`. The `server`
+  event of `GET /api/server/events` gains `repo` (README.md "Web UI").
+
 - In the web UI, images can be uploaded to a local idea and to a draft, and
   viewed and removed there: "New idea" has a file input, a bundle's view
   shows the idea's and each open part's images as thumbnails with Remove and
