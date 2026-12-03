@@ -2,6 +2,10 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase build --dry-run` and the web UI's Build "dry run" option are
+  removed. `zymase build 123 --dry-run` now exits 2 as an unknown option;
+  `zymase check` checks a packet (README.md "zymase build", "Web UI").
+
 - `zymase build` gives its sandboxed checks a scratch directory (their
   `TMPDIR` and `XDG_CONFIG_HOME`) in the system's temporary directory, not
   the run's `sandbox/` directory in `.factory/runs/`. srt always denies

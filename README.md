@@ -130,8 +130,7 @@ worktree or session.
    with none, such as one written by hand, is not an error: once the run
    gets past step 1 the station mints a bundle for it, whose idea is the
    issue (`{ "issue": n }`). The bundle's record lists the run directory in
-   `runs`. `--dry-run` prints the ID as `bundle: <id>`, or says it would mint
-   a bundle, and writes no bundle record.
+   `runs`.
 2. It makes a worktree, `.claude/worktrees/factory-<n>-<id8>`, on a new
    `factory/<n>-<id8>-<slug>` branch from `origin/main`, and installs
    dependencies. `<id8>` is the first 8 hex characters of the bundle ID; the
@@ -301,12 +300,8 @@ opens the draft PR with the same title `--post` uses. When `--force` found
 earlier open PRs or remote branches, the line does what `--post` does with
 `--force`, in the same order, joined by `&&`: `gh pr close` for each earlier
 PR, `git push --force-with-lease`, `gh pr create`, and `git push origin
---delete` for each earlier remote branch with another name. `--dry-run` checks
-the packet and prints its Scope paths, the packet commands the station will
-and will not run, the image URLs it would fetch with their sources (it
-downloads nothing), and the session's command line, rules and prompt; with
-`--force` it also prints what it would remove, and removes nothing. `--budget
-<usd>` caps the run's spend across the session and its repair rounds (default
+--delete` for each earlier remote branch with another name. `--budget <usd>`
+caps the run's spend across the session and its repair rounds (default
 5): each turn gets what is left, and no repair round starts once it is spent.
 `--model` picks the model. The worktree stays for inspection; `git worktree
 remove .claude/worktrees/factory-<n>-<id8>` when done, or rerun the issue with
@@ -815,11 +810,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   unsaved edits asks first; and when a job writes a draft that has unsaved
   edits open, the editor says so and offers to load the new text. At `posted`
   and `built`, "Build…" opens the build's options under the part: post
-  (ticked: push and open the draft PR), dry run, force (when an earlier run
-  of the issue left a record, or a worktree or branch `--force` would remove,
-  as a run that stopped before writing its `result.json` does), model,
-  budget and repairs, with the button saying "Dry run",
-  "Build and open a PR" or "Build locally". Starting a job leaves you where
+  (ticked: push and open the draft PR), force (when an earlier run of the
+  issue left a record, or a worktree or branch `--force` would remove, as a
+  run that stopped before writing its `result.json` does), model, budget and
+  repairs, with the button saying "Build and open a PR" or "Build locally". Starting a job leaves you where
   you are, even a draft or revise that may ask a question: the action's form
   closes (it stays open, with the error, if the job could not start), and the
   job appears in the sidebar's Jobs list, marked when it waits for you.

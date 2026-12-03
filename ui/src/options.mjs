@@ -40,12 +40,6 @@ export const FIELDS = {
       value: true,
     },
     {
-      name: "dryRun",
-      label: "dry run: check the packet and print the prompt; run nothing",
-      kind: "bool",
-      value: false,
-    },
-    {
       name: "force",
       label: "force: remove the earlier run's worktree and branch first",
       kind: "bool",

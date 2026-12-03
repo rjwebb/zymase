@@ -9,7 +9,7 @@ const ACCEPTED = {
   revise: ["model", "budget", "ask"],
   check: [],
   post: ["yes"],
-  build: ["post", "dryRun", "force", "model", "budget", "repairs"],
+  build: ["post", "force", "model", "budget", "repairs"],
 };
 
 const names = (fields) => fields.map((f) => f.name);
@@ -45,7 +45,7 @@ describe("workFields", () => {
     expect(names(workFields("build", {}))).not.toContain("force");
     expect(names(workFields("build", { run: true }))).toContain("force");
     expect(names(workFields("build", {}))).toEqual(
-      expect.arrayContaining(["post", "dryRun", "model", "budget", "repairs"]),
+      expect.arrayContaining(["post", "model", "budget", "repairs"]),
     );
   });
 
@@ -68,7 +68,6 @@ describe("workFields", () => {
     expect(initialValues(workFields("revise"))).toEqual({ ask: true, model: "", budget: "2" });
     expect(initialValues(workFields("build", { run: true }))).toEqual({
       post: true,
-      dryRun: false,
       force: false,
       model: "",
       budget: "5",

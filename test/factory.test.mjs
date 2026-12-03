@@ -1400,8 +1400,8 @@ describe("factory's arguments", () => {
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("Usage: zymase build");
       expect(r.stdout).toMatch(/terminal state/);
-      for (const o of ["--post", "--dry-run", "--force", "--budget", "--repairs"])
-        expect(r.stdout).toContain(o);
+      for (const o of ["--post", "--force", "--budget", "--repairs"]) expect(r.stdout).toContain(o);
+      expect(r.stdout).not.toContain("--dry-run");
       expect(r.stdout).toContain("zymase --help");
     },
   );
@@ -1409,6 +1409,7 @@ describe("factory's arguments", () => {
   it.each([
     [[]],
     [["123", "--dryrun"]],
+    [["123", "--dry-run"]],
     [["--repairs", "2"]],
     [["123", "--budget", "abc"]],
     [["123", "--force", "--budget", "abc"]],
@@ -1435,7 +1436,7 @@ describe("factory's arguments", () => {
       mkdirSync(path.join(dir, ".git"));
       writeFileSync(path.join(dir, "yarn.lock"), "");
       // An empty PATH, so a version that goes on to call git, gh or claude fails fast.
-      const r = spawnSync(process.execPath, [script, "build", "123", "--dry-run"], {
+      const r = spawnSync(process.execPath, [script, "build", "123"], {
         cwd: dir,
         encoding: "utf8",
         env: { PATH: "" },

@@ -163,11 +163,15 @@ describe("commandLine", () => {
         specOf({
           command: "build",
           target: "12",
-          opts: { post: true, force: true, budget: "8", repairs: 2, dryRun: false },
+          opts: { post: true, force: true, budget: "8", repairs: 2 },
         }),
         repoRoot,
       ),
     ).toBe("pnpm exec zymase build 12 --budget 8 --repairs 2 --post --force");
+    // build has no dry run.
+    expect(
+      validateJob({ command: "build", target: "12", opts: { dryRun: true } }, "/repo"),
+    ).toHaveProperty("error");
   });
 
   it("makes file targets relative and quotes what a shell would split", () => {
