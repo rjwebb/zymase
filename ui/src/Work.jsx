@@ -436,7 +436,7 @@ function PostConfirm({ part, dirty, onPost, onCancel }) {
 }
 
 /**
- * Build's options: post, dry run, force (after an earlier run), and model,
+ * Build's options: post, force (after an earlier run), and model,
  * budget and repairs under "Options". An earlier run is the part's `run`, or
  * a worktree or branch the server says a run of `issue` left: a run that
  * stopped before writing its result leaves those but no `run`, and build
@@ -478,7 +478,7 @@ function BuildForm({ issue, run, dirty, onStart, onCancel }) {
       />
       <div className="buttons">
         <button type="submit" className="primary">
-          {values.dryRun ? "Dry run" : values.post ? "Build and open a PR" : "Build locally"}
+          {values.post ? "Build and open a PR" : "Build locally"}
         </button>
         <button type="button" onClick={onCancel}>
           Cancel

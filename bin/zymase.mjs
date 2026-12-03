@@ -217,7 +217,6 @@ program
     }),
   )
   .option("--post", "push and open the draft PR, or comment on the issue, after the run")
-  .option("--dry-run", "check the packet and print the session's prompt; run nothing")
   .option(
     "--force",
     "remove this issue's earlier worktree and branch, and with --post close its earlier PR, before running",
@@ -245,7 +244,6 @@ revise, check and post (zymase draft <issue>; see zymase --help).
 Examples:
   zymase build 123                  run, and report locally only
   zymase build 123 --post           run, then push and open the draft PR or comment
-  zymase build 123 --dry-run        check the packet and print the session's prompt
   zymase build 123 --force --post   rerun over the earlier run's worktree, branch and PR
   zymase build 123 --budget 10      raise the run's spending cap to $10`,
   )
