@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase build` gives its sandboxed checks a scratch directory (their
+  `TMPDIR` and `XDG_CONFIG_HOME`) in the system's temporary directory, not
+  the run's `sandbox/` directory in `.factory/runs/`. srt always denies
+  writes to `.git/config` and `.git/hooks` beneath the station's working
+  directory, so a test that ran `git init` in its `TMPDIR` failed at the
+  station alone (README.md "Factory runs", step 4).
+
 - In the web UI the Build form offers force whenever `zymase build` would
   ask for it: when an earlier run of the issue left a worktree or branch,
   even a run that stopped before writing its `result.json`, and on an idea
