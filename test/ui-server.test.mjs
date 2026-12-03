@@ -1,6 +1,6 @@
 // @ts-check
 import { createHmac } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -326,6 +326,26 @@ describe("the zymase ui ideas routes", () => {
     ]);
   });
 
+  it("gives each draft and each local idea its file's modified time", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+    mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
+    const draft = path.join(root, ".factory", "packets", "add-a-dark-mode.md");
+    writeFileSync(draft, renderDraft({ title: "Add a dark mode", sections: {} }));
+
+    const packets = await (await request("/api/packets")).json();
+    expect(packets).toHaveLength(1);
+    expect(typeof packets[0].modifiedAt).toBe("number");
+    expect(packets[0].modifiedAt).toBe(statSync(draft).mtimeMs);
+
+    const ideas = await (await request("/api/ideas")).json();
+    expect(ideas.local).toHaveLength(1);
+    expect(typeof ideas.local[0].modifiedAt).toBe("number");
+    expect(ideas.local[0].modifiedAt).toBe(
+      statSync(path.join(root, ".factory", "ideas", "add-a-dark-mode.md")).mtimeMs,
+    );
+  });
+
   it("writes an idea, refusing a repeat without force, and empty text", async () => {
     const { root, request } = ideasSetup(workingGh);
     const made = await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
@@ -389,6 +409,7 @@ describe("the zymase ui ideas routes", () => {
         bundle,
         stage: "idea",
         images: 0,
+        modifiedAt: expect.any(Number),
       },
     ]);
     expect(isBundleId(bundle)).toBe(true);

@@ -30,15 +30,16 @@ import { reviseTarget } from "./targets.mjs";
 /**
  * GET /api/ideas's response.
  * @typedef {{
- *   local: { file: string, path: string, title: string, text: string, stage: string, issue?: number, bundle?: string | null, images?: number }[],
+ *   local: { file: string, path: string, title: string, text: string, stage: string, issue?: number, bundle?: string | null, images?: number, modifiedAt?: number }[],
  *   issues: { number: number, title: string, url: string }[],
  *   issuesError?: string,
  * }} Ideas
  */
 
 /**
- * A draft as GET /api/packets returns it, with its bundle ID (or null).
- * @typedef {import("./targets.mjs").Packet & { bundle?: string | null, images?: number }} DraftPacket
+ * A draft as GET /api/packets returns it, with its bundle ID (or null) and
+ * its file's modified time (ms).
+ * @typedef {import("./targets.mjs").Packet & { bundle?: string | null, images?: number, modifiedAt?: number }} DraftPacket
  */
 
 /**
@@ -65,9 +66,10 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
- * A bundle's idea: a local idea file (with the count of its images), or the
- * GitHub issue the draft came from.
- * @typedef {{ kind: "local", file: string, path: string, title: string, text: string, images: number }
+ * A bundle's idea: a local idea file (with the count of its images and its
+ * modified time in ms, or null), or the GitHub issue the draft came from.
+ * @typedef {{ kind: "local", file: string, path: string, title: string, text: string, images: number,
+ *     modifiedAt: number | null }
  *   | { kind: "issue", number: number, title: string | null, url: string | null }} Idea
  */
 
@@ -79,6 +81,7 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * One packet of a bundle (file and path are null for a run with no draft here).
+ * `modifiedAt` is its draft's modified time (ms), or null.
  * @typedef {{
  *   file: string | null,
  *   path: string | null,
@@ -91,17 +94,51 @@ import { reviseTarget } from "./targets.mjs";
  *   run: PartRun | null,
  *   pr: { number: number, url: string, state: string } | null,
  *   images: number,
+ *   modifiedAt: number | null,
  * }} Part
  */
 
 /**
  * A bundle's stage. `archived` (its record's `archived` is set) overrides
  * the stage its parts give it. A bundle's `archived` is the time its record
- * was archived, or null.
+ * was archived, or null. `created` is its record's `created` (ms), or else
+ * the oldest of its files' times; `updated` is the latest of them (see
+ * fileTimes); each is null when no time is known.
  * @typedef {"idea" | "draft" | "posted" | "built" | "merged" | "archived"} Stage
  * @typedef {{ key: string, id: string | null, idea: Idea | null, parts: Part[], stage: Stage,
- *   archived: string | null }} Bundle
+ *   archived: string | null, created: number | null, updated: number | null }} Bundle
  */
+
+/**
+ * The latest of `times`, leaving out the unknown ones; null when none is known.
+ * @param {(number | null | undefined)[]} times
+ * @returns {number | null}
+ */
+const latest = (times) => {
+  const known = /** @type {number[]} */ (times.filter((t) => typeof t === "number"));
+  return known.length ? Math.max(...known) : null;
+};
+
+/**
+ * The oldest of `times`, leaving out the unknown ones; null when none is known.
+ * @param {(number | null | undefined)[]} times
+ * @returns {number | null}
+ */
+const oldest = (times) => {
+  const known = /** @type {number[]} */ (times.filter((t) => typeof t === "number"));
+  return known.length ? Math.min(...known) : null;
+};
+
+/**
+ * The times of a bundle's local files: its idea's and its drafts' modified
+ * times and its runs' finished times.
+ * @param {Pick<Bundle, "idea" | "parts">} bundle
+ * @returns {(number | null)[]}
+ */
+const fileTimes = (bundle) => [
+  bundle.idea?.kind === "local" ? bundle.idea.modifiedAt : null,
+  ...bundle.parts.flatMap((p) => [p.modifiedAt, p.run?.finishedAt ?? null]),
+];
 
 /**
  * The issue a draft of a GitHub issue (`<n>.md` or `<n>-<m>.md`) belongs to,
@@ -214,6 +251,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
     title: idea.title,
     text: idea.text,
     images: idea.images ?? 0,
+    modifiedAt: idea.modifiedAt ?? null,
   });
 
   /** @param {number} number @returns {Idea} */
@@ -253,7 +291,16 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
   const bundleAt = (key, id) => {
     let bundle = byKey.get(key);
     if (!bundle) {
-      bundle = { key, id, idea: null, parts: [], stage: "idea", archived: null };
+      bundle = {
+        key,
+        id,
+        idea: null,
+        parts: [],
+        stage: "idea",
+        archived: null,
+        created: null,
+        updated: null,
+      };
       byKey.set(key, bundle);
     }
     return bundle;
@@ -287,6 +334,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       run: run ? partRun(run) : null,
       pr: null,
       images: p.images ?? 0,
+      modifiedAt: p.modifiedAt ?? null,
     };
     runOf.set(part, run);
     const bundle = bundleAt(id ?? key, id);
@@ -357,6 +405,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       run: partRun(run),
       pr: null,
       images: 0,
+      modifiedAt: null,
     };
     runOf.set(part, run);
     return part;
@@ -425,9 +474,27 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
     // An archived record overrides the stage the parts give, merged included.
     bundle.archived = record?.archived ?? null;
     if (bundle.archived) bundle.stage = "archived";
+    const times = fileTimes(bundle);
+    const recorded = record?.created ? Date.parse(record.created) : Number.NaN;
+    bundle.created = Number.isNaN(recorded) ? oldest(times) : recorded;
+    bundle.updated = latest(times);
   }
   return items;
 }
+
+/**
+ * The bundles sorted by `updated`, newest first, with those of unknown time
+ * last; ties keep their order. Leaves `list` as it was.
+ * @param {Bundle[]} list
+ * @returns {Bundle[]}
+ */
+export const byUpdated = (list) =>
+  [...list].sort((a, b) => {
+    if (a.updated === b.updated) return 0;
+    if (a.updated === null) return 1;
+    if (b.updated === null) return -1;
+    return b.updated - a.updated;
+  });
 
 /**
  * The bundles the Bundles list shows: all but the merged and archived ones, in order.

@@ -196,6 +196,10 @@ button.danger {
 .muted {
   color: var(--muted);
 }
+/* A date and time: kept on one line. */
+.time {
+  white-space: nowrap;
+}
 .error {
   color: var(--bad);
 }
