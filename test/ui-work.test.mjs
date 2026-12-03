@@ -548,6 +548,29 @@ describe("bundles by bundle ID", () => {
     expect(findBundle(items, "5")?.id).toBe(ID);
   });
 
+  it("leaves out a record minted for an issue that a draft in another bundle was posted as", () => {
+    const branch = `factory/44-${OTHER.slice(0, 8)}-x`;
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a-2.md", title: "A", issue: 44, part: 2, of: 2, bundle: ID })],
+      runs: [{ ...run(44, "PR_READY", 10, branch), bundle: OTHER }],
+      prs: [pr(49, "MERGED", branch)],
+      records: [
+        record(ID, { packets: [".factory/packets/a-2.md"], issues: [44] }),
+        record(OTHER, {
+          idea: { issue: 44 },
+          runs: [".factory/runs/44-10"],
+          branches: [branch],
+          prs: [49],
+        }),
+      ],
+    });
+    expect(items.map((b) => b.id)).toEqual([ID]);
+    expect(items[0].parts[0].run?.dir).toBe("44-10");
+    expect(items[0].parts[0].pr).toMatchObject({ number: 49, state: "MERGED" });
+    expect(items[0].stage).toBe("merged");
+  });
+
   const ARCHIVED = "2026-12-02T00:00:00.000Z";
 
   it("puts a bundle whose record is archived at stage archived, over merged and built", () => {

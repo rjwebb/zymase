@@ -396,6 +396,15 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       bundle.parts.push(runPart(run, null));
     }
 
+  // A record minted for an issue (by `build` or `archive`) that a draft in
+  // another bundle was posted as is a duplicate: the issue's runs went to the
+  // draft's bundle, so it has no parts and would sit at `idea` forever.
+  for (const [key, bundle] of byKey) {
+    if (bundle.parts.length || bundle.idea?.kind !== "issue") continue;
+    const owner = posted.get(bundle.idea.number);
+    if (owner && owner !== bundle) byKey.delete(key);
+  }
+
   /** PRs newest (highest number) first. */
   const byNumber = [...prs].sort((a, b) => b.number - a.number);
   /** @param {Pr | undefined} pr @returns {Part["pr"]} */
