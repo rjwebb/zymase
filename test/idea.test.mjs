@@ -169,7 +169,7 @@ esac
     expect(r.out).not.toContain("Posted from elsewhere");
     expect(at("Someone else's idea")).toBeGreaterThan(at("show-the-cost-per-run"));
     expect(ghCalls()).toContainEqual(
-      "issue list -R o/r --state open --json number,title,labels,url --limit 200",
+      "issue list -R o/r --state open --json number,title,labels,url,createdAt,updatedAt --limit 200",
     );
   });
 

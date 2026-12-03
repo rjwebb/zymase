@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- In the web UI an issue's and a PR's `#n` show when GitHub says it was
+  opened and last updated (`created <date time> · updated <date time>`), and
+  a bundle's updated time, and so its place in the Bundles list, also counts
+  its issues' and PRs' updates on GitHub. `gh issue list` and `gh pr list`
+  now ask for `createdAt` and `updatedAt`; `GET /api/ideas` gives them on
+  its issues and in a new `issueTimes` for every open issue, and `GET
+  /api/prs` gives them on each PR (README.md "Web UI").
+
 - In the web UI the Bundles list shows when each bundle was last updated
   (the latest of its local idea's and drafts' modified times and its runs'
   finished times) and lists the bundles newest first. A bundle's view shows

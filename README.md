@@ -746,16 +746,22 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   name, and the warnings in a list that opens), the part's latest run (state,
   reasons, cost and `run finished <date time>`), and its
   pull request: `#<number>` linking to it, with its state (`OPEN`, `MERGED`
-  or `CLOSED`) as a badge. A part's PR is the newest one (highest number)
+  or `CLOSED`) as a badge. Next to an issue's `#n` (a part's issue, or an
+  idea that is a GitHub issue) and a PR's `#n` the row shows
+  `created <date time> · updated <date time>`, when GitHub says it was opened
+  and last updated, leaving out each time that is not known (a closed issue
+  is not in the server's copy, so its times are not). A part's PR is the newest one (highest number)
   from its run's branch; else, in a bundle with an ID, one the ID joins (the
   part's issue's first, and any for a bundle of one part); else the newest
   from a `factory/<issue>-` branch,
   so a PR from a run in another checkout still shows; a part with a run and
   no PR found keeps a link to a search for the run branch's PRs. Last, the
   row shows when the bundle was updated: the latest of its local idea's and
-  drafts' modified times and its runs' finished times, blank when none is
-  known. The rows are listed by that time, newest first, those with no time
-  last. A bundle's created time is its record's `created`, or for a bundle
+  drafts' modified times, its runs' finished times, and the times GitHub says
+  its idea's issue, its parts' issues and its parts' PRs were last updated,
+  blank when none is known. The rows are listed by that time, newest first,
+  those with no time last, so a bundle whose issue or PR just changed on
+  GitHub moves to the top. A bundle's created time is its record's `created`, or for a bundle
   with no record (or a record with no `created`) the oldest of those same
   times. Times are shown in the browser's locale (`toLocaleString`). The issues
   and PRs come from the server's copy of the GitHub lists (below; `GET
@@ -888,14 +894,14 @@ The API:
 | `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) and `finishedAt`, the record file's modified time (ms) |
 | `GET /api/bundles`            | `{ bundles }`: the bundle records in `.factory/bundles/`, a file that cannot be read left out |
 | `POST /api/bundles/archive`   | `{ id, archived }` or `{ issue, archived }` (`archived` true or false): archive or unarchive the bundle as `zymase archive` and `zymase unarchive` do (`archiveBundle` in `lib/archive.mjs`), minting a record with `idea: { issue }` for an issue with no bundle when archiving, and give `{ bundle, closed, errors }`; the closed issues leave the server's copy. 404 when there is no such bundle, 400 for a malformed ID or any other body |
-| `GET /api/ideas`              | `{ local, issues, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null), stage (`idea`, `draft`, or `posted` with its `issue`), `images` (the count of its images) and `modifiedAt` (its file's modified time, in ms), and the open issues with no draft (`number`, `title`, `url`), as `zymase idea` lists them, from the server's copy of the issues; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
+| `GET /api/ideas`              | `{ local, issues, issueTimes, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null), stage (`idea`, `draft`, or `posted` with its `issue`), `images` (the count of its images) and `modifiedAt` (its file's modified time, in ms), and the open issues with no draft (`number`, `title`, `url`, `createdAt`, `updatedAt`: when GitHub says it was opened and last updated, ISO 8601), as `zymase idea` lists them, from the server's copy of the issues, and `issueTimes`, `{ [number]: { createdAt, updatedAt } }` for every open issue in the copy, drafted or not; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
 | `GET /api/ideas/:file/images` | `{ images: [{ name, url }] }`: the idea's images in `.factory/ideas/<key>.images/`; 400 for a name with a path separator, `..` or no `.md` ending, 404 when the idea does not exist |
 | `POST /api/ideas/:file/images` | multipart, one or more `image` fields: add each as `image-<n>.<ext>` (`addLocalImage` in `lib/packet.mjs`), all or none, and give the list (201); 400 with why for a file that is not a PNG, JPEG, GIF or WebP image, one over 10 MB, an 11th image, or no `image` field; 413 for a body over 10 images of 10 MB. The images are references for draft and revise only, not uploaded to GitHub |
 | `GET /api/ideas/:file/images/:name` | the image's bytes, with its content type and `x-content-type-options: nosniff`; 400 for a name with a path separator or `..`, 404 for no such image |
 | `DELETE /api/ideas/:file/images/:name` | remove the image and give the list |
 | `GET`, `POST /api/packets/:file/images`, `GET`, `DELETE /api/packets/:file/images/:name` | the same for a draft's images in `.factory/packets/<key>.images/`, a later part of a split (`<key>-<n>.md`) using its first part's; for a draft of an issue (`<n>.md`, `<n>-<m>.md`) `POST` and `DELETE` give 400 (`a draft of issue #<n> takes its images from the issue; add them there`), while `GET` still lists and serves its images |
-| `GET /api/prs`                | `{ prs, prsError?, syncError? }` (`syncError`: why `gh webhook forward` is not running, so the copy is not kept in sync): the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
+| `GET /api/prs`                | `{ prs, prsError?, syncError? }` (`syncError`: why `gh webhook forward` is not running, so the copy is not kept in sync): the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`, `createdAt`, `updatedAt`: when GitHub says it was opened and last updated, ISO 8601), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events: a `changed` event each time the server's copy of the issues and PRs changes |
 | `POST /webhook/github`        | a GitHub webhook delivery from `gh webhook forward`: 401 unless `X-Hub-Signature-256` is the body's HMAC-SHA256 with the secret the server made at start; then `issues` (opened, reopened, edited, labeled, unlabeled; closed, deleted, transferred) and `pull_request` deliveries update the server's copy, and any other event changes nothing (204); 400 for a malformed body |

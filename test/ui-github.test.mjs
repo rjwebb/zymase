@@ -100,6 +100,32 @@ describe("the zymase ui GitHub copy", () => {
     expect(state.calls.filter((c) => c[0] === "issue")).toHaveLength(1);
   });
 
+  it("keeps the issues' and PRs' createdAt and updatedAt, from the fetch and through upserts", () => {
+    const times = { createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z" };
+    const state = {
+      issues: [{ ...ISSUE, ...times }],
+      prs: [{ ...PR, ...times }],
+      failing: false,
+      calls: [],
+    };
+    const cache = createGithubCache(stubGh(state));
+    expect(cache.issues().issues[0]).toEqual({ ...ISSUE, ...times });
+    expect(cache.prs().prs[0]).toEqual({ ...PR, ...times });
+    const issueList = state.calls.find((c) => c[0] === "issue") ?? [];
+    const prList = state.calls.find((c) => c[0] === "pr") ?? [];
+    expect(issueList[issueList.indexOf("--json") + 1]).toContain("createdAt,updatedAt");
+    expect(prList[prList.indexOf("--json") + 1]).toContain("createdAt,updatedAt");
+
+    const later = { createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-03T00:00:00Z" };
+    cache.upsertIssue({ ...ISSUE, title: "Renamed", ...later });
+    expect(cache.issues().issues).toEqual([{ ...ISSUE, title: "Renamed", ...later }]);
+    cache.upsertPr({ ...PR, state: "MERGED", ...later });
+    expect(cache.prs().prs).toEqual([{ ...PR, state: "MERGED", ...later }]);
+    // without times, an upsert keeps none
+    cache.upsertPr(PR);
+    expect(cache.prs().prs).toEqual([PR]);
+  });
+
   it("tells the listeners of each change, and stops after unsubscribing", () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const cache = createGithubCache(stubGh(state));

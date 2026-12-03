@@ -31,9 +31,15 @@ import { reviseTarget } from "./targets.mjs";
  * GET /api/ideas's response.
  * @typedef {{
  *   local: { file: string, path: string, title: string, text: string, stage: string, issue?: number, bundle?: string | null, images?: number, modifiedAt?: number }[],
- *   issues: { number: number, title: string, url: string }[],
+ *   issues: { number: number, title: string, url: string, createdAt?: string, updatedAt?: string }[],
+ *   issueTimes?: Record<string, GithubTimes>,
  *   issuesError?: string,
  * }} Ideas
+ */
+
+/**
+ * When GitHub says an issue or PR was opened and last updated (ISO 8601).
+ * @typedef {{ createdAt?: string | null, updatedAt?: string | null }} GithubTimes
  */
 
 /**
@@ -62,15 +68,19 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * A pull request as GET /api/prs returns it.
- * @typedef {{ number: number, title: string, url: string, state: string, headRefName: string }} Pr
+ * @typedef {{ number: number, title: string, url: string, state: string, headRefName: string,
+ *   createdAt?: string, updatedAt?: string }} Pr
  */
 
 /**
  * A bundle's idea: a local idea file (with the count of its images and its
- * modified time in ms, or null), or the GitHub issue the draft came from.
+ * modified time in ms, or null), or the GitHub issue the draft came from
+ * (with when GitHub says it was opened and last updated, or null when the
+ * issue is not an open one in the GitHub copy).
  * @typedef {{ kind: "local", file: string, path: string, title: string, text: string, images: number,
  *     modifiedAt: number | null }
- *   | { kind: "issue", number: number, title: string | null, url: string | null }} Idea
+ *   | { kind: "issue", number: number, title: string | null, url: string | null,
+ *     createdAt: string | null, updatedAt: string | null }} Idea
  */
 
 /**
@@ -81,18 +91,25 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * One packet of a bundle (file and path are null for a run with no draft here).
- * `modifiedAt` is its draft's modified time (ms), or null.
+ * `modifiedAt` is its draft's modified time (ms), or null. `issueCreatedAt`
+ * and `issueUpdatedAt` are when GitHub says its issue was opened and last
+ * updated, and its PR's `createdAt` and `updatedAt` the same for the PR
+ * (ISO 8601); each is null when not known (a closed issue is not in the
+ * GitHub copy).
  * @typedef {{
  *   file: string | null,
  *   path: string | null,
  *   title: string,
  *   issue: number | null,
  *   issueUrl: string | null,
+ *   issueCreatedAt: string | null,
+ *   issueUpdatedAt: string | null,
  *   part: number,
  *   of: number,
  *   lint: { missing: string[], warnings: string[] } | null,
  *   run: PartRun | null,
- *   pr: { number: number, url: string, state: string } | null,
+ *   pr: { number: number, url: string, state: string, createdAt: string | null,
+ *     updatedAt: string | null } | null,
  *   images: number,
  *   modifiedAt: number | null,
  * }} Part
@@ -103,7 +120,8 @@ import { reviseTarget } from "./targets.mjs";
  * the stage its parts give it. A bundle's `archived` is the time its record
  * was archived, or null. `created` is its record's `created` (ms), or else
  * the oldest of its files' times; `updated` is the latest of them (see
- * fileTimes); each is null when no time is known.
+ * fileTimes) and of its issues' and PRs' updates on GitHub (see
+ * githubTimes); each is null when no time is known.
  * @typedef {"idea" | "draft" | "posted" | "built" | "merged" | "archived"} Stage
  * @typedef {{ key: string, id: string | null, idea: Idea | null, parts: Part[], stage: Stage,
  *   archived: string | null, created: number | null, updated: number | null }} Bundle
@@ -138,6 +156,27 @@ const oldest = (times) => {
 const fileTimes = (bundle) => [
   bundle.idea?.kind === "local" ? bundle.idea.modifiedAt : null,
   ...bundle.parts.flatMap((p) => [p.modifiedAt, p.run?.finishedAt ?? null]),
+];
+
+/**
+ * An ISO 8601 time in ms, or null when it is not given or cannot be read.
+ * @param {string | null | undefined} iso
+ * @returns {number | null}
+ */
+const ms = (iso) => {
+  const t = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isNaN(t) ? null : t;
+};
+
+/**
+ * The times a bundle's issues and PRs were last updated on GitHub (ms): its
+ * idea's issue's, its parts' issues' and its parts' PRs'.
+ * @param {Pick<Bundle, "idea" | "parts">} bundle
+ * @returns {(number | null)[]}
+ */
+const githubTimes = (bundle) => [
+  bundle.idea?.kind === "issue" ? ms(bundle.idea.updatedAt) : null,
+  ...bundle.parts.flatMap((p) => [ms(p.issueUpdatedAt), ms(p.pr?.updatedAt)]),
 ];
 
 /**
@@ -239,6 +278,22 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
     if (n != null && !newest.has(n)) newest.set(n, run);
   }
 
+  /**
+   * When GitHub says issue `n` was opened and last updated: from issueTimes,
+   * else the issue list; null each when it is not an open issue in the copy.
+   * @param {number | null} n
+   * @returns {{ createdAt: string | null, updatedAt: string | null }}
+   */
+  const issueTimes = (n) => {
+    const t = n ? (ideas?.issueTimes?.[n] ?? issues.find((i) => i.number === n)) : undefined;
+    return { createdAt: t?.createdAt ?? null, updatedAt: t?.updatedAt ?? null };
+  };
+  /** @param {number | null} n */
+  const partIssueTimes = (n) => {
+    const { createdAt, updatedAt } = issueTimes(n);
+    return { issueCreatedAt: createdAt, issueUpdatedAt: updatedAt };
+  };
+
   /** @param {number | null} n */
   const issueUrl = (n) =>
     n ? (newest.get(n)?.issue?.url ?? (issuesUrl ? `${issuesUrl}/${n}` : null)) : null;
@@ -263,6 +318,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       number,
       title: issue?.title ?? run?.issue?.title ?? null,
       url: issue?.url ?? issueUrl(number),
+      ...issueTimes(number),
     };
   };
 
@@ -328,6 +384,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       title: p.title,
       issue: p.issue,
       issueUrl: issueUrl(p.issue),
+      ...partIssueTimes(p.issue),
       part: p.part,
       of: p.of,
       lint: { missing: p.missing ?? [], warnings: p.warnings ?? [] },
@@ -381,6 +438,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       number: issue.number,
       title: issue.title,
       url: issue.url,
+      ...issueTimes(issue.number),
     };
   }
 
@@ -399,6 +457,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       title: n ? (run.issue?.title ?? "") : run.dir,
       issue: n,
       issueUrl: n ? (run.issue?.url ?? issueUrl(n)) : null,
+      ...partIssueTimes(n),
       part: 1,
       of: 1,
       lint: null,
@@ -434,6 +493,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
         number: n,
         title: run.issue?.title ?? null,
         url: run.issue?.url ?? null,
+        ...issueTimes(n),
       };
     bundle.parts = [runPart(run, n)];
   }
@@ -457,7 +517,16 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
   /** PRs newest (highest number) first. */
   const byNumber = [...prs].sort((a, b) => b.number - a.number);
   /** @param {Pr | undefined} pr @returns {Part["pr"]} */
-  const prView = (pr) => (pr ? { number: pr.number, url: pr.url, state: pr.state } : null);
+  const prView = (pr) =>
+    pr
+      ? {
+          number: pr.number,
+          url: pr.url,
+          state: pr.state,
+          createdAt: pr.createdAt ?? null,
+          updatedAt: pr.updatedAt ?? null,
+        }
+      : null;
   const items = [...byKey.values()];
   for (const bundle of items) {
     const record = bundle.id ? recordOf.get(bundle.id) : undefined;
@@ -486,7 +555,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
     const times = fileTimes(bundle);
     const recorded = record?.created ? Date.parse(record.created) : Number.NaN;
     bundle.created = Number.isNaN(recorded) ? oldest(times) : recorded;
-    bundle.updated = latest(times);
+    bundle.updated = latest([...times, ...githubTimes(bundle)]);
   }
   return items;
 }

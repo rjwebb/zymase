@@ -456,6 +456,35 @@ describe("the zymase ui ideas routes", () => {
     expect(prList[0]).toEqual(expect.arrayContaining(["-R", "o/r", "--state", "all"]));
   });
 
+  it("gives the issues' and PRs' createdAt and updatedAt, and issueTimes for every open issue", async () => {
+    const times = { createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z" };
+    const timedGh = (/** @type {string[]} */ ...args) => {
+      calls.push(args);
+      if (args[0] === "repo") return JSON.stringify({ nameWithOwner: "o/r" });
+      if (args[0] === "issue" && args[1] === "list")
+        return JSON.stringify(ISSUES.map((i) => ({ ...i, ...times })));
+      if (args[0] === "pr" && args[1] === "list")
+        return JSON.stringify(PRS.map((p) => ({ ...p, ...times })));
+      throw new Error(`unexpected gh ${args.join(" ")}`);
+    };
+    const { request } = ideasSetup(timedGh);
+    const ideas = await (await request("/api/ideas")).json();
+    // #2 is labelled factory, so it is not an idea, but issueTimes still gives its times
+    expect(ideas.issues).toEqual([
+      { number: 1, title: "Drafted here", url: "https://github.com/o/r/issues/1", ...times },
+      { number: 3, title: "An idea", url: "https://github.com/o/r/issues/3", ...times },
+    ]);
+    expect(ideas.issueTimes).toEqual({ 1: times, 2: times, 3: times });
+    const { prs } = await (await request("/api/prs")).json();
+    expect(prs).toEqual([PRS[0], PRS[2]].map((p) => ({ ...p, ...times })));
+    const json = (/** @type {string} */ what) => {
+      const call = calls.find((c) => c[0] === what && c[1] === "list") ?? [];
+      return call[call.indexOf("--json") + 1];
+    };
+    expect(json("issue")).toBe("number,title,labels,url,createdAt,updatedAt");
+    expect(json("pr")).toBe("number,title,url,state,headRefName,createdAt,updatedAt");
+  });
+
   it("answers no PRs and prsError when gh fails", async () => {
     const { request } = ideasSetup(failingGh);
     const res = await request("/api/prs");
