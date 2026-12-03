@@ -1,4 +1,5 @@
 // @ts-check
+import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,6 +55,37 @@ const sseEvents = (/** @type {string} */ body) =>
     .split("\n")
     .filter((l) => l.startsWith("data:"))
     .map((l) => JSON.parse(l.slice(5)));
+
+describe("GET /api/runs/leftovers/:issue", () => {
+  it("gives the worktrees and branches an earlier run of the issue left, with no result.json", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-leftovers-"));
+    const git = (/** @type {string[]} */ ...args) =>
+      execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "a");
+    const worktree = path.join(root, ".claude", "worktrees", "factory-71-393b8db0");
+    git("worktree", "add", "-q", "-b", "factory/71-393b8db0-job-view", worktree);
+    git("branch", "factory/710-x");
+    const jobs = createJobs({ runner: async () => 0 });
+    const gh = () => {
+      throw new Error("no gh in these tests");
+    };
+    const app = createApp({ repoRoot: root, jobs, port, gh });
+    const get = (/** @type {string} */ url) => app.request(url, { headers: { host } });
+
+    const res = await get("/api/runs/leftovers/71");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      worktrees: [worktree],
+      branches: ["factory/71-393b8db0-job-view"],
+    });
+    expect(await (await get("/api/runs/leftovers/72")).json()).toEqual({
+      worktrees: [],
+      branches: [],
+    });
+    expect((await get("/api/runs/leftovers/x")).status).toBe(400);
+  });
+});
 
 describe("the zymase ui server", () => {
   it("stops a job on POST /api/jobs/:id/stop, and clears ended jobs on DELETE /api/jobs", async () => {

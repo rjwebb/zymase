@@ -10,8 +10,9 @@
  * @typedef {"draft" | "revise" | "check" | "post" | "build"} Command
  * @typedef {{ name: string, label: string, kind: "bool" | "text", value: string | boolean, more?: boolean }} Field
  * @typedef {{ again?: boolean, run?: boolean, of?: number }} Context
- *   again: draft over an existing draft (sends force); run: the part has an
- *   earlier run; of: how many parts the part's split has.
+ *   again: draft over an existing draft (sends force); run: an earlier run of
+ *   the part's issue left a record, worktree or branch; of: how many parts the
+ *   part's split has.
  */
 
 /** @type {Record<Command, Field[]>} */
