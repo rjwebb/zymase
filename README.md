@@ -855,6 +855,14 @@ Without them the server works as above, fetching only at the first request,
 after `post` and `build` jobs and on "Refresh from GitHub", and the Bundles
 screens show a notice saying why it is not syncing (`syncError`).
 
+GitHub drops the forwarder's connection now and then (`websocket: close 1006
+(abnormal closure)`), and `gh webhook forward` exits when it does. `zymase ui`
+starts it again, after 1 second, then waits twice as long after each failure
+in a row, up to 5 minutes; each start fetches the copy again, so nothing
+changed meanwhile is missed, and the notice goes once it has stayed up for
+10 seconds. The notice names the three needs above only when it failed
+before that.
+
 The API:
 
 | Route                         | What it does                                                                 |

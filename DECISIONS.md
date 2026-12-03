@@ -187,7 +187,10 @@ away from the terminal that started them.
   installs the extension, needs admin rights on the repository, and only one
   forwarder can run per repository. Without it the copy is fetched as before
   (first request, after post and build jobs, the Refresh button; no timer)
-  and the pages say why it is not in sync.
+  and the pages say why it is not in sync. GitHub drops the forwarder's
+  websocket now and then and gh exits, so `zymase ui` starts it again with
+  a doubling wait (1 s to 5 min) rather than giving up; retrying forever
+  also means installing the extension later takes effect without a restart.
 
 ## zymase ui stops jobs, and keeps its screen in the address
 

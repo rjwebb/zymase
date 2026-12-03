@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` starts `gh webhook forward` again when it exits, as it does
+  when GitHub drops its connection (`websocket: close 1006`): after 1 second,
+  doubling after each failure in a row up to 5 minutes, fetching the GitHub
+  copy again each time. The "not syncing with GitHub" notice says when it
+  will try again, goes once the forwarder has stayed up for 10 seconds, and
+  names the extension, admin rights and single-forwarder needs only when it
+  failed before that (README.md "Web UI").
+
 - In the web UI, starting a job (Draft, Check, Revise, Post, Build, Run
   again) no longer opens the job's page; it appears in the sidebar, which
   marks it when it waits on a question (README.md "Web UI").
