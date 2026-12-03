@@ -343,6 +343,13 @@ describe("draft schema", () => {
     expect(required).toEqual(REQUIRED_SECTIONS.filter((s) => s !== "Found by").concat("Found by"));
     expect(Object.keys(properties)).toEqual(SECTION_ORDER);
   });
+
+  it("asks for questions answerable with yes/no or a labelled option, naming the assumed one", () => {
+    const { description } = DRAFT_SCHEMA.properties.questions;
+    expect(description).toMatch(/yes or no/i);
+    expect(description).toMatch(/\(a\)/);
+    expect(description).toMatch(/assumes/i);
+  });
 });
 
 describe("ideas", () => {
