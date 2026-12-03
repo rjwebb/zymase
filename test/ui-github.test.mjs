@@ -191,6 +191,25 @@ describe("the gh webhook forwarder", () => {
     expect(github.prs().syncError).toBe(syncError);
   });
 
+  it("records gh's Error: line, not the usage gh prints after it", () => {
+    const state = { issues: [], prs: [], failing: false, calls: [] };
+    const github = createGithubCache(stubGh(state));
+    const { spawned, spawn } = stubSpawn();
+    startForwarder({ github, repo: "o/r", url: "http://x/webhook/github", secret: "s", spawn });
+    const { child } = spawned[0];
+    child.stderr.emit(
+      "data",
+      Buffer.from(
+        "Error: error creating webhook: HTTP 404\nUsage:\n  forward --events=<types>\n\nFlags:\n" +
+          "  -U, --url string   Address of the local server to receive events.\n",
+      ),
+    );
+    child.emit("exit", 1, null);
+    expect(github.issues().syncError).toContain(
+      "exited with code 1: error creating webhook: HTTP 404;",
+    );
+  });
+
   it("records syncError when gh cannot be run", () => {
     const state = { issues: [], prs: [], failing: false, calls: [] };
     const github = createGithubCache(stubGh(state));

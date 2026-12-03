@@ -31,6 +31,20 @@
   /api/packets` give each idea's and draft's `images` count (README.md "Web
   UI").
 
+- `zymase backfill` gives the local ideas, drafts, session logs and build
+  runs made before bundle IDs a bundle, so they have a record and can be
+  archived like any other: it stamps each idea and draft and lists them in
+  the record, matching a draft to its idea or issue's bundle and a run to its
+  issue's. `--dry-run` says what it would do. Nothing goes to GitHub (README.md
+  "Writing task packets").
+
+- In the web UI's Markdown, HTML comments (a draft's `factory-packet` marker)
+  are hidden, and section headings are bold again.
+
+- When `gh webhook forward` fails, the web UI's "not syncing with GitHub"
+  message gives gh's `Error:` line, not the last line of the usage gh prints
+  after it.
+
 - `zymase ui` keeps its copy of the open issues and `factory/` PRs in sync
   with GitHub: it runs `gh webhook forward` for the `issues` and
   `pull_request` events, which forwards the deliveries to a new

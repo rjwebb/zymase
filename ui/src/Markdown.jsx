@@ -204,11 +204,30 @@ function Blocks({ blocks }) {
   });
 }
 
+/**
+ * `text` without HTML comments (`<!-- factory-packet … -->`), which GitHub
+ * does not show either; a comment inside a code block is kept.
+ */
+function withoutComments(text) {
+  let inCode = false;
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split(/(^(?:```|~~~).*$)/m)
+    .map((chunk) => {
+      if (/^(```|~~~)/.test(chunk)) {
+        inCode = !inCode;
+        return chunk;
+      }
+      return inCode ? chunk : chunk.replace(/<!--[\s\S]*?-->\n?/g, "");
+    })
+    .join("");
+}
+
 /** `text` as Markdown. */
 export function Markdown({ text, className = "" }) {
   return (
     <div className={`markdown ${className}`}>
-      <Blocks blocks={parseBlocks(text.replace(/\r\n?/g, "\n").split("\n"))} />
+      <Blocks blocks={parseBlocks(withoutComments(text).split("\n"))} />
     </div>
   );
 }

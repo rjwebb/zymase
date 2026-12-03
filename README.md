@@ -389,6 +389,21 @@ message when there is no such bundle (for `unarchive`, an issue whose bundle
 has no record), and 2 for a target that is neither a bundle ID nor an issue
 number.
 
+Ideas, drafts and runs made before bundle IDs have none, so they have no
+record and cannot be archived. `zymase backfill` gives them bundles, once
+(`lib/backfill.mjs`). A local idea with no bundle line gets the bundle its
+draft or session log already names, else a new one: its line, and a record
+whose idea is the file. A draft with no bundle ID in its
+marker takes its split's, its idea's (`.factory/ideas/<key>.md`) or its
+issue's bundle, else a new one whose idea is its issue; the ID goes into its
+marker, and the record lists the draft, its issue and its session log
+(`<key>.jsonl`, stamped as drafting stamps it). A build run with no bundle is
+listed in its issue's bundle, minted when there is none; its `result.json` is
+left as it is. Branches, worktrees, PRs and images are not looked for, and a
+new record's `created` is the time of the backfill. It prints a line for each
+artifact, writes nothing to GitHub, and finds nothing to do when run again;
+`--dry-run` prints the same lines and writes nothing.
+
 ```sh
 pnpm exec zymase idea "add a dark mode"       # write an idea down: .factory/ideas/add-a-dark-mode.md
 pnpm exec zymase idea                         # list the ideas, local and on GitHub
@@ -405,6 +420,8 @@ pnpm exec zymase post .factory/packets/123.md # write it to its issue, or open a
 pnpm exec zymase archive 123                  # or a bundle ID: mark it not planned,
                                               # closing its issues as not planned
 pnpm exec zymase unarchive 123                # clear the mark; the issues stay closed
+pnpm exec zymase backfill --dry-run           # what giving older artifacts bundles would do
+pnpm exec zymase backfill                     # do it, once
 pnpm exec zymase --help                       # the overview and the subcommands
 pnpm exec zymase draft --help                 # one subcommand's arguments and options
 ```

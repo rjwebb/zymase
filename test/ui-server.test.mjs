@@ -63,12 +63,13 @@ describe("the zymase ui server", () => {
           io.signal?.addEventListener("abort", () => resolve(130), { once: true }),
         ),
     );
+    // An issue no bundle in this checkout's .factory/ holds, so its ref is its number.
     const started = await request("/api/jobs", {
       method: "POST",
-      body: { command: "build", target: "12" },
+      body: { command: "build", target: "999912" },
     });
     const job = await started.json();
-    expect(job).toMatchObject({ ref: "12", commandLine: "pnpm exec zymase build 12" });
+    expect(job).toMatchObject({ ref: "999912", commandLine: "pnpm exec zymase build 999912" });
     const stopped = await request(`/api/jobs/${job.id}/stop`, { method: "POST" });
     expect(stopped.status).toBe(200);
     await vi.waitFor(() => expect(jobs.get(job.id)?.state).toBe("done"));

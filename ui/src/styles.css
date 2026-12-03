@@ -505,6 +505,7 @@ details.part-panel p.small {
 .markdown h5,
 .markdown h6 {
   margin: 1rem 0 0.4rem;
+  font-weight: 600;
 }
 .markdown p,
 .markdown ul,
