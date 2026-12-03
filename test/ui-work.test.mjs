@@ -248,6 +248,8 @@ describe("bundles with PRs", () => {
       number: 40,
       url: "https://github.com/o/r/pull/40",
       state: "OPEN",
+      createdAt: null,
+      updatedAt: null,
     });
     expect(items[0].stage).toBe("built");
   });
@@ -499,7 +501,13 @@ describe("bundles by bundle ID", () => {
       prs: [{ number: 40, title: "x", url: "u40", state: "MERGED", headRefName: "elsewhere" }],
       records: [record(ID, { prs: [40] })],
     });
-    expect(items[0].parts[0].pr).toEqual({ number: 40, url: "u40", state: "MERGED" });
+    expect(items[0].parts[0].pr).toEqual({
+      number: 40,
+      url: "u40",
+      state: "MERGED",
+      createdAt: null,
+      updatedAt: null,
+    });
     expect(items[0].stage).toBe("merged");
   });
 
@@ -690,6 +698,62 @@ describe("bundle times", () => {
       records: [{ ...record, created: undefined }],
     });
     expect(recorded.created).toBe(4000);
+  });
+
+  it("puts the issues' and PRs' GitHub times on the idea and the parts", () => {
+    const times = { createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z" };
+    const items = bundles({
+      ideas: {
+        local: [],
+        issues: [{ number: 7, title: "Fix it", url: `${URL}/7`, ...times }],
+        issueTimes: { 7: times, 12: times },
+      },
+      packets: [packet({ file: "12.md", issue: 12 }), packet({ file: "13.md", issue: 13 })],
+      runs: [run(12, "PR_READY", 200, "factory/12-new")],
+      prs: [{ ...pr(40, "OPEN", "factory/12-new"), ...times }],
+    });
+    expect(find("7", items).idea).toMatchObject({ kind: "issue", number: 7, ...times });
+    const part = find("12", items).parts[0];
+    expect(part).toMatchObject({
+      issueCreatedAt: times.createdAt,
+      issueUpdatedAt: times.updatedAt,
+    });
+    expect(part.pr).toEqual({
+      number: 40,
+      url: "https://github.com/o/r/pull/40",
+      state: "OPEN",
+      ...times,
+    });
+    expect(find("12", items).idea).toMatchObject({ kind: "issue", number: 12, ...times });
+    // a closed issue is not in the copy: its times are unknown
+    const unknown = find("13", items);
+    expect(unknown.parts[0]).toMatchObject({ issueCreatedAt: null, issueUpdatedAt: null });
+    expect(unknown.idea).toMatchObject({ createdAt: null, updatedAt: null });
+    expect(unknown.updated).toBe(null);
+    expect(find("12", items).updated).toBe(Date.parse(times.updatedAt));
+  });
+
+  it("counts a PR's updatedAt in updated, and byUpdated then lists its bundle first", () => {
+    const prUpdated = "2026-03-01T00:00:00Z";
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [
+        packet({ file: "12.md", issue: 12, modifiedAt: Date.parse("2026-01-01T00:00:00Z") }),
+        packet({ file: "20.md", issue: 20, modifiedAt: Date.parse("2026-02-01T00:00:00Z") }),
+      ],
+      runs: [],
+      prs: [
+        {
+          ...pr(40, "OPEN", "factory/12-x"),
+          createdAt: "2026-01-02T00:00:00Z",
+          updatedAt: prUpdated,
+        },
+      ],
+    });
+    const older = find("12", items);
+    expect(older.updated).toBe(Date.parse(prUpdated));
+    expect(older.created).toBe(Date.parse("2026-01-01T00:00:00Z"));
+    expect(byUpdated(items).map((x) => x.key)).toEqual(["12", "20"]);
   });
 
   it("leaves created and updated null when no time is known", () => {

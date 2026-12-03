@@ -15,7 +15,7 @@ import { Markdown } from "./Markdown.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
-import { dateTime } from "./time.mjs";
+import { createdUpdated, dateTime } from "./time.mjs";
 import {
   bundles,
   bundlesAt,
@@ -150,26 +150,47 @@ function Lint({ lint }) {
   );
 }
 
-/** A part's issue, linked when its URL is known, or "not posted". */
+/**
+ * When GitHub says an issue or PR was opened and last updated, or nothing
+ * when neither is known.
+ */
+function GithubTimes({ createdAt, updatedAt }) {
+  const text = createdUpdated(createdAt, updatedAt);
+  return text ? <span className="muted small time"> {text}</span> : null;
+}
+
+/**
+ * A part's issue, linked when its URL is known, with when it was opened and
+ * last updated, or "not posted".
+ */
 function Issue({ part }) {
   if (!part.issue) return <span className="muted">not posted</span>;
-  return part.issueUrl ? (
-    <a href={part.issueUrl} target="_blank" rel="noreferrer">
-      #{part.issue}
-    </a>
-  ) : (
-    <span>#{part.issue}</span>
+  return (
+    <>
+      {part.issueUrl ? (
+        <a href={part.issueUrl} target="_blank" rel="noreferrer">
+          #{part.issue}
+        </a>
+      ) : (
+        <span>#{part.issue}</span>
+      )}
+      <GithubTimes createdAt={part.issueCreatedAt} updatedAt={part.issueUpdatedAt} />
+    </>
   );
 }
 
-/** A part's PR: #number linking to it, with its state as a badge. */
+/**
+ * A part's PR: #number linking to it, with when it was opened and last
+ * updated, and its state as a badge.
+ */
 function PrCell({ pr }) {
   if (!pr) return null;
   return (
     <span className="pr">
       <a href={pr.url} target="_blank" rel="noreferrer">
         #{pr.number}
-      </a>{" "}
+      </a>
+      <GithubTimes createdAt={pr.createdAt} updatedAt={pr.updatedAt} />{" "}
       <span className={`badge pr-${pr.state}`}>{pr.state}</span>
     </span>
   );
@@ -233,6 +254,7 @@ function IdeaCell({ idea, href }) {
       ) : (
         `#${idea.number}`
       )}
+      <GithubTimes createdAt={idea.createdAt} updatedAt={idea.updatedAt} />
       {idea.title ? <> {title(idea.title)}</> : href ? <> {title(`#${idea.number}`)}</> : ""}
     </span>
   );
