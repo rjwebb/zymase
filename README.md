@@ -476,7 +476,11 @@ config's `escalate` names whole, since a change there always escalates.
 Its sessions start with the same reduced environment as `zymase build`'s.
 It fills every section, with Why pointing at the code and the spec section,
 runs the Reproduction it proposes to see whether it fails, and puts the
-decisions it guessed at into a list of questions. The Suggested fix and Scope
+decisions it guessed at into a list of questions, each one line put as a
+yes/no question or as lettered (or numbered) choices, `(a) …, (b) …`, that
+names the answer or option the draft assumes; an answer can be just `yes` or
+the letter, plus any comment that qualifies it (`b, but keep the old flag for
+one release`). The Suggested fix and Scope
 name the e2e tests that check the behaviour the change touches. For each app
 or package in Scope it searches the `workspace:*` packages that its
 `package.json` lists for the names the change renames or removes, and adds

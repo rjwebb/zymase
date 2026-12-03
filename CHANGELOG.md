@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase draft` and `zymase revise` ask questions that can be answered
+  briefly: each is one line, put as a yes/no question or as lettered (or
+  numbered) choices, `(a) …, (b) …`, and names the answer or option the draft
+  assumes. An answer can be just `yes` or a letter, plus any comment that
+  qualifies it, as in `b, but keep the old flag for one release`; answers stay
+  free text (README.md "zymase draft").
+
 - In the web UI the page title names the screen and the repository, as in
   `Bundles | zymase @ rjwebb/bobnet`, a bundle's title or a job's command
   line in place of `Bundles`, so tabs for several repositories tell apart.
