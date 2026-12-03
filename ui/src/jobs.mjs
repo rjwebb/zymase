@@ -73,6 +73,19 @@ export const startedLabel = (job) => `started ${new Date(job.startedAt).toLocale
 export const totalCost = (jobs) => jobs.reduce((sum, j) => sum + (j.cost || 0), 0);
 
 /**
+ * The list with a job put in: in place of the job with the same id, or at the
+ * end when there is none. A new list; the one given is left as it was.
+ * @param {Job[]} list
+ * @param {Job} job
+ * @returns {Job[]}
+ */
+export function withJob(list, job) {
+  const at = list.findIndex((j) => j.id === job.id);
+  if (at === -1) return [...list, job];
+  return list.map((j, i) => (i === at ? job : j));
+}
+
+/**
  * The jobs that began waiting for an answer or ended between two polls, for
  * notifications. A job first seen already waiting counts; one first seen
  * already done does not.

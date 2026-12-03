@@ -8,6 +8,7 @@ import {
   notice,
   startedLabel,
   totalCost,
+  withJob,
 } from "../ui/src/jobs.mjs";
 
 /** @param {Partial<import("../ui/src/jobs.mjs").Job>} j */
@@ -104,5 +105,36 @@ describe("jobChanges and notice", () => {
     expect(notice({ job: job({ stopped: true }), change: "done" }, "x").title).toBe(
       "zymase: stopped",
     );
+  });
+});
+
+describe("withJob", () => {
+  it("appends a job that is not in the list", () => {
+    const list = withJob([job({ id: "1", state: "done" })], job({ id: "2", state: "running" }));
+    expect(list.map((j) => [j.id, j.state])).toEqual([
+      ["1", "done"],
+      ["2", "running"],
+    ]);
+  });
+
+  it("replaces the job with the same id, with its newer state, keeping the order", () => {
+    expect(
+      withJob([job({ id: "2", state: "running" })], job({ id: "2", state: "waiting" })),
+    ).toEqual([job({ id: "2", state: "waiting" })]);
+    const list = withJob(
+      [job({ id: "2", state: "running" }), job({ id: "3", state: "done" })],
+      job({ id: "2", state: "waiting" }),
+    );
+    expect(list.map((j) => [j.id, j.state])).toEqual([
+      ["2", "waiting"],
+      ["3", "done"],
+    ]);
+  });
+
+  it("leaves the list it is given unchanged", () => {
+    const before = [job({ id: "1", state: "running" })];
+    const after = withJob(before, job({ id: "1", state: "done" }));
+    expect(after).not.toBe(before);
+    expect(before).toEqual([job({ id: "1", state: "running" })]);
   });
 });

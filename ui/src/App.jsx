@@ -4,7 +4,7 @@ import { anyDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
 import { JobView } from "./JobView.jsx";
-import { failed, jobChanges, jobStatus, notice, totalCost } from "./jobs.mjs";
+import { failed, jobChanges, jobStatus, notice, totalCost, withJob } from "./jobs.mjs";
 import { parseRoute, routeHash } from "./route.mjs";
 import { pageTitle } from "./title.mjs";
 import { BundleView, Work } from "./Work.jsx";
@@ -110,9 +110,15 @@ export function App() {
     };
   }, []);
 
+  // How many jobs this page has started. A job list asked for before the
+  // latest start may lack that job, so it is not shown: the next one is.
+  const starts = useRef(0);
+
   const refresh = useCallback(() => {
+    const asked = starts.current;
     api("/api/jobs")
       .then((list) => {
+        if (asked !== starts.current) return;
         if (previous.current) notify(jobChanges(previous.current, list));
         previous.current = list;
         setJobs(list);
@@ -155,6 +161,10 @@ export function App() {
 
   const startJob = async (spec) => {
     const job = await api("/api/jobs", { method: "POST", body: spec });
+    // Show the job at once: the next job list can be a second or more away.
+    starts.current += 1;
+    if (previous.current) previous.current = withJob(previous.current, job);
+    setJobs((list) => withJob(list ?? [], job));
     refresh();
     return job;
   };
