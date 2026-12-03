@@ -83,7 +83,7 @@ malformed field stops the run with a message naming it.
 - `checks`: `[{ name, args, readOnly }]`, station checks run after lint,
   typecheck and test, `args` being the words after the package manager's
   binary (`pnpm <args>`). A `readOnly` one writes nothing but the run's
-  `sandbox/` directory. `lint`, `typecheck`, `test` and `operator-steps` are
+  scratch directory (step 4). `lint`, `typecheck`, `test` and `operator-steps` are
   the station's own names and cannot be used.
 - `skipCommands`: `[{ command, reason }]`, the first word after `pnpm` of a
   packet command the station never runs, and why.
@@ -219,7 +219,7 @@ worktree or session.
    Each of these runs code the session wrote, so each runs in the sandbox
    started in step 2:
    - no network but local ports;
-   - `lint` and the `readOnly` checks write nothing but the run's `sandbox/`
+   - `lint` and the `readOnly` checks write nothing but the run's scratch
      directory, so they can only report;
    - `typecheck`, `test` and the packet's commands may also write build
      output in the worktree, but not its `.claude/` or `.git`, and a check
@@ -228,9 +228,13 @@ worktree or session.
    - no reads of `HOME_CREDENTIALS` or the main checkout's `.env` files and
      `denyRead` paths;
    - the session's stripped environment, with `TMPDIR` and `XDG_CONFIG_HOME`
-     in the run's `sandbox/` directory (srt sets the sandboxed `TMPDIR` from
-     the station's `CLAUDE_CODE_TMPDIR`, which the station points there; srt
-     also always leaves `/tmp/claude` writable);
+     in the run's scratch directory, a new `zymase-<issue>-*` directory in
+     the system's temporary directory, outside the checkout, since srt
+     always denies writes to `.git/config` and `.git/hooks` beneath the
+     station's working directory and a test may `git init` in its `TMPDIR`
+     (srt sets the sandboxed `TMPDIR` from the station's
+     `CLAUDE_CODE_TMPDIR`, which the station points there; srt also always
+     leaves `/tmp/claude` writable);
    - at most 30 minutes per command.
 
    So does the config's `operatorSteps` command that lists the pending
