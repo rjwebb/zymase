@@ -324,7 +324,7 @@ program
       "kept in memory and goes when the server stops. It keeps a copy of the open issues and " +
       "factory/ PRs in memory, in sync through `gh webhook forward`, which needs the gh-webhook " +
       "extension (gh extension install cli/gh-webhook) and admin rights on the repository, " +
-      "one forwarder per repository; without it the copy is fetched on first use, after post " +
+      "one forwarder per repository, started again when its connection drops; without it the copy is fetched on first use, after post " +
       "and build jobs and on Refresh.",
   )
   .addOption(
