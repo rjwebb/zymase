@@ -755,11 +755,23 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   "Notify me when a job waits or ends" asks the browser for notifications,
   after which a job that starts waiting or ends while the tab is in the
   background shows one, and clicking it opens the job.
-- **Job view**: the session's text as prose, each tool call as one line as the
+- **Job view**: a "Steps | Raw log" toggle under the header picks how the
+  job's events show. **Steps**, the default, lists everything the job does in
+  plain words, each with its time since the job started (`+1m`): each tool
+  call (`Read lib/packet.mjs`, `Edited …`, `Wrote …`,
+  `Searched "SECTION_ORDER" in lib`, `Listed **/*.mjs`, `Ran pnpm test`,
+  paths relative to the session's checkout), which opens to its input and
+  result and shows `…` until its result arrives, `Thinking` for the session's
+  thinking, its prose, the command's own lines, each session turn's cost
+  (`Session turn ended: $0.42`) and the exit (`Exited with 0`). A `check` or
+  `post` job runs no session, so its steps are its lines and its exit. While
+  the job runs, its newest step is marked live. **Raw log** shows the events
+  as before: the session's text as prose, each tool call as one line as the
   terminal prints it (`Bash pnpm test`), which opens to its input and result,
   the command's own lines, each session turn's cost, and the exit code. The
+  times come from `at` on each event of `GET /api/jobs/:id/events`. The
   header (command, state, cost, the date and time it started, how long it
-  took) stays at the top and the log
+  took) stays at the top and either view
   scrolls under it,
   following new output while you are at the bottom, as a terminal or a chat
   does; opening a job starts at its latest output. Scrolling up stops it
@@ -776,7 +788,9 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   line that runs it at a terminal (`pnpm exec zymase build 12 --post`); "Open
   its bundle" opens its bundle's view (`#/bundle/<ref>`).
 - **Questions**: a waiting question is shown at the bottom of the log, after
-  the newest output, with the first field focused. One field per question,
+  the newest output, with the first field focused; the same form shows in
+  Steps and in Raw log, and an answered one stays where it was asked in
+  either. One field per question,
   numbered `i/n`. An empty field keeps
   the draft's guess, as Enter does; "Keep the rest" sends the answers up to the
   first empty field and keeps the guesses after it, as Ctrl-D does; Cmd-Enter

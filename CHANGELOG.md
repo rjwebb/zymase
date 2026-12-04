@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- The job view opens on a Steps view: each tool call in plain words (`Read
+  lib/packet.mjs`, `Searched "SECTION_ORDER" in lib`, `Ran pnpm test`),
+  thinking, prose, printed lines, turn costs and the exit, each with its time
+  since the job started, the newest marked live while the job runs. A "Steps
+  | Raw log" toggle shows the old log. Each event of GET /api/jobs/:id/events
+  now carries `at`, when it was recorded (README.md "Web UI").
+
 - Opening a finished split draft with no part posted shows a review screen:
   the parts with a checkbox each and a note on their size, the chosen part's
   draft with Edit, Revise and "Check against code", and "Post n issues"

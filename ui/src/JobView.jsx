@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { postAnswers, stopJob } from "./answer.mjs";
 import { eventsUrl } from "./api.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
-import { displayItems, isAtBottom, jumpLabel } from "./events.mjs";
+import { displayItems, isAtBottom, jumpLabel, steps } from "./events.mjs";
 import { duration, startedLabel } from "./jobs.mjs";
 import { routeHash } from "./route.mjs";
 
@@ -79,7 +79,9 @@ function JobActions({ job, onChanged, onStart }) {
 
 /**
  * One job: its events, followed until it exits, and its questions when it waits.
- * The log scrolls under the header like a terminal: while it is at the bottom
+ * Steps, the default view, lists them in plain words with their times (the
+ * newest marked live while the job runs); Raw log lists them as the terminal
+ * printed them. Either view scrolls under the header like a terminal: while it is at the bottom
  * it follows new output; scrolled up, it holds still and a button counts the
  * items since then and jumps back.
  */
@@ -111,7 +113,18 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
     return () => source.close();
   }, [id]);
 
-  const items = useMemo(() => displayItems(events.filter(Boolean)), [events]);
+  const [view, setView] = useState("steps");
+  const startedAt = job?.startedAt ?? events.find(Boolean)?.at ?? 0;
+  const items = useMemo(() => {
+    const known = events.filter(Boolean);
+    return view === "steps" ? steps(known, { startedAt }) : displayItems(known);
+  }, [events, view, startedAt]);
+  const live = job?.state === "running";
+  const show = (next) => {
+    setView(next);
+    // The other view's list is new: start it at its end, all seen.
+    setAtBottom(true);
+  };
   // Items only ever append, apart from the pending question at the end (keyed
   // "pending"), so an item's place among the others of its kind keys it.
   const counts = {};
@@ -164,12 +177,40 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
             This job is no longer in the list: it was cleared, or the server restarted.
           </p>
         )}
+        <div className="view-toggle">
+          <button
+            type="button"
+            className={view === "steps" ? "active" : ""}
+            aria-pressed={view === "steps"}
+            onClick={() => show("steps")}
+          >
+            Steps
+          </button>
+          <button
+            type="button"
+            className={view === "raw" ? "active" : ""}
+            aria-pressed={view === "raw"}
+            onClick={() => show("raw")}
+          >
+            Raw log
+          </button>
+        </div>
       </header>
       <div className="log">
-        <div className="items" ref={paneRef} onScroll={onScroll}>
-          {keyed.map(({ item, key }) => (
-            <Item key={key} item={item} id={id} onAnswered={onChanged} />
-          ))}
+        <div className={`items ${view}`} ref={paneRef} onScroll={onScroll}>
+          {keyed.map(({ item, key }, i) =>
+            view === "steps" ? (
+              <Step
+                key={key}
+                step={item}
+                live={live && i === keyed.length - 1}
+                id={id}
+                onAnswered={onChanged}
+              />
+            ) : (
+              <Item key={key} item={item} id={id} onAnswered={onChanged} />
+            ),
+          )}
           {!items.length && <p className="muted">Starting…</p>}
         </div>
         {!atBottom && (
@@ -179,6 +220,49 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * One of steps()'s steps: its time since the job started and its text; a tool
+ * call opens to its input and result, and a question shows as in the raw log.
+ * The live step, the newest while the job runs, is marked.
+ */
+function Step({ step, live, id, onAnswered }) {
+  if (step.kind === "questions" || step.kind === "confirm")
+    return <Item item={step} id={id} onAnswered={onAnswered} />;
+  const className = `step ${step.kind}${step.failed ? " failed" : ""}${
+    step.kind === "exit" ? (step.code === 0 ? " ok" : " failed") : ""
+  }${live ? " live" : ""}`;
+  const when = (
+    <span className="offset">{step.offset === null ? "" : `+${duration(step.offset)}`}</span>
+  );
+  const marker = live && (
+    <span className="live-marker" title="the step running now">
+      live
+    </span>
+  );
+  if (step.kind === "tool")
+    return (
+      <details className={`tool ${className}`}>
+        <summary>
+          {when}
+          <span className="text">
+            {step.text}
+            {step.pending ? " …" : ""}
+          </span>
+          {marker}
+        </summary>
+        <pre>{JSON.stringify(step.input, null, 2)}</pre>
+        {step.result !== null && <pre className="result">{step.result}</pre>}
+      </details>
+    );
+  return (
+    <div className={className}>
+      {when}
+      <span className="text">{step.text}</span>
+      {marker}
+    </div>
   );
 }
 

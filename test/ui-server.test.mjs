@@ -178,7 +178,8 @@ describe("the zymase ui server", () => {
     const stream = await request(`/api/jobs/${job.id}/events`);
     expect(stream.status).toBe(200);
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
-    expect(sseEvents(await stream.text()).map((e) => e.type)).toEqual([
+    const streamed = sseEvents(await stream.text());
+    expect(streamed.map((e) => e.type)).toEqual([
       "out",
       "err",
       "session",
@@ -186,6 +187,7 @@ describe("the zymase ui server", () => {
       "answered",
       "exit",
     ]);
+    for (const e of streamed) expect(typeof e.at).toBe("number");
   });
 
   it("refuses a second build of an issue while the first runs", async () => {
