@@ -9,7 +9,16 @@ import {
   upload,
   watchGithub,
 } from "./api.mjs";
-import { board, COLUMN_TITLES, COLUMNS, cardPlace, nextAction, waitingCount } from "./board.mjs";
+import {
+  blockerPlan,
+  board,
+  COLUMN_TITLES,
+  COLUMNS,
+  cardPlace,
+  nextAction,
+  stepPlan,
+  waitingCount,
+} from "./board.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { Markdown } from "./Markdown.jsx";
@@ -1108,7 +1117,6 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
     COLUMNS.flatMap((c) => cells[c].cards),
   );
   const card = cards.find((c) => c.key === selected) ?? null;
-  const start = (spec) => onStart(spec).catch((e) => setError(e.message));
   const toggleRow = (key) =>
     setCollapsed(
       collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
@@ -1169,7 +1177,14 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
           })}
         </div>
         {card && (
-          <CardPanel key={card.key} card={card} start={start} onClose={() => setSelected(null)} />
+          <CardPanel
+            key={card.key}
+            card={card}
+            cards={cards}
+            jobs={jobs ?? []}
+            onStart={onStart}
+            onClose={() => setSelected(null)}
+          />
         )}
       </div>
     </section>
@@ -1246,37 +1261,181 @@ function CardStatus({ card }) {
   return <p className="muted">Nothing is running.</p>;
 }
 
-/** The source a bundle drafts from: its local idea's path or its issue's number. */
-const draftSource = (bundle) =>
-  bundle.idea?.kind === "local"
-    ? bundle.idea.path
-    : bundle.idea?.kind === "issue"
-      ? String(bundle.idea.number)
-      : "";
+/** A step button's label, by command. */
+const STEP_LABELS = { draft: "Draft…", post: "Post…", build: "Build…" };
+
+/**
+ * Whether an earlier run of `issue` left a worktree or branch, which build
+ * will not start over without force. False until the server says, and with
+ * no issue.
+ */
+function useLeftovers(issue) {
+  const [left, setLeft] = useState(false);
+  useEffect(() => {
+    if (!issue) return;
+    let live = true;
+    api(`/api/runs/leftovers/${issue}`)
+      .then((r) => live && setLeft(r.worktrees.length + r.branches.length > 0))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [issue]);
+  return left;
+}
+
+/** "about 4m and $1.20, the median of the last 3 build runs", or the fallback. */
+function estimateText(command, estimate) {
+  if (!estimate) return `No earlier ${command} runs to go by.`;
+  const runs =
+    estimate.runs === 1 ? `the last ${command} run` : `the last ${estimate.runs} ${command} runs`;
+  return `About ${estimate.time} and $${estimate.cost.toFixed(2)}, the median of ${runs}.`;
+}
+
+/**
+ * One step's plan (board.mjs's stepPlan) in the confirm dialog: what it will
+ * do, its estimate and its options, with Start and "Cancel, put it back". A
+ * refused build says why and offers "Build #n instead" in place of Start.
+ */
+function StepBody({ plan, onStart, onCancel, onInstead }) {
+  const { command, part, refusal } = plan;
+  const left = useLeftovers(command === "build" && !refusal ? plan.target : null);
+  const context =
+    command === "build"
+      ? { run: Boolean(part?.run) || left }
+      : command === "post"
+        ? { of: part?.of ?? 1 }
+        : { again: false };
+  const fields = workFields(command, context);
+  // Build's values include force from the start, for when leftovers show it.
+  const [values, setValues] = useState(() =>
+    initialValues(command === "build" ? workFields("build", { run: true }) : fields),
+  );
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const title =
+    command === "draft"
+      ? `Draft ${plan.target}`
+      : command === "post"
+        ? `Post ${part?.file ?? plan.target}`
+        : `Build #${plan.target}`;
+  const submit = async (e) => {
+    e.preventDefault();
+    if (refusal) {
+      onInstead(refusal.issue);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await onStart({ command, target: plan.target, opts: jobOpts(command, values, context) });
+      onCancel();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <form method="dialog" className="inline-form" onSubmit={submit}>
+      <h3>{title}</h3>
+      {refusal ? (
+        <p className="error" role="alert">
+          Issue #{plan.target} is {refusal.text}.
+        </p>
+      ) : (
+        <>
+          <ul className="step-does">
+            {plan.does.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+          {command === "post" && (part?.of ?? 1) > 1 && !values.yes && (
+            <p className="muted">Post asks again before posting every part of the split.</p>
+          )}
+          <p className="muted">
+            {estimateText(command, plan.estimate)}
+            {"budget" in values && ` Up to $${values.budget}.`}
+          </p>
+          <OptionFields
+            fields={fields}
+            values={values}
+            setValues={setValues}
+            extra={command === "build" ? { force: values.post ? ", and close its PR" : "" } : {}}
+          />
+        </>
+      )}
+      <ErrorNote message={error} onDismiss={() => setError("")} />
+      <div className="buttons">
+        <button type="submit" className="primary" disabled={busy}>
+          {refusal ? refusal.offer : "Start"}
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel, put it back
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The confirm dialog for a card's next step (Draft, Post or Build), a modal
+ * opened at once: focus moves into it, and Escape or "Cancel, put it back"
+ * closes it as Cancel. Start starts the job and closes it; a failed start
+ * shows its error and keeps it open. A build blocked by an open issue is
+ * refused, with "Build #n instead", which shows the build of #n: through its
+ * card among `cards` when one is on the board, so it is refused in turn when
+ * it is blocked too. Built from the card and the job list alone, so it can
+ * open from anywhere a card is.
+ */
+function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
+  const dialog = useRef(null);
+  // The blocker the user chose to build instead, if any.
+  const [instead, setInstead] = useState(null);
+  useEffect(() => {
+    const d = dialog.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  const plan = instead == null ? stepPlan(card, jobs) : blockerPlan(instead, cards, jobs);
+  const close = () => dialog.current?.close();
+  return (
+    <dialog ref={dialog} className="step-dialog" onClose={onClose}>
+      {plan ? (
+        <StepBody
+          key={`${plan.command}:${plan.target}`}
+          plan={plan}
+          onStart={onStart}
+          onCancel={close}
+          onInstead={setInstead}
+        />
+      ) : (
+        <form method="dialog" className="inline-form">
+          <p>This card has no step to take now.</p>
+          <div className="buttons">
+            <button type="submit">Close</button>
+          </div>
+        </form>
+      )}
+    </dialog>
+  );
+}
 
 /**
  * The side panel for the selected card: where it is, what is happening, its
- * next step as a button opening the existing form here (or Answer, opening
- * the waiting job), and its jobs.
+ * next step as a button opening the step's confirm dialog (or Answer, opening
+ * the waiting job), and its jobs. A blocked part's button stays enabled, so
+ * its dialog's refusal can be reached.
  */
-function CardPanel({ card, start, onClose }) {
+function CardPanel({ card, cards, jobs, onStart, onClose }) {
   const [open, setOpen] = useState(false);
+  const button = useRef(null);
   const next = nextAction(card);
   const { bundle } = card;
-  const source = draftSource(bundle);
-  const postPart = card.part?.file
-    ? card.part
-    : (bundle.parts.find((p) => p.file && p.issue == null) ?? null);
-  const done = (job) => job && setOpen(false);
-  /** The button's label, or null when the step cannot be taken from here. */
-  const label =
-    next?.action === "draft" && source
-      ? "Draft…"
-      : next?.action === "post" && postPart
-        ? "Post…"
-        : next?.action === "build" && card.part?.issue != null
-          ? "Build…"
-          : null;
+  const plan = stepPlan(card, jobs);
+  const label = plan ? STEP_LABELS[plan.command] : null;
+  const shut = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
   return (
     <aside className="card-panel">
       <div className="heading">
@@ -1302,41 +1461,17 @@ function CardPanel({ card, start, onClose }) {
         <div className="buttons">
           <button
             type="button"
+            ref={button}
             className={open ? "primary active" : "primary"}
-            disabled={next?.disabled}
-            onClick={() => setOpen(!open)}
+            aria-haspopup="dialog"
+            onClick={() => setOpen(true)}
           >
             {label}
           </button>
         </div>
       )}
-      {open && !next?.disabled && next?.action === "draft" && (
-        <DraftForm
-          bundleKey={draftKeyOf(bundle)}
-          again={false}
-          dirty={false}
-          onStart={(opts) => start({ command: "draft", target: source, opts }).then(done)}
-          onCancel={() => setOpen(false)}
-        />
-      )}
-      {open && !next?.disabled && next?.action === "post" && postPart && (
-        <PostConfirm
-          part={postPart}
-          dirty={false}
-          onPost={(opts) => start({ command: "post", target: postPart.path, opts }).then(done)}
-          onCancel={() => setOpen(false)}
-        />
-      )}
-      {open && !next?.disabled && next?.action === "build" && card.part && (
-        <BuildForm
-          issue={card.part.issue}
-          run={card.part.run}
-          dirty={false}
-          onStart={(opts) =>
-            start({ command: "build", target: String(card.part.issue), opts }).then(done)
-          }
-          onCancel={() => setOpen(false)}
-        />
+      {open && (
+        <StepDialog card={card} cards={cards} jobs={jobs} onStart={onStart} onClose={shut} />
       )}
       <h4>Jobs</h4>
       {card.jobs.length ? (

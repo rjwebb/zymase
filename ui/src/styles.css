@@ -652,6 +652,28 @@ dialog.edit-dialog textarea {
   resize: none;
 }
 
+/* A board card's step confirm dialog: what the step does, its estimate and options. */
+dialog.step-dialog {
+  width: min(34rem, 90vw);
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+dialog.step-dialog::backdrop {
+  background: #0006;
+}
+dialog.step-dialog form {
+  margin: 0;
+}
+dialog.step-dialog h3 {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+dialog.step-dialog .step-does {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
 /* An idea's or a draft's images: thumbnails, each with Remove, and "Add images". */
 .images {
   margin: 0.5rem 0;
