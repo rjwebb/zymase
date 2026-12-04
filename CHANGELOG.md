@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase build` now starts every run with `zymase doctor`'s checks, the
+  sandbox start included, and stops on any failure: it writes each failed
+  check to stderr as `zymase build: <name>: <detail>` with its fix and exits
+  1 before `gh repo view`, any worktree, run directory or file write. A
+  repository without a `test` script, a machine that cannot sandbox, or a
+  missing `claude` no longer costs a worktree, an install and a session
+  (README.md "Factory runs").
+
 - A new `zymase doctor` checks that a repository and this machine are ready
   for the station before a `zymase build` run finds out partway through: the
   root `lint`, `typecheck` and `test` scripts, the package manager, the
