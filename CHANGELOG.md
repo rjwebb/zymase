@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- On the Bundles board, "+ New idea" opens its "What should change?" form in
+  a modal over the board, like the Draft/Post/Build confirm dialog, instead
+  of as a card at the top of the Ideas column: focus moves into it, Esc or
+  Cancel closes it, and the top row no longer shows just because the form is
+  open (README.md "Web UI").
+
 - The Bundles board's Drafting column holds only bundles being drafted or
   revised (a draft or revise job running or waiting); a finished draft, and
   a split's unposted part, move to a new Ready to Review column, which
@@ -33,7 +39,7 @@
   (README.md "Web UI").
 
 - On the Bundles board, "+ New idea" is a button in the page header that
-  opens a card-shaped form at the top of the Ideas column, in place of the
+  opens a form (now a modal, see above), in place of the
   New idea box above the board. It asks "What should change?" with a hint,
   keeps the image upload, and has a "Start drafting right away" checkbox
   (off by default): "Add idea" leaves the card waiting in Ideas, and "Add

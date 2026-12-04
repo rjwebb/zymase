@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The words and keys of the Bundles board's "+ New idea" form, the card at the
- * top of the Ideas column: kept here so they are tested without a DOM.
+ * The words and keys of the Bundles board's "+ New idea" form, a modal over
+ * the board: kept here so they are tested without a DOM.
  */
 import { workFields } from "./options.mjs";
 
