@@ -882,9 +882,11 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   the idea's view does not open.
 
   The board's columns are the stages a card can be at: Ideas, Drafting,
-  Ready to Review, Ready to Build and Building (`ui/src/board.mjs`). A part
-  whose PR is merged has no card; else it is in Building once it has a run,
-  or a build of its issue is running or waiting; else in Ready to Build once
+  Ready to Review, Ready to Build, Building and Ready to Merge
+  (`ui/src/board.mjs`). A part whose PR is merged has no card; else it is in
+  Building while a build of its issue is running or waiting; else in Ready
+  to Merge while its PR is open, whatever state its run ended in; else in
+  Building once it has a run (its PR closed, or none known); else in Ready to Build once
   it has an issue; else in Drafting while a draft or revise job of its
   bundle is running or waiting, and in Ready to Review otherwise. A bundle
   with no part posted is one card: in Drafting while a draft or revise job
@@ -925,7 +927,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   happening (its running or waiting job, else its latest run's state,
   reasons, cost and PR, else its PR); its next step as a button ("Draft…"
   on an idea, "Post…" on a draft in Ready to Review, "Build…" on a part in
-  Ready to Build or one whose run ended with no merged PR, none while its
+  Ready to Build or one whose run ended with no merged PR, and on a card in
+  Ready to Merge as a rebuild, none while its
   build runs), or "Answer n questions", opening the answer drawer over the
   board, while a job waits; and its jobs, each linking to its view. A card
   in Drafting has no next-step button except "Answer n questions" while its
@@ -968,7 +971,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   highlighted; every other move is refused and the card snaps back, a
   Ready to Review card dropped anywhere and a card already in Building
   dropped on Building included (only the side panel's "Build…" rebuilds
-  it). A drop opens the same confirm dialog before anything runs, and moves
+  it). Nothing can be dropped on Ready to Merge, and a Ready to Merge card
+  dropped anywhere snaps back. A drop opens the same confirm dialog before anything runs, and moves
   nothing itself: "Cancel, put it back" leaves the card where it was, and
   once the job starts the card moves with the board's next reload. A
   blocked part dropped on Building gets the dialog's refusal ("blocked by

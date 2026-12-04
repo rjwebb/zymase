@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- The Bundles board has a Ready to Merge column after Building. A part whose
+  PR is open is in it, whatever state its build run ended in, unless a build
+  of its issue is running or waiting again (then it is in Building); a part
+  with a run and a closed PR, or none known, stays in Building. Its side
+  panel offers "Build…" as a rebuild; nothing can be dragged onto it, and its
+  cards snap back when dragged (README.md "Web UI").
+
 - A local idea's text can be edited in the bundle view: "Edit…" opens it in
   the same dialog as a draft's (Save, Revert, Close, an "unsaved" badge), and
   Save writes it with the new `PUT /api/ideas/:file`, which keeps the file
