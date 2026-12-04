@@ -910,7 +910,9 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   counted), a "waiting on you" tag while any job whose bundle it is waits
   for answers, an Open link to the bundle's view, and a toggle that
   collapses the row; rows start expanded, and which are collapsed is kept
-  for the tab. A card shows its title and, once posted, its `#n`. A job
+  for the tab. A card shows its title and, once posted, its `#n`; a card
+  for a split with nothing posted also shows how many parts it has ("2
+  parts"). A job
   belongs to a card when its target names the card's part (its issue number
   or its draft's path or file), and, on a card of the top row, when its
   bundle is the card's; a card with a job waiting for answers has an amber
@@ -926,7 +928,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   change as cards are selected. With no card selected the panel shows only
   "Select a card to see its summary." Clicking a card selects it and the
   panel shows its summary: where it is ("idea",
-  "draft", or for instance "part 3 of 4 · posted as #90"); what is
+  "draft", "draft · 2 parts" for a split with nothing posted, or for
+  instance "part 3 of 4 · posted as #90"); what is
   happening (its running or waiting job, else its latest run's state,
   reasons, cost and PR, else its PR); its next step as a button ("Draft…"
   on an idea, "Post…" on a draft in Ready to Review, "Build…" on a part in
