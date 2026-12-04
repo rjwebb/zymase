@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- The Bundles board's Drafting column holds only bundles being drafted or
+  revised (a draft or revise job running or waiting); a finished draft, and
+  a split's unposted part, move to a new Ready to Review column, which
+  offers Post…. Posted is renamed Ready to Build. The columns are Ideas,
+  Drafting, Ready to Review, Ready to Build and Building (README.md "Web
+  UI").
+
 - The Bundles board has no Merged column: its columns are Ideas, Drafting,
   Posted and Building. A bundle whose parts are all merged leaves the board
   and is listed on the Merged screen; in the row of a partly merged split

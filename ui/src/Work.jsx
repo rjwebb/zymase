@@ -1178,7 +1178,8 @@ export function SourceErrors({ sources, error, setError }) {
  * of the ideas, drafts and one-part bundles, and a row per bundle of two or
  * more parts once one is posted; merged bundles are on the Merged screen
  * instead, linked from the header. Clicking a card opens it in a side panel;
- * dragging an idea to Drafting or a posted part to Building, within its own
+ * dragging an idea to Drafting or a posted part from Ready to Build to
+ * Building, within its own
  * row, opens that step's confirm dialog (any other drop snaps back);
  * jobs start through `onStart`. "+ New idea" opens a form as the first card
  * of the top row's Ideas cell; the idea it adds shows on the board, which stays open.

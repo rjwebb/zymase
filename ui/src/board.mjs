@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The Bundles board: columns for the stages (Ideas, Drafting, Posted,
- * Building), a shared top row for the ideas and drafts not posted yet and the
+ * The Bundles board: columns for the stages (Ideas, Drafting, Ready to
+ * Review, Ready to Build, Building), a shared top row for the ideas and drafts not posted yet and the
  * bundles of one part, and a row (a swimlane) for each bundle of two or more
  * parts once any of them is posted, with a card per part not merged yet.
  * Merged bundles are left off; the Merged view lists them. Built from
@@ -13,13 +13,20 @@ import { duration } from "./jobs.mjs";
 import { byUpdated, findBundle } from "./work.mjs";
 
 /** The board's columns, in order. */
-export const COLUMNS = /** @type {const} */ (["ideas", "drafting", "posted", "building"]);
+export const COLUMNS = /** @type {const} */ ([
+  "ideas",
+  "drafting",
+  "review",
+  "toBuild",
+  "building",
+]);
 
 /** The column headings. */
 export const COLUMN_TITLES = {
   ideas: "Ideas",
   drafting: "Drafting",
-  posted: "Posted",
+  review: "Ready to Review",
+  toBuild: "Ready to Build",
   building: "Building",
 };
 
@@ -87,16 +94,19 @@ const building = (job, part) =>
 /**
  * A part's column: none (null) once its PR is merged, as merged parts have no
  * card; building once it has a run or a build of its issue is running or
- * waiting, posted once it has an issue, else drafting.
+ * waiting, toBuild (Ready to Build) once it has an issue, else drafting while
+ * its bundle is being drafted or revised (`drafting`), else review (Ready to
+ * Review).
  * @param {Part} part
  * @param {Job[]} [jobs]
+ * @param {boolean} [drafting]
  * @returns {Column | null}
  */
-export function partColumn(part, jobs = []) {
+export function partColumn(part, jobs = [], drafting = false) {
   if (part.pr?.state === "MERGED") return null;
   if (part.run || jobs.some((j) => building(j, part))) return "building";
-  if (part.issue != null) return "posted";
-  return "drafting";
+  if (part.issue != null) return "toBuild";
+  return drafting ? "drafting" : "review";
 }
 
 /**
@@ -149,12 +159,16 @@ export function board(list, jobs, openIssues) {
   for (const bundle of byUpdated(list)) {
     if (bundle.stage === "archived" || bundle.stage === "merged") continue;
     const own = bundleJobs(list, bundle, jobs);
+    // Being drafted: a draft or revise of the bundle is running or waiting.
+    const drafting = own.some(
+      (j) => (j.command === "draft" || j.command === "revise") && j.state !== "done",
+    );
     const anyPosted = bundle.parts.some((p) => p.issue != null);
     if (anyPosted && bundle.parts.length > 1) {
       const cells = emptyCells();
       for (const part of bundle.parts) {
         const partJobs = jobs.filter((j) => namesPart(j, part));
-        const column = partColumn(part, jobs);
+        const column = partColumn(part, jobs, drafting);
         if (!column) continue;
         cells[column].cards.push({
           key: `${bundle.key}:${part.file ?? part.issue ?? part.run?.dir ?? part.part}`,
@@ -176,13 +190,15 @@ export function board(list, jobs, openIssues) {
       continue;
     }
     const part = bundle.parts.length === 1 ? bundle.parts[0] : null;
-    // An idea whose draft job is running or waiting is in Drafting.
-    const drafting = own.some((j) => j.command === "draft" && j.state !== "done");
+    // Nothing posted: Drafting while being drafted, else Ideas with no draft
+    // yet, else Ready to Review.
     /** @type {Column | null} */
     const column = !anyPosted
-      ? bundle.stage === "idea" && !drafting
-        ? "ideas"
-        : "drafting"
+      ? drafting
+        ? "drafting"
+        : bundle.stage === "idea"
+          ? "ideas"
+          : "review"
       : partColumn(/** @type {Part} */ (part), jobs);
     if (!column) continue;
     const cardJobs = jobs.filter((j) => own.includes(j) || (part && namesPart(j, part)));
@@ -218,7 +234,8 @@ export function bundleTitle(bundle) {
 
 /**
  * Where a card is, for the side panel: "idea", "idea · drafting" (an idea
- * whose draft job runs or waits), "draft", "part 3 of 4 · draft" or
+ * whose draft job runs or waits), "draft" (a written draft, in Ready to Review
+ * or in Drafting while drafted again or revised), "part 3 of 4 · draft" or
  * "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of one part).
  * @param {Card} card
  */
@@ -234,9 +251,9 @@ export function cardPlace(card) {
 
 /**
  * The card's next step, for the side panel's button: answer its waiting job;
- * else draft an idea, post a draft, or build a posted part (or one whose run
- * ended without a merged PR); none while a build runs, or while
- * an idea's draft runs (it is in Drafting with no draft yet).
+ * else draft an idea, post a draft in Ready to Review, or build a part in
+ * Ready to Build (or one whose run ended without a merged PR); none while a
+ * build runs, or while a card is in Drafting (its draft or revise runs).
  * `disabled` when its part is blocked by an open issue.
  * @param {Card} card
  * @returns {{ action: "answer", job: Job, disabled: boolean }
@@ -247,9 +264,9 @@ export function nextAction(card) {
   const waiting = card.jobs.find((j) => j.state === "waiting");
   if (waiting) return { action: "answer", job: waiting, disabled: false };
   if (card.column === "ideas") return { action: "draft", disabled };
-  if (card.column === "drafting")
-    return card.bundle.stage === "idea" ? null : { action: "post", disabled };
-  if (card.column === "posted") return { action: "build", disabled };
+  if (card.column === "drafting") return null;
+  if (card.column === "review") return { action: "post", disabled };
+  if (card.column === "toBuild") return { action: "build", disabled };
   if (card.column === "building") {
     const running = card.jobs.some((j) => j.command === "build" && j.state !== "done");
     if (card.part?.run && !running) return { action: "build", disabled };
@@ -272,8 +289,8 @@ export const draftSource = (bundle) =>
 /**
  * The step a card dropped on `column` starts, for the board's drag and drop:
  * "draft" for an idea (with a source to draft from) dropped on Drafting,
- * "build" for a posted part (with an issue) dropped on Building, else null,
- * and the card snaps back. A Building card dropped on Building is null too:
+ * "build" for a part in Ready to Build (with an issue) dropped on Building,
+ * else null, and the card snaps back (a Ready to Review card included). A Building card dropped on Building is null too:
  * a rebuild is the side panel's button's job. Blocked parts still give
  * "build", so the drop opens the confirm dialog, which refuses.
  * @param {Card} card
@@ -282,7 +299,8 @@ export const draftSource = (bundle) =>
  */
 export function dropStep(card, column) {
   if (card.column === "ideas" && column === "drafting" && draftSource(card.bundle)) return "draft";
-  if (card.column === "posted" && column === "building" && card.part?.issue != null) return "build";
+  if (card.column === "toBuild" && column === "building" && card.part?.issue != null)
+    return "build";
   return null;
 }
 

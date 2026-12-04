@@ -882,15 +882,18 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   the idea's view does not open.
 
   The board's columns are the stages a card can be at: Ideas, Drafting,
-  Posted and Building (`ui/src/board.mjs`). A part whose PR is merged has
-  no card; else it is in Building once it has a run, or a build of its
-  issue is running or waiting; else in Posted once it has an issue; else in
-  Drafting. A bundle with no part posted is one card, in Ideas while it has
-  no draft and no draft job is running or waiting for it, and in Drafting
-  after. A bundle of two or more parts with any
+  Ready to Review, Ready to Build and Building (`ui/src/board.mjs`). A part
+  whose PR is merged has no card; else it is in Building once it has a run,
+  or a build of its issue is running or waiting; else in Ready to Build once
+  it has an issue; else in Drafting while a draft or revise job of its
+  bundle is running or waiting, and in Ready to Review otherwise. A bundle
+  with no part posted is one card: in Drafting while a draft or revise job
+  for it is running or waiting; otherwise in Ideas while it has no draft,
+  and in Ready to Review once it has one. A bundle of two or more parts with any
   part posted gets its own row (a swimlane) across the columns, with a card
   per part not merged in its part's column, so a part left unposted sits in
-  Drafting in that row; a merged part of a partly merged split has no card,
+  Ready to Review in that row (in Drafting while its bundle is being drafted
+  or revised); a draft or revise never moves a posted part; a merged part of a partly merged split has no card,
   and its row's header still counts it in "n merged". A bundle whose every
   part is merged (its stage `merged`) leaves the board, row or card, and is
   listed on the Merged screen instead. Every other bundle (one not posted, or of one part) is a card in a
@@ -921,12 +924,13 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   "draft", or for instance "part 3 of 4 · posted as #90"); what is
   happening (its running or waiting job, else its latest run's state,
   reasons, cost and PR, else its PR); its next step as a button ("Draft…"
-  on an idea, "Post…" on a draft, "Build…" on a posted part or one whose
-  run ended with no merged PR, none while its build runs), or "Answer n
-  questions", opening the answer drawer over the board, while a job waits;
-  and its jobs, each linking to its view. An idea being drafted shows
-  "idea · drafting" and has no next-step button until its draft is written,
-  apart from "Answer n questions" while its draft waits. Its status link ("… is waiting for
+  on an idea, "Post…" on a draft in Ready to Review, "Build…" on a part in
+  Ready to Build or one whose run ended with no merged PR, none while its
+  build runs), or "Answer n questions", opening the answer drawer over the
+  board, while a job waits; and its jobs, each linking to its view. A card
+  in Drafting has no next-step button except "Answer n questions" while its
+  draft or revise waits: an idea being drafted shows "idea · drafting", and
+  a written draft being drafted again or revised shows "draft". Its status link ("… is waiting for
   you") and its job list still open the job screen. A
   blocked part's panel says "blocked by #n (still open)". The panel's
   Close, or clicking the selected card again, clears the selection and
@@ -958,16 +962,17 @@ job that is waiting for you, if there is one, and Bundles otherwise.
 
   A card can also be dragged to the next column to start that column's
   step, within its own row (the top row or its swimlane): an idea dropped on
-  Drafting drafts it, and a posted part dropped on Building builds that one
-  part's issue (a drag never builds a whole bundle). While a card is
-  dragged, only the cell it may be dropped on is highlighted; every other
-  move is refused and the card snaps back, a card already in Building
+  Drafting drafts it, and a posted part dropped from Ready to Build on
+  Building builds that one part's issue (a drag never builds a whole
+  bundle). While a card is dragged, only the cell it may be dropped on is
+  highlighted; every other move is refused and the card snaps back, a
+  Ready to Review card dropped anywhere and a card already in Building
   dropped on Building included (only the side panel's "Build…" rebuilds
   it). A drop opens the same confirm dialog before anything runs, and moves
   nothing itself: "Cancel, put it back" leaves the card where it was, and
   once the job starts the card moves with the board's next reload. A
   blocked part dropped on Building gets the dialog's refusal ("blocked by
-  #n, which isn't merged yet") and stays in Posted, with "Build #n instead"
+  #n, which isn't merged yet") and stays in Ready to Build, with "Build #n instead"
   on offer. Dragging is by mouse only; the side panel's button is the
   keyboard path.
 
