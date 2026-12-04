@@ -8,8 +8,8 @@ import { archivedBundles, archiveTargetOf, bundles } from "./work.mjs";
 
 /**
  * The Archived screen: every archived bundle (archivedBundles), newest
- * archived first, one line each with its title (a link to its view), its
- * parts, when it was archived and an Unarchive button. Unarchiving does not
+ * archived first, as a table with a row each: its title (a link to its view),
+ * its number of parts, when it was archived and an Unarchive button. Unarchiving does not
  * ask first and does not reopen the bundle's issues on GitHub; the bundle
  * leaves the list and goes back to the board at the stage its parts give it.
  * It loads from the same sources as the Bundles board, again as jobs wait or
@@ -55,38 +55,48 @@ export function Archived({ jobsVersion }) {
       {!sources && !error && <p className="muted">Loading…</p>}
       {sources && !list.length && <p className="muted">No archived bundles.</p>}
       {list.length > 0 && (
-        <ul className="merged-list">
-          {list.map((bundle) => {
-            const { parts } = rowSummary(bundle);
-            return (
-              <li key={bundle.key} className="merged-row">
-                <a
-                  className="merged-title"
-                  href={routeHash({ screen: "bundle", key: bundle.id ?? bundle.key })}
-                >
-                  {bundleTitle(bundle)}
-                </a>
-                <span className="muted">
-                  {parts} {parts === 1 ? "part" : "parts"}
-                </span>
-                {bundle.archived && (
-                  <span className="muted small">
-                    archived {dateTime(Date.parse(bundle.archived))}
-                  </span>
-                )}
-                {archiveTargetOf(bundle) && (
-                  <button
-                    type="button"
-                    disabled={busy.includes(bundle.key)}
-                    onClick={() => unarchive(bundle)}
-                  >
-                    Unarchive
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <table className="list archived-table">
+          <thead>
+            <tr>
+              <th>Bundle</th>
+              <th>Parts</th>
+              <th>Archived</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((bundle) => {
+              const { parts } = rowSummary(bundle);
+              return (
+                <tr key={bundle.key}>
+                  <td>
+                    <a
+                      className="merged-title"
+                      href={routeHash({ screen: "bundle", key: bundle.id ?? bundle.key })}
+                    >
+                      {bundleTitle(bundle)}
+                    </a>
+                  </td>
+                  <td>{parts}</td>
+                  <td className="when">
+                    {bundle.archived && dateTime(Date.parse(bundle.archived))}
+                  </td>
+                  <td>
+                    {archiveTargetOf(bundle) && (
+                      <button
+                        type="button"
+                        disabled={busy.includes(bundle.key)}
+                        onClick={() => unarchive(bundle)}
+                      >
+                        Unarchive
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       )}
     </section>
   );

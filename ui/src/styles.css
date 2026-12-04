@@ -486,19 +486,13 @@ a.button.primary {
   border-color: var(--accent);
   color: white;
 }
-/* The Merged screen: one line per merged bundle. */
-.merged-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+/* The Merged and Archived screens: a table.list with a row per bundle. */
+.merged-table .cost {
+  text-align: right;
 }
-.merged-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.4rem 1rem;
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--border);
+.merged-table .when,
+.archived-table .when {
+  white-space: nowrap;
 }
 .merged-title {
   font-weight: 600;

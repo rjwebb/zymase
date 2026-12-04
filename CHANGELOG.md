@@ -2,6 +2,11 @@
 
 ## 0.3.0 (unreleased)
 
+- In `zymase ui`, the Merged and Archived screens are tables, one row per
+  bundle, in place of a wrapping line each. Merged has the columns Bundle,
+  Parts, PRs, Cost and Updated; Archived has Bundle, Parts, Archived and a
+  last column with the Unarchive button (README.md "Web UI").
+
 - On the Bundles board, a top-row card for a split with nothing posted (in
   Drafting or Ready to Review) shows how many parts it has, "2 parts" after
   its title, and its side panel says "draft · 2 parts" instead of "draft"

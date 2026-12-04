@@ -1098,11 +1098,11 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   `GET /api/*` data as the board and reloads with it, as jobs wait or end and
   as the server's copy of GitHub changes, and it has the same load errors and
   "Refresh from GitHub". Its heading is "Merged" with the count, under a
-  "← Bundles" link back to the board. Then one line per bundle, newest first
-  by the bundle's updated time: its title, linking to its view; "n parts";
-  each part's PR as a `#n` link to it on GitHub; the cost (the sum of its
-  parts' latest runs' costs); and `updated <date time>`, left out when not
-  known. With none it says "No merged bundles.", and while loading
+  "← Bundles" link back to the board. Then a table with one row per bundle,
+  newest first by the bundle's updated time, and the columns Bundle (its
+  title, linking to its view), Parts (the number of parts), PRs (each part's
+  PR as a `#n` link to it on GitHub), Cost (the sum of its parts' latest
+  runs' costs) and Updated (`<date time>`, empty when not known). With none it says "No merged bundles.", and while loading
   "Loading…". If `gh` failed to list the PRs, that error shows, and no
   bundle is merged.
 
@@ -1113,12 +1113,14 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   `GET /api/*` data as the board and reloads with it, and it has the same
   load errors and "Refresh from GitHub". Its heading is "Archived" with the
   count, under a "← Bundles" link back to the board, and the screen says once
-  that unarchiving does not reopen a bundle's issues on GitHub. Then one line
-  per bundle, newest archived first (ties, and bundles with no archived
-  time, in the order of their updated time): its title, linking to its view;
-  "n parts"; `archived <date time>`; and "Unarchive". Unarchive works as in
+  that unarchiving does not reopen a bundle's issues on GitHub. Then a table
+  with one row per bundle, newest archived first (ties, and bundles with no
+  archived time, in the order of their updated time), and the columns Bundle
+  (its title, linking to its view), Parts (the number of parts), Archived
+  (`<date time>`, empty when not known) and a last column, with no header,
+  holding "Unarchive". Unarchive works as in
   the bundle's view (`POST /api/bundles/archive`, by ID, or by issue for an
-  issue bundle with no ID) and does not ask first; while it runs that line's
+  issue bundle with no ID) and does not ask first; while it runs that row's
   button is disabled, an error shows in the screen's error note, and on
   success the screen reloads and the bundle leaves the list, back on the
   board at the stage its parts give it. There are no other actions. With
