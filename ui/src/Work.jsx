@@ -1264,7 +1264,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
       {sources && !adding && !topCount && !rows.length && (
         <p className="muted">No ideas, drafts or runs.</p>
       )}
-      <div className={`board-layout ${card ? "with-panel" : ""}`}>
+      <div className="board-layout">
         <div className="board">
           <div className="board-row board-columns">
             {COLUMNS.map((c) => (
@@ -1330,7 +1330,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
             );
           })}
         </div>
-        {card && (
+        {card ? (
           <CardPanel
             key={card.key}
             card={card}
@@ -1340,6 +1340,8 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
             onAnswer={setAnswering}
             onClose={() => setSelected(null)}
           />
+        ) : (
+          <EmptyPanel />
         )}
       </div>
       {droppedCard && (
@@ -1666,11 +1668,21 @@ function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
   );
 }
 
+/** The side panel with no card selected: only a prompt to select one. */
+function EmptyPanel() {
+  return (
+    <aside className="card-panel">
+      <p className="muted">Select a card to see its summary.</p>
+    </aside>
+  );
+}
+
 /**
  * The side panel for the selected card: where it is, what is happening, its
  * next step as a button opening the step's confirm dialog (or "Answer n
  * questions", opening the answer drawer on the waiting job), and its jobs. A blocked part's button stays enabled, so
- * its dialog's refusal can be reached.
+ * its dialog's refusal can be reached. Its Close clears the selection, bringing
+ * back the empty panel's prompt.
  */
 function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
   const [open, setOpen] = useState(false);

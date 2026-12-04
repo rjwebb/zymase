@@ -893,7 +893,7 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   or its draft's path or file), and, on a card of the top row, when its
   bundle is the card's; a card with a job waiting for answers has an amber
   border and, beside it, "Answer n questions" (a yes-or-no question counts
-  as one), which opens the answer drawer rather than the side panel. A draft or revise names a whole bundle, not one part, so in a
+  as one), which opens the answer drawer rather than selecting the card. A draft or revise names a whole bundle, not one part, so in a
   bundle's row a waiting one marks only the row's header, while on a card of
   the top row it marks the card. A part whose Blocked by (`blockedBy` on
   `GET /api/packets`) names an issue that is still open (one in the
@@ -902,7 +902,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   the 5 most recent cards (by their PR's update, else the bundle's) and,
   when there are more, "+n more", which is not a link.
 
-  Clicking a card selects it and opens a side panel: where it is ("idea",
+  The board always has a side panel on its right, so its width does not
+  change as cards are selected. With no card selected the panel shows only
+  "Select a card to see its summary." Clicking a card selects it and the
+  panel shows its summary: where it is ("idea",
   "draft", or for instance "part 3 of 4 · posted as #90"); what is
   happening (its running or waiting job, else its latest run's state,
   reasons, cost and PR, else its PR); its next step as a button ("Draft…"
@@ -913,7 +916,9 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   "idea · drafting" and has no next-step button until its draft is written,
   apart from "Answer n questions" while its draft waits. Its status link ("… is waiting for
   you") and its job list still open the job screen. A
-  blocked part's panel says "blocked by #n (still open)".
+  blocked part's panel says "blocked by #n (still open)". The panel's
+  Close, or clicking the selected card again, clears the selection and
+  brings back the prompt.
 
   The step button opens a confirm dialog before anything runs. It says what
   the step will do (draft reads the idea and the repository, writes a task
