@@ -43,9 +43,10 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
- * A draft as GET /api/packets returns it, with its bundle ID (or null) and
- * its file's modified time (ms).
- * @typedef {import("./targets.mjs").Packet & { bundle?: string | null, images?: number, modifiedAt?: number }} DraftPacket
+ * A draft as GET /api/packets returns it, with its bundle ID (or null), its
+ * file's modified time (ms) and the issues its Blocked by names.
+ * @typedef {import("./targets.mjs").Packet & { bundle?: string | null, images?: number, modifiedAt?: number,
+ *   blockedBy?: number[] }} DraftPacket
  */
 
 /**
@@ -95,7 +96,8 @@ import { reviseTarget } from "./targets.mjs";
  * and `issueUpdatedAt` are when GitHub says its issue was opened and last
  * updated, and its PR's `createdAt` and `updatedAt` the same for the PR
  * (ISO 8601); each is null when not known (a closed issue is not in the
- * GitHub copy).
+ * GitHub copy). `blockedBy` is the issues its draft's Blocked by names, open
+ * or not ([] with no draft or none named).
  * @typedef {{
  *   file: string | null,
  *   path: string | null,
@@ -112,6 +114,7 @@ import { reviseTarget } from "./targets.mjs";
  *     updatedAt: string | null } | null,
  *   images: number,
  *   modifiedAt: number | null,
+ *   blockedBy: number[],
  * }} Part
  */
 
@@ -392,6 +395,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       pr: null,
       images: p.images ?? 0,
       modifiedAt: p.modifiedAt ?? null,
+      blockedBy: p.blockedBy ?? [],
     };
     runOf.set(part, run);
     const bundle = bundleAt(id ?? key, id);
@@ -465,6 +469,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       pr: null,
       images: 0,
       modifiedAt: null,
+      blockedBy: [],
     };
     runOf.set(part, run);
     return part;

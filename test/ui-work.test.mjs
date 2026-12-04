@@ -178,6 +178,19 @@ describe("bundles", () => {
     ]);
   });
 
+  it("carries a draft's blockedBy onto its part, [] when it has none", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [
+        packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
+        packet({ file: "big-2.md", part: 2, of: 2, blockedBy: [20, 7] }),
+      ],
+      runs: [run(30, "PR_READY", 1)],
+    });
+    expect(find("big", items)?.parts.map((p) => p.blockedBy)).toEqual([[], [20, 7]]);
+    expect(find("30", items)?.parts[0].blockedBy).toEqual([]);
+  });
+
   it("is at stage draft while any part of a split has no issue", () => {
     const items = bundles({
       ideas: noIdeas,
