@@ -363,10 +363,13 @@ const BUILD_DOES = [
  * A step the confirm dialog offers: its command and target, the part it acts
  * on (post's draft, build's part, when known), what it will do, its estimate,
  * and, for a build blocked by an open issue, a refusal naming the first one
- * and offering to build it instead.
+ * and offering to build it instead. `parts` is the post's `parts` option: the
+ * card's own part number, for a draft part's card in a bundle's row, which
+ * posts only that part.
  * @typedef {{ command: "draft" | "post" | "build", target: string, part: Part | null,
  *   does: string[], estimate: ReturnType<typeof stepEstimate>,
- *   refusal: { issue: number, text: string, offer: string } | null }} StepPlan
+ *   refusal: { issue: number, text: string, offer: string } | null,
+ *   parts?: string }} StepPlan
  */
 
 /**
@@ -426,6 +429,20 @@ export function stepPlan(card, jobs) {
   if (next?.action === "post") {
     const part = postPart(card);
     if (!part?.path) return null;
+    // A draft part's own card in a bundle's row posts that part alone.
+    if (card.part === part && part.of > 1 && part.issue == null)
+      return {
+        command: "post",
+        target: part.path,
+        part,
+        parts: String(part.part),
+        does: [
+          `Open one GitHub issue, labelled factory, from part ${part.part} of ${part.of}; the other drafts stay as they are.`,
+          "Others with access to the repository will see it.",
+        ],
+        estimate: stepEstimate("post", jobs),
+        refusal: null,
+      };
     return {
       command: "post",
       target: part.path,

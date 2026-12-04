@@ -852,6 +852,76 @@ describe("packet's arguments", () => {
       expect(ghCalls()).toEqual([]);
     });
   });
+
+  describe("a draft's time and cost in its bundle's record", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-cost-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(bin);
+    mkdirSync(path.join(root, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+    writeFileSync(path.join(root, ".github", "ISSUE_TEMPLATE", "factory.yml"), "name: packet\n");
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    // A stand-in claude: it answers with one result event, `answer.jsonl`.
+    writeFileSync(
+      path.join(bin, "claude"),
+      `#!/bin/sh\ncat "${path.join(dir, "answer.jsonl")}"\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    /** Makes the stand-in claude's session cost `cost` and take `ms`. */
+    const answer = (cost, ms) =>
+      writeFileSync(
+        path.join(dir, "answer.jsonl"),
+        `${JSON.stringify({
+          type: "result",
+          subtype: "success",
+          session_id: "s1",
+          total_cost_usd: cost,
+          duration_ms: ms,
+          structured_output: {
+            packets: [
+              { title: "One", sections: good, reproduced: "fails" },
+              { title: "Two", sections: good, reproduced: "fails" },
+            ],
+            split_reason: "two changes",
+            questions: [],
+          },
+        })}\n`,
+      );
+    const run = (...args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
+        timeout: 20_000,
+      });
+    const draftOf = () => {
+      const text = readFileSync(path.join(root, ".factory", "packets", "slow-pages.md"), "utf8");
+      const id = readDraft(text).bundle;
+      expect(id).toBeTruthy();
+      return readBundle(root, String(id))?.draft;
+    };
+
+    it("records a draft's session, adds a revise's to it, and starts again on draft --force", () => {
+      answer(1.25, 120_000);
+      const drafted = run("draft", "slow pages", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(draftOf()).toEqual({ cost: 1.25, ms: 120_000 });
+
+      answer(0.5, 60_000);
+      const revised = run("revise", "slow-pages", "shorter", "--no-ask");
+      expect(revised.status, revised.stderr).toBe(0);
+      expect(draftOf()).toEqual({ cost: 1.75, ms: 180_000 });
+
+      answer(0.25, 30_000);
+      const again = run("draft", "slow pages", "--force", "--no-ask");
+      expect(again.status, again.stderr).toBe(0);
+      expect(draftOf()).toEqual({ cost: 0.25, ms: 30_000 });
+    });
+  });
 });
 
 describe("local images", () => {

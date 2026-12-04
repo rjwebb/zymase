@@ -6,7 +6,8 @@
 
 /**
  * A draft as GET /api/packets returns it. `blockedBy` is the issues its
- * Blocked by names, open or not.
+ * Blocked by names, open or not, `blockedByParts` the `#part-<n>` numbers it
+ * names, and `scope` the paths its Scope names.
  * @typedef {{
  *   file: string,
  *   path: string,
@@ -17,6 +18,8 @@
  *   missing: string[],
  *   warnings: string[],
  *   blockedBy?: number[],
+ *   blockedByParts?: number[],
+ *   scope?: string[],
  * }} Packet
  */
 
