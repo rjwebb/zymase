@@ -345,7 +345,9 @@ PR, `git push --force-with-lease`, `gh pr create`, and `git push origin
 --delete` for each earlier remote branch with another name. `--budget <usd>`
 caps the run's spend across the session and its repair rounds (default
 5): each turn gets what is left, and no repair round starts once it is spent.
-`--model` picks the model. The worktree stays for inspection; `git worktree
+`--model` picks the model. `--effort <level>` sets the session's effort level,
+one of low, medium, high, xhigh or max; anything else is refused (exit 2), and
+without it claude's own default applies. The worktree stays for inspection; `git worktree
 remove .claude/worktrees/factory-<n>-<id8>` when done, or rerun the issue with
 `--force` after revising its packet. Uses your Claude Code and `gh` logins.
 
@@ -552,7 +554,7 @@ file in the meantime are kept. The session folds the answers into the sections
 and asks only questions the answers open; this repeats until none is left, you
 skip them all, or five rounds have run. Then it prints the lint. `--no-ask`
 prints the questions instead of asking. `--budget <usd>` (default 2, per
-round) and `--model` work as for `zymase build`; `--force` drafts over an existing
+round), `--model` and `--effort <level>` work as for `zymase build`; `--force` drafts over an existing
 file. For an issue, `draft` downloads the images in its body and comments into
 `.factory/packets/<issue>.images/` and the session opens them with `Read`,
 with the same limits as `zymase build`'s (GitHub-hosted only, at most 10, 10 MB
@@ -611,7 +613,7 @@ drafting reach it too. An issue's images there are the ones `draft`
 downloaded; `revise` does not download them again. As with an idea's,
 images added to a draft by hand are references for its sessions only and are
 not uploaded by `post`.
-`--budget`, `--model` and `--no-ask` work as for `draft`.
+`--budget`, `--model`, `--effort` and `--no-ask` work as for `draft`.
 A draft whose session cannot be resumed is drafted again with
 `pnpm exec zymase draft <issue> --force`, or for a draft with no issue
 `pnpm exec zymase draft --force` on its idea file or description.
@@ -1033,12 +1035,15 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   while the idea has unsaved edits they save them first ("Save and draft"),
   and start no job when the save fails. Saving an idea starts no draft. An
   archived bundle's idea is read-only, with no "Edit…". The bundle has the actions for the stage, each with the
-  options `zymase <subcommand>` takes (model, budget and repairs under an
+  options `zymase <subcommand>` takes (model, effort, budget and repairs under an
   "Options" that opens, with the CLI's defaults). The model is picked from a
   dropdown of the claude CLI's aliases (default model, fable, opus, sonnet,
   haiku); "default model" sends no `--model`, and `--model` at the terminal
-  still takes a full model name. At `idea`, "Draft…" opens
-  draft's options (ask, model, budget) and starts a `draft` job on the idea's
+  still takes a full model name. The effort is picked from a dropdown of the
+  claude CLI's effort levels (default effort, low, medium, high, xhigh, max);
+  "default effort" sends no `--effort`, and the server refuses any other
+  level. At `idea`, "Draft…" opens
+  draft's options (ask, model, effort, budget) and starts a `draft` job on the idea's
   file or the issue's number; for an open issue with no draft here, "Check"
   and "Build…" also act on the issue's number, so an issue written by hand
   from the Factory task template can be checked and built without a draft. A

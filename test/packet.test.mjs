@@ -922,6 +922,68 @@ describe("packet's arguments", () => {
       expect(draftOf()).toEqual({ cost: 0.25, ms: 30_000 });
     });
   });
+
+  describe("a draft's --effort", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-effort-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    const argv = path.join(dir, "argv.txt");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(bin);
+    mkdirSync(path.join(root, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+    writeFileSync(path.join(root, ".github", "ISSUE_TEMPLATE", "factory.yml"), "name: packet\n");
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    // A stand-in claude: it writes its arguments to argv.txt, one a line, and
+    // answers with one result event.
+    writeFileSync(
+      path.join(dir, "answer.jsonl"),
+      `${JSON.stringify({
+        type: "result",
+        subtype: "success",
+        session_id: "s1",
+        total_cost_usd: 0.1,
+        duration_ms: 1000,
+        structured_output: {
+          packets: [{ title: "One", sections: good, reproduced: "fails" }],
+          split_reason: "",
+          questions: [],
+        },
+      })}\n`,
+    );
+    writeFileSync(
+      path.join(bin, "claude"),
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "${argv}"\ncat "${path.join(dir, "answer.jsonl")}"\n`,
+      { mode: 0o755 },
+    );
+    const run = (...args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
+        timeout: 20_000,
+      });
+    /** The value after `flag` in the stand-in claude's last arguments, or undefined. */
+    const passed = (flag) => {
+      const args = readFileSync(argv, "utf8").split("\n");
+      const i = args.indexOf(flag);
+      return i < 0 ? undefined : args[i + 1];
+    };
+
+    it("passes --effort through to claude, and none when it is not given", () => {
+      const drafted = run("draft", "slow pages", "--effort", "high", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(passed("--effort")).toBe("high");
+
+      const revised = run("revise", "slow-pages", "shorter", "--effort", "low", "--no-ask");
+      expect(revised.status, revised.stderr).toBe(0);
+      expect(passed("--effort")).toBe("low");
+
+      const plain = run("draft", "slow pages", "--force", "--no-ask");
+      expect(plain.status, plain.stderr).toBe(0);
+      expect(passed("--effort")).toBeUndefined();
+    });
+  });
 });
 
 describe("local images", () => {

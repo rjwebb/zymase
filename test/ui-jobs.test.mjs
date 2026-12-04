@@ -174,6 +174,23 @@ describe("commandLine", () => {
     ).toHaveProperty("error");
   });
 
+  it("passes an effort level as --effort, and refuses any other", () => {
+    for (const command of ["draft", "revise", "build"]) {
+      const spec = specOf({ command, target: "12", comment: "x", opts: { effort: "high" } });
+      expect(spec.opts.effort).toBe("high");
+      expect(commandLine(spec, repoRoot)).toContain(" --effort high");
+      expect(
+        validateJob({ command, target: "12", comment: "x", opts: { effort: "huge" } }, repoRoot),
+      ).toEqual({ error: "Not an effort level: low, medium, high, xhigh or max." });
+      const none = specOf({ command, target: "12", comment: "x", opts: { effort: "" } });
+      expect(none.opts).not.toHaveProperty("effort");
+      expect(commandLine(none, repoRoot)).not.toContain("--effort");
+    }
+    expect(
+      validateJob({ command: "check", target: "12", opts: { effort: "high" } }, repoRoot),
+    ).toHaveProperty("error");
+  });
+
   it("makes file targets relative and quotes what a shell would split", () => {
     expect(
       commandLine(specOf({ command: "post", target: ".factory/packets/12.md" }), repoRoot),

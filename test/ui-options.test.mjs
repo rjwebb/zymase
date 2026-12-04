@@ -5,11 +5,11 @@ import { FIELDS, initialValues, jobOpts, workFields } from "../ui/src/options.mj
 
 /** The options lib/ui-jobs.mjs accepts per command (its OPTIONS is not exported). */
 const ACCEPTED = {
-  draft: ["model", "budget", "force", "ask"],
-  revise: ["model", "budget", "ask"],
+  draft: ["model", "effort", "budget", "force", "ask"],
+  revise: ["model", "effort", "budget", "ask"],
   check: [],
   post: ["yes"],
-  build: ["post", "force", "model", "budget", "repairs"],
+  build: ["post", "force", "model", "effort", "budget", "repairs"],
 };
 
 const names = (fields) => fields.map((f) => f.name);
@@ -68,12 +68,38 @@ describe("the model field", () => {
   });
 });
 
+describe("the effort field", () => {
+  it("is a select of the claude CLI's effort levels for draft, revise and build", () => {
+    for (const command of ["draft", "revise", "build"]) {
+      const field = FIELDS[command].find((f) => f.name === "effort");
+      expect(field?.kind).toBe("select");
+      expect(field?.value).toBe("");
+      expect(field?.choices?.map((c) => c.value)).toEqual([
+        "",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+      ]);
+      for (const choice of field?.choices ?? []) {
+        const values = { ...initialValues(workFields(command)), effort: choice.value };
+        const result = validateJob(
+          { command, target: "12", comment: "x", opts: jobOpts(command, values) },
+          "/repo",
+        );
+        expect(result).toHaveProperty("spec");
+      }
+    }
+  });
+});
+
 describe("workFields", () => {
   it("shows build's force only on a part with a run", () => {
     expect(names(workFields("build", {}))).not.toContain("force");
     expect(names(workFields("build", { run: true }))).toContain("force");
     expect(names(workFields("build", {}))).toEqual(
-      expect.arrayContaining(["post", "model", "budget", "repairs"]),
+      expect.arrayContaining(["post", "model", "effort", "budget", "repairs"]),
     );
   });
 
@@ -92,12 +118,23 @@ describe("workFields", () => {
   });
 
   it("starts with the server's defaults", () => {
-    expect(initialValues(workFields("draft"))).toEqual({ ask: true, model: "", budget: "2" });
-    expect(initialValues(workFields("revise"))).toEqual({ ask: true, model: "", budget: "2" });
+    expect(initialValues(workFields("draft"))).toEqual({
+      ask: true,
+      model: "",
+      effort: "",
+      budget: "2",
+    });
+    expect(initialValues(workFields("revise"))).toEqual({
+      ask: true,
+      model: "",
+      effort: "",
+      budget: "2",
+    });
     expect(initialValues(workFields("build", { run: true }))).toEqual({
       post: true,
       force: false,
       model: "",
+      effort: "",
       budget: "5",
       repairs: "1",
     });
@@ -116,6 +153,13 @@ describe("jobOpts", () => {
       model: "opus",
       budget: "3",
     });
+  });
+
+  it("drops an empty effort and keeps a set one", () => {
+    expect(
+      jobOpts("build", { post: true, effort: "", budget: "5", repairs: "1" }),
+    ).not.toHaveProperty("effort");
+    expect(jobOpts("draft", { ask: true, effort: "high", budget: "2" }).effort).toBe("high");
   });
 
   it("leaves budget and repairs as strings, and sends only the fields shown", () => {
