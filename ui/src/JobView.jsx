@@ -1,10 +1,79 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { postAnswers, stopJob } from "./answer.mjs";
 import { eventsUrl } from "./api.mjs";
+import { bundleTitle, namesPart } from "./board.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { displayItems, isAtBottom, jumpLabel, steps } from "./events.mjs";
-import { duration, startedLabel } from "./jobs.mjs";
+import {
+  duration,
+  failed,
+  jobModel,
+  jobName,
+  jobPurpose,
+  jobStatus,
+  partName,
+  startedLabel,
+} from "./jobs.mjs";
 import { routeHash } from "./route.mjs";
+import { useSources } from "./Work.jsx";
+import { bundles, findBundle } from "./work.mjs";
+
+/**
+ * Where a job belongs: Bundles › its bundle › its part (no part for draft or
+ * revise, which name the whole bundle). While the bundles load, or when none
+ * is found, the bundle crumb is the job's ref.
+ */
+function Breadcrumb({ job, bundle, part }) {
+  const crumb = bundle ? partName(bundle, part) : null;
+  return (
+    <nav className="crumbs" aria-label="Breadcrumb">
+      <a href={routeHash({ screen: "bundles" })}>Bundles</a>
+      {job?.ref && (
+        <>
+          <span className="sep"> › </span>
+          <a href={routeHash({ screen: "bundle", key: job.ref })}>
+            {bundle ? bundleTitle(bundle) : job.ref}
+          </a>
+        </>
+      )}
+      {crumb && (
+        <>
+          <span className="sep"> › </span>
+          <span>{crumb}</span>
+        </>
+      )}
+    </nav>
+  );
+}
+
+/**
+ * The job's status chip (its state and time, kept current while it has not
+ * ended, with the start time in its title), its cost so far and its model.
+ */
+function JobMeta({ job, model }) {
+  const [now, setNow] = useState(() => Date.now());
+  const ended = job.state === "done";
+  useEffect(() => {
+    if (ended) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [ended]);
+  const chip = `chip ${job.state}${failed(job) ? " failed" : ""}${job.stopped ? " stopped" : ""}`;
+  return (
+    <p className="job-meta">
+      <span className={chip} title={startedLabel(job)}>
+        {jobStatus(job, Math.max(now, job.endedAt ?? 0))}
+        {job.terminal ? ` · ${job.terminal}` : ""}
+      </span>
+      <span className="cost" title="the cost so far">
+        ${(job.cost || 0).toFixed(2)}
+      </span>
+      <span className="model" title="the model">
+        {model ?? "default model"}
+      </span>
+    </p>
+  );
+}
 
 /**
  * The job's actions: Stop (after a second click) while it runs, Run again
@@ -113,6 +182,12 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
     return () => source.close();
   }, [id]);
 
+  // The bundles, loaded again when the job's state changes, to name its bundle and part.
+  const { sources } = useSources(job ? `${job.id}:${job.state}` : "");
+  const bundle = sources && job?.ref ? findBundle(bundles(sources), job.ref) : undefined;
+  const part = bundle && job ? bundle.parts.find((p) => namesPart(job, p)) : undefined;
+  const model = useMemo(() => (job ? jobModel(job, events) : null), [job, events]);
+
   const [view, setView] = useState("steps");
   const startedAt = job?.startedAt ?? events.find(Boolean)?.at ?? 0;
   const items = useMemo(() => {
@@ -158,19 +233,11 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
   return (
     <section className="job-view">
       <header>
-        <h2>
-          {job ? `zymase ${job.command} ${job.target}` : `job ${id}`}
-          {job?.comment ? ` "${job.comment}"` : ""}
-        </h2>
-        {job && (
-          <p className="muted">
-            {job.stopped ? "stopped" : job.stopping ? "stopping" : job.state}
-            {job.terminal ? ` · ${job.terminal}` : ""}
-            {job.cost ? ` · $${job.cost.toFixed(2)}` : ""}
-            {` · ${startedLabel(job)}`}
-            {job.endedAt ? ` · took ${duration(job.endedAt - job.startedAt)}` : ""}
-          </p>
-        )}
+        <Breadcrumb job={job} bundle={bundle} part={part} />
+        <h2>{job ? jobName(job, bundle, part) : `job ${id}`}</h2>
+        {job && <p className="muted purpose">{jobPurpose(job.command)}</p>}
+        {job?.comment && <p className="muted comment">Comment: "{job.comment}"</p>}
+        {job && <JobMeta job={job} model={model} />}
         {job && <JobActions job={job} onChanged={onChanged} onStart={onStart} />}
         {loaded && !job && (
           <p className="muted">

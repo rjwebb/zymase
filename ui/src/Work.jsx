@@ -1056,8 +1056,9 @@ function savedCollapsed() {
  * What the Bundles board and a bundle's view are made from: the ideas, drafts,
  * runs, PRs and bundle records, loaded again as jobs wait or end and as the
  * server's copy of GitHub changes. `refresh` asks the server to read GitHub again.
+ * Also the job view's, to name a job's bundle and part.
  */
-function useSources(jobsVersion) {
+export function useSources(jobsVersion) {
   const [sources, setSources] = useState(null);
   const [error, setError] = useState("");
 

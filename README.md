@@ -770,9 +770,22 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   terminal prints it (`Bash pnpm test`), which opens to its input and result,
   the command's own lines, each session turn's cost, and the exit code. The
   times come from `at` on each event of `GET /api/jobs/:id/events`. The
-  header (command, state, cost, the date and time it started, how long it
-  took) stays at the top and either view
-  scrolls under it,
+  header stays at the top. It shows a
+  breadcrumb, `Bundles › <bundle title> › part 4` (the part is `#12` for a
+  bundle of one part, and left out for `draft` and `revise`, which name the
+  whole bundle; while the bundles load, or when none is found, the bundle is
+  the job's ref); the job's name, the verb and its part (`Check part 4`,
+  `Build #12`, `Draft <bundle title>`, or the target's file name or issue
+  when no bundle is found); one muted line saying what this kind of job does
+  and what it changes (`check` "Lints the draft against this checkout; it
+  changes no files and doesn't edit the issue."); a status chip with the
+  state and the time (`running 3m`, `waiting for you`,
+  `exit 0 · took 5m · 2m ago`, `stopped · …`, a build's terminal state
+  after it), kept current while the job runs, with the date and time it
+  started in its title; the cost so far; and the model, the job's `--model`
+  or else the one its session's `system`/`init` event reports ("default
+  model" until then, or for a job that runs no session). The command line
+  itself is behind "Copy command". Either view scrolls under the header,
   following new output while you are at the bottom, as a terminal or a chat
   does; opening a job starts at its latest output. Scrolling up stops it
   following, and a "Jump to latest" button with the count of new items since
