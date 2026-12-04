@@ -32,7 +32,7 @@ import { blockedWarnings, draftSummary, partNote, postSpec, reviewing } from "./
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
-import { bundles, draftLabel, findBundle, imagesFromIssue } from "./work.mjs";
+import { archiveTargetOf, bundles, draftLabel, findBundle, imagesFromIssue } from "./work.mjs";
 
 /** The image types an upload takes, as the server checks them. */
 const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
@@ -560,17 +560,6 @@ function BundleActions({ bundle, start, dirty, ideaDirty = false, saveIdea }) {
       )}
     </>
   );
-}
-
-/**
- * What POST /api/bundles/archive names a bundle by: its ID, or for an issue
- * bundle with no ID its issue (the server mints it a record). A bundle with no
- * ID whose idea is a local file has none, and cannot be archived.
- */
-function archiveTargetOf(bundle) {
-  if (bundle.id) return { id: bundle.id };
-  if (bundle.idea?.kind === "issue") return { issue: bundle.idea.number };
-  return null;
 }
 
 /**
@@ -1278,6 +1267,9 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
           </button>
           <a className="button" href={routeHash({ screen: "merged" })}>
             Merged
+          </a>
+          <a className="button" href={routeHash({ screen: "archived" })}>
+            Archived
           </a>
         </div>
       </div>

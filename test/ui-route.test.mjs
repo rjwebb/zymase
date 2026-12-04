@@ -6,6 +6,7 @@ describe("parseRoute and routeHash", () => {
   it("reads each screen from the hash", () => {
     expect(parseRoute("#/bundles")).toEqual({ screen: "bundles" });
     expect(parseRoute("#/merged")).toEqual({ screen: "merged" });
+    expect(parseRoute("#/archived")).toEqual({ screen: "archived" });
     expect(parseRoute("#/bundle/5")).toEqual({ screen: "bundle", key: "5" });
     expect(parseRoute("#/bundle/some-idea")).toEqual({ screen: "bundle", key: "some-idea" });
     expect(parseRoute("#/job/7")).toEqual({ screen: "job", id: "7" });
@@ -33,6 +34,8 @@ describe("parseRoute and routeHash", () => {
     expect(parseRoute("#/nowhere")).toBeNull();
     expect(parseRoute("#/job")).toBeNull();
     expect(parseRoute("#/bundle")).toBeNull();
+    expect(parseRoute("#/merged/x")).toBeNull();
+    expect(parseRoute("#/archived/x")).toBeNull();
   });
 
   it("answers null for the removed New job screen's old links", () => {
@@ -40,9 +43,10 @@ describe("parseRoute and routeHash", () => {
     expect(parseRoute("#/new/build?target=12")).toBeNull();
   });
 
-  it("writes the Bundles, Merged and bundle addresses", () => {
+  it("writes the Bundles, Merged, Archived and bundle addresses", () => {
     expect(routeHash({ screen: "bundles" })).toBe("#/bundles");
     expect(routeHash({ screen: "merged" })).toBe("#/merged");
+    expect(routeHash({ screen: "archived" })).toBe("#/archived");
     expect(routeHash({ screen: "bundle", key: "5" })).toBe("#/bundle/5");
   });
 
@@ -50,6 +54,7 @@ describe("parseRoute and routeHash", () => {
     for (const view of [
       { screen: "bundles" },
       { screen: "merged" },
+      { screen: "archived" },
       { screen: "bundle", key: "5" },
       { screen: "bundle", key: "a key/with ?odd# chars" },
       { screen: "job", id: "12" },

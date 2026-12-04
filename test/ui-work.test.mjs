@@ -1,6 +1,8 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
 import {
+  archivedBundles,
+  archiveTargetOf,
   bundles,
   bundlesAt,
   byUpdated,
@@ -919,5 +921,91 @@ describe("mergedBundles", () => {
     const before = items.map((b) => b.key);
     mergedBundles(items);
     expect(items.map((b) => b.key)).toEqual(before);
+  });
+});
+
+describe("archivedBundles", () => {
+  const OLD = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
+  const NEW = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+  /** @param {string} id @param {string} archived @param {number[]} prs */
+  const record = (id, archived, prs) => ({
+    id,
+    created: "2026-01-01T00:00:00.000Z",
+    idea: null,
+    packets: [],
+    issues: [],
+    logs: [],
+    images: [],
+    runs: [],
+    branches: [],
+    worktrees: [],
+    prs,
+    archived,
+  });
+  const items = bundles({
+    ideas: noIdeas,
+    packets: [
+      packet({ file: "10.md", issue: 10 }),
+      packet({ file: "old.md", issue: 40, bundle: OLD }),
+      packet({ file: "new.md", issue: 41, bundle: NEW }),
+      packet({ file: "open.md", issue: 50 }),
+    ],
+    runs: [
+      run(10, "PR_READY", 100),
+      // The bundle archived first was updated last.
+      { ...run(40, "PR_READY", 900), bundle: OLD },
+      { ...run(41, "PR_READY", 200), bundle: NEW },
+      run(50, "PR_READY", 800),
+    ],
+    prs: [
+      pr(60, "MERGED", "factory/10-x"),
+      pr(70, "MERGED", "factory/40-x"),
+      pr(71, "OPEN", "factory/41-x"),
+      pr(72, "OPEN", "factory/50-x"),
+    ],
+    records: [
+      record(OLD, "2026-12-01T00:00:00.000Z", [70]),
+      record(NEW, "2026-12-03T00:00:00.000Z", [71]),
+    ],
+  });
+
+  it("keeps only the archived bundles, one whose PRs are all merged included", () => {
+    const archived = archivedBundles(items);
+    expect(archived.map((b) => b.id)).toEqual([NEW, OLD]);
+    expect(archived.every((b) => b.stage === "archived")).toBe(true);
+    expect(items.find((b) => b.id === OLD)?.parts.every((p) => p.pr?.state === "MERGED")).toBe(
+      true,
+    );
+    expect(archived.map((b) => b.key)).not.toContain("10");
+    expect(archived.map((b) => b.key)).not.toContain("open");
+    expect(mergedBundles(items).map((b) => b.key)).toEqual(["10"]);
+  });
+
+  it("orders them newest archived first, whatever their updated order", () => {
+    expect(byUpdated(archivedBundles(items)).map((b) => b.id)).toEqual([OLD, NEW]);
+    expect(archivedBundles(items).map((b) => b.id)).toEqual([NEW, OLD]);
+  });
+
+  it("is empty with none archived, and leaves the list as it was", () => {
+    const none = bundles({ ideas: noIdeas, packets: [], runs: [run(10, "PR_READY", 1)] });
+    expect(archivedBundles(none)).toEqual([]);
+    const before = items.map((b) => b.key);
+    archivedBundles(items);
+    expect(items.map((b) => b.key)).toEqual(before);
+  });
+});
+
+describe("archiveTargetOf", () => {
+  it("names a bundle by its ID, an issue bundle with none by its issue, others not at all", () => {
+    expect(
+      archiveTargetOf(/** @type {any} */ ({ id: "abc", idea: { kind: "issue", number: 5 } })),
+    ).toEqual({ id: "abc" });
+    expect(archiveTargetOf(/** @type {any} */ ({ idea: { kind: "issue", number: 5 } }))).toEqual({
+      issue: 5,
+    });
+    expect(archiveTargetOf(/** @type {any} */ ({ idea: { kind: "local", file: "a.md" } }))).toBe(
+      null,
+    );
+    expect(archiveTargetOf(/** @type {any} */ ({ idea: null }))).toBe(null);
   });
 });

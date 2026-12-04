@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` has an Archived screen (`#/archived`), opened by an "Archived"
+  link beside "Merged" in the Bundles board's header. It lists every archived
+  bundle, newest archived first, each with its parts, when it was archived
+  and an Unarchive button, which unarchives it as the bundle's view does
+  (README.md "Web UI").
+
 - The Bundles board has a Ready to Merge column after Building. A part whose
   PR is open is in it, whatever state its build run ended in, unless a build
   of its issue is running or waiting again (then it is in Building); a part

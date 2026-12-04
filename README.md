@@ -730,7 +730,8 @@ pnpm exec zymase ui --watch      # restart on each pull of the zymase checkout
 ```
 
 The screens. Each has its own address (`#/bundles` for the list,
-`#/merged` for the Merged list, `#/bundle/<id>` for one bundle's view,
+`#/merged` for the Merged list, `#/archived` for the Archived list,
+`#/bundle/<id>` for one bundle's view,
 `#/job/<id>`), so a reload keeps the
 screen, Back and Forward move between screens, and a job or a bundle can be
 linked to. A bundle's address carries its bundle ID, or its key when it has
@@ -758,7 +759,7 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   /api/jobs`). The list scrolls when it is longer than the window, and closes
   when you choose a job (which opens it), press Escape, or click outside it.
   The page title names the screen and the
-  repository, `<screen> | zymase @ <owner/name>` (`Bundles`, `Merged`, a
+  repository, `<screen> | zymase @ <owner/name>` (`Bundles`, `Merged`, `Archived`, a
   bundle's title, or a job's command line such as `zymase build 12`), with the
   checkout directory's name in place of GitHub's `owner/name` when gh cannot
   find the repository, and the count of jobs waiting for you in front when
@@ -861,7 +862,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   issue. The page header has "Bundles", "n waiting on you" (the jobs
   waiting for answers, when there are any; clicking it opens the answer
   drawer on the job that has waited longest), "Refresh from GitHub",
-  "Merged" (a link to the Merged screen) and "+ New idea". That button opens a form in
+  "Merged" (a link to the Merged screen), "Archived" (a link to the
+  Archived screen) and "+ New idea". That button opens a form in
   a modal over the board (focus moves into it; Esc or Cancel closes it)
   which adds a local idea to `.factory/ideas/`, as `zymase idea "..."` does.
   It asks "What should change?", with a hint to write it as you would tell a
@@ -900,7 +902,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   part is merged (its stage `merged`) leaves the board, row or card, and is
   listed on the Merged screen instead. Every other bundle (one not posted, or of one part) is a card in a
   shared top row, in its part's column. Archived bundles are not on the
-  board (their view and a job's "Open its bundle" still open them), and
+  board: they are listed on the Archived screen (and their view and a job's
+  "Open its bundle" still open them), and
   there are no stage chips. A row's header has the bundle's title,
   "n parts · n merged · $cost" (the cost is the sum of its parts' latest
   build runs' costs; earlier runs and draft and revise jobs are not
@@ -1099,6 +1102,24 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   known. With none it says "No merged bundles.", and while loading
   "Loading…". If `gh` failed to list the PRs, that error shows, and no
   bundle is merged.
+
+- **Archived** (`#/archived`, opened by the "Archived" link in the Bundles
+  board's header, beside "Merged"; the top bar has no Archived link, and its
+  Bundles link is active here): every archived bundle, its stage `archived`,
+  one whose PRs are all merged included. It loads from the same
+  `GET /api/*` data as the board and reloads with it, and it has the same
+  load errors and "Refresh from GitHub". Its heading is "Archived" with the
+  count, under a "← Bundles" link back to the board, and the screen says once
+  that unarchiving does not reopen a bundle's issues on GitHub. Then one line
+  per bundle, newest archived first (ties, and bundles with no archived
+  time, in the order of their updated time): its title, linking to its view;
+  "n parts"; `archived <date time>`; and "Unarchive". Unarchive works as in
+  the bundle's view (`POST /api/bundles/archive`, by ID, or by issue for an
+  issue bundle with no ID) and does not ask first; while it runs that line's
+  button is disabled, an error shows in the screen's error note, and on
+  success the screen reloads and the bundle leaves the list, back on the
+  board at the stage its parts give it. There are no other actions. With
+  none it says "No archived bundles.", and while loading "Loading…".
 
 The open issues and the `factory/` PRs are not fetched on each page load:
 the server keeps a copy of them in its memory (never on disk; it goes when
