@@ -2,6 +2,16 @@
 
 ## 0.3.0 (unreleased)
 
+- On the Bundles board, "+ New idea" is a button in the page header that
+  opens a card-shaped form at the top of the Ideas column, in place of the
+  New idea box above the board. It asks "What should change?" with a hint,
+  keeps the image upload, and has a "Start drafting right away" checkbox
+  (off by default): "Add idea" leaves the card waiting in Ideas, and "Add
+  and draft" starts a draft with draft's default options (up to $2 a
+  round). ⌘↵/Ctrl-Enter adds and Esc cancels. The new card shows on the
+  board, which stays open; adding an idea no longer opens its view
+  (README.md "Web UI").
+
 - On the Bundles board, an idea whose draft job is running or waiting sits in
   Drafting, not Ideas. Its side panel reads "idea · drafting" and offers no
   next step (so no second "Draft…") until its draft is written, apart from

@@ -138,6 +138,19 @@ describe("board: the top row", () => {
     expect(keys(board(list, [], []).top.drafting)).toEqual(["new", "mid", "old"]);
   });
 
+  it("puts the newest local idea first in Ideas", () => {
+    const list = all({
+      ideas: {
+        local: [
+          { ...local("old.md", "Old"), modifiedAt: 1 },
+          { ...local("new.md", "New"), modifiedAt: 2 },
+        ],
+        issues: [],
+      },
+    });
+    expect(keys(board(list, [], []).top.ideas)).toEqual(["new", "old"]);
+  });
+
   it("puts an idea whose draft job is running in Drafting, with no next step", () => {
     const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
     const jobs = [job("d", "draft", ".factory/ideas/an-idea.md", "running", "an-idea")];

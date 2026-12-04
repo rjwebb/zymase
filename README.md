@@ -379,7 +379,7 @@ issue number). The web UI's Bundles screen lists one row per bundle.
 
 Each bundle also has an ID of its own, a UUID, minted when zymase makes the
 bundle's first artifact; for a local idea that is `zymase idea` (or the
-Bundles screen's New idea box). The ID links the bundle's artifacts together,
+Bundles screen's "+ New idea" form). The ID links the bundle's artifacts together,
 and its record is a file of its own, `.factory/bundles/<id>.json`:
 
 ```json
@@ -849,10 +849,25 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   issue. The page header has "Bundles", "n waiting on you" (the jobs
   waiting for answers, when there are any; clicking it opens the answer
   drawer on the job that has waited longest), "Refresh from GitHub" and
-  "+ New idea", which opens a box that adds a local idea to `.factory/ideas/`,
-  as `zymase idea "..."` does, and opens its view; images picked in its
-  file input (PNG, JPEG, GIF or WebP) are uploaded to the idea's
-  `.factory/ideas/<key>.images/` once it is written.
+  "+ New idea". That button opens a card-shaped form at the top of the Ideas
+  column (the top row shows while it is open, even with no other cards)
+  which adds a local idea to `.factory/ideas/`, as `zymase idea "..."` does.
+  It asks "What should change?", with a hint to write it as you would tell a
+  colleague: what is wrong or missing, and why it matters. Images picked in
+  its file input (PNG, JPEG, GIF or WebP) are uploaded to the idea's
+  `.factory/ideas/<key>.images/` once it is written; if they are refused,
+  the idea stays written and the form stays open and says why. A "Start
+  drafting right away" checkbox, off each time the form opens, chooses the
+  button: off, "Add idea", with a line saying the card waits in Ideas and
+  nothing runs until you draft it; on, "Add and draft", with a line saying
+  the card goes straight to Drafting, that a draft is a Claude session that
+  usually takes a few minutes, and that it spends up to $2 a round (draft's
+  default budget). With it on, a draft of the new idea starts with draft's
+  default options once the idea and its images are written; if the draft
+  does not start, the board says the idea is written but its draft did not
+  start. ⌘↵ (Ctrl-Enter) adds and Esc cancels. The new card appears at the
+  top of Ideas (or in Drafting, with its draft) and the board stays open;
+  the idea's view does not open.
 
   The board's columns are the stages a card can be at: Ideas, Drafting,
   Posted, Building and Merged (`ui/src/board.mjs`). A part is in Merged once
