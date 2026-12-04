@@ -274,6 +274,23 @@ export const draftSource = (bundle) =>
       : "";
 
 /**
+ * The step a card dropped on `column` starts, for the board's drag and drop:
+ * "draft" for an idea (with a source to draft from) dropped on Drafting,
+ * "build" for a posted part (with an issue) dropped on Building, else null,
+ * and the card snaps back. A Building card dropped on Building is null too:
+ * a rebuild is the side panel's button's job. Blocked parts still give
+ * "build", so the drop opens the confirm dialog, which refuses.
+ * @param {Card} card
+ * @param {Column} column
+ * @returns {"draft" | "build" | null}
+ */
+export function dropStep(card, column) {
+  if (card.column === "ideas" && column === "drafting" && draftSource(card.bundle)) return "draft";
+  if (card.column === "posted" && column === "building" && card.part?.issue != null) return "build";
+  return null;
+}
+
+/**
  * The part a card's Post posts: its own part with a draft, else its bundle's
  * first draft not posted yet, else null.
  * @param {Card} card

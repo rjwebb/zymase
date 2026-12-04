@@ -4,6 +4,7 @@ import {
   blockerPlan,
   board,
   cardPlace,
+  dropStep,
   MERGED_CAP,
   nextAction,
   stepEstimate,
@@ -436,5 +437,52 @@ describe("stepPlan", () => {
     });
     expect(blockerPlan(11, cards, [])).toMatchObject({ target: "11", refusal: null });
     expect(blockerPlan(99, cards, [])).toMatchObject({ target: "99", refusal: null });
+  });
+});
+
+describe("dropStep", () => {
+  it("drafts an idea dropped on Drafting", () => {
+    const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
+    expect(dropStep(board(list, [], []).top.ideas.cards[0], "drafting")).toBe("draft");
+  });
+
+  it("builds a posted part dropped on Building, blocked or not", () => {
+    const packets = [
+      packet({ file: "s.md", part: 1, of: 2, issue: 11 }),
+      packet({ file: "s-2.md", part: 2, of: 2, issue: 12, blockedBy: [11] }),
+    ];
+    const [free, blocked] = board(all({ packets }), [], [11, 12]).rows[0].cells.posted.cards;
+    expect(blocked.blockedBy).toEqual([11]);
+    expect(dropStep(free, "building")).toBe("build");
+    expect(dropStep(blocked, "building")).toBe("build");
+  });
+
+  it("refuses every other move", () => {
+    const list = all({
+      ideas: { local: [local("an-idea.md", "An idea")], issues: [] },
+      packets: [packet({ file: "a-draft.md" }), packet({ file: "one.md", issue: 7 })],
+    });
+    const { top } = board(list, [], []);
+    const idea = top.ideas.cards[0];
+    const draft = top.drafting.cards[0];
+    const posted = top.posted.cards[0];
+    expect(dropStep(draft, "posted")).toBeNull();
+    expect(dropStep(idea, "posted")).toBeNull();
+    expect(dropStep(posted, "merged")).toBeNull();
+    expect(dropStep(posted, "drafting")).toBeNull();
+    expect(dropStep(draft, "ideas")).toBeNull();
+    expect(dropStep(idea, "ideas")).toBeNull();
+  });
+
+  it("refuses a Building card whose run ended without a merged PR dropped on Building", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+    });
+    const card = board(list, [], []).top.building.cards[0];
+    expect(card.part?.run).toBeTruthy();
+    expect(nextAction(card)?.action).toBe("build");
+    expect(dropStep(card, "building")).toBeNull();
+    expect(dropStep(card, "merged")).toBeNull();
   });
 });
