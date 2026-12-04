@@ -22,8 +22,22 @@ pnpm add --save-dev --save-exact @rjwebb/zymase
 ```
 
 and run it as `pnpm exec zymase <subcommand>` from anywhere in the checkout; no
-package script is needed. The subcommands are `draft`, `revise`, `check`,
-`post`, `build` and `ui`, and `pnpm exec zymase --help` lists them.
+package script is needed. The subcommands are `init`, `idea`, `draft`,
+`revise`, `check`, `post`, `build`, `archive`, `unarchive`, `backfill` and
+`ui`, and `pnpm exec zymase --help` lists them.
+
+Then set the repository up with
+
+```sh
+pnpm exec zymase init
+```
+
+which writes the factory issue template, `.github/ISSUE_TEMPLATE/factory.yml`,
+and a starter station config, `.factory/config.json`, with every field at its
+default (see "Station config"). It leaves a file that exists as it is, saying
+so (`left .factory/config.json: it exists; --force overwrites it`), and
+`--force` writes over it. It needs no package manager, calls no git or gh,
+and exits 1 outside a git checkout.
 
 ### Upgrading from 0.1.0
 
@@ -41,9 +55,10 @@ package scripts and other invocations to `pnpm exec zymase <subcommand>`. See
   supports so far (see "Factory runs").
 - Root `lint`, `typecheck` and `test` package scripts, which the station runs
   as its checks.
-- The factory issue template at `.github/ISSUE_TEMPLATE/factory.yml`. Its
-  sections are the packet's sections (`SECTION_ORDER` in `lib/factory.mjs`),
-  and `zymase draft` gives it to the session.
+- The factory issue template at `.github/ISSUE_TEMPLATE/factory.yml`, which
+  `zymase init` writes. It is generated from the packet's sections
+  (`issueTemplate()` and `SECTION_ORDER` in `lib/factory.mjs`), and
+  `zymase draft` gives the repository's copy to the session.
 - `claude` (Claude Code), signed in with `/login`, and `gh`, signed in.
 - To run the checks sandboxed: `sandbox-exec` on macOS (built in), or
   `bubblewrap`, `socat` and `ripgrep` on Linux.
@@ -53,7 +68,8 @@ package scripts and other invocations to `pnpm exec zymase <subcommand>`. See
 What is particular to a repository is in its `.factory/config.json`, read from
 the checkout the command runs in (`loadConfig()` in `lib/factory.mjs`), never
 from a run's worktree, so a session cannot change the rules it is judged by.
-Every field is optional. Without the file the generic rules alone apply, and a
+`pnpm exec zymase init` writes a starter one with every field at its default
+(`STARTER_CONFIG` in `lib/init.mjs`), to fill in. Every field is optional. Without the file the generic rules alone apply, and a
 malformed field stops the run with a message naming it.
 
 ```json
