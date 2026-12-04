@@ -1346,7 +1346,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
       </div>
       {droppedCard && (
         <StepDialog
-          key={droppedCard.key}
+          key={`step:${droppedCard.key}`}
           card={droppedCard}
           cards={cards}
           jobs={jobs ?? []}
@@ -1356,7 +1356,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
       )}
       {answering && (
         <AnswerDrawer
-          key={answering}
+          key={`answer:${answering}`}
           id={answering}
           job={answerJob}
           title={answerJob ? drawerTitle(answerJob, answerPlace) : "Answer"}
@@ -1967,7 +1967,7 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
           <ArchiveControls bundle={current} onDone={load} setError={setError} />
           {current.stage !== "archived" && (
             <BundleActions
-              key={current.key}
+              key={`actions:${current.key}`}
               bundle={current}
               start={start}
               dirty={dirtyParts.size > 0}
@@ -1975,7 +1975,7 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
           )}
           {reviewing(current) ? (
             <Review
-              key={current.key}
+              key={`review:${current.key}`}
               bundle={current}
               start={start}
               onDirty={markDirty}
