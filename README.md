@@ -730,7 +730,8 @@ pnpm exec zymase ui --watch      # restart on each pull of the zymase checkout
 ```
 
 The screens. Each has its own address (`#/bundles` for the list,
-`#/bundle/<id>` for one bundle's view, `#/job/<id>`), so a reload keeps the
+`#/merged` for the Merged list, `#/bundle/<id>` for one bundle's view,
+`#/job/<id>`), so a reload keeps the
 screen, Back and Forward move between screens, and a job or a bundle can be
 linked to. A bundle's address carries its bundle ID, or its key when it has
 none. A bundle was once opened under the list, so the older
@@ -757,8 +758,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   /api/jobs`). The list scrolls when it is longer than the window, and closes
   when you choose a job (which opens it), press Escape, or click outside it.
   The page title names the screen and the
-  repository, `<screen> | zymase @ <owner/name>` (`Bundles`, a bundle's
-  title, or a job's command line such as `zymase build 12`), with the
+  repository, `<screen> | zymase @ <owner/name>` (`Bundles`, `Merged`, a
+  bundle's title, or a job's command line such as `zymase build 12`), with the
   checkout directory's name in place of GitHub's `owner/name` when gh cannot
   find the repository, and the count of jobs waiting for you in front when
   there are any: `(2) Bundles | zymase @ rjwebb/bobnet`. The server gives the
@@ -859,8 +860,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   rest still listed); and each run whose issue has no draft here, keyed by the
   issue. The page header has "Bundles", "n waiting on you" (the jobs
   waiting for answers, when there are any; clicking it opens the answer
-  drawer on the job that has waited longest), "Refresh from GitHub" and
-  "+ New idea". That button opens a card-shaped form at the top of the Ideas
+  drawer on the job that has waited longest), "Refresh from GitHub",
+  "Merged" (a link to the Merged screen) and "+ New idea". That button opens a card-shaped form at the top of the Ideas
   column (the top row shows while it is open, even with no other cards)
   which adds a local idea to `.factory/ideas/`, as `zymase idea "..."` does.
   It asks "What should change?", with a hint to write it as you would tell a
@@ -1065,6 +1066,22 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   the issue: its images are shown with no Remove or "Add images", and a line
   saying they come from the issue. An archived bundle's images are shown
   read-only.
+
+- **Merged** (`#/merged`, opened by the "Merged" link in the Bundles
+  board's header; the top bar has no Merged link, and its Bundles link is
+  active here, as on a bundle's view): every bundle whose parts all have a
+  merged PR, its stage `merged`. A split with only some parts merged is not
+  listed, and an archived bundle is not either. It is built from the same
+  `GET /api/*` data as the board and reloads with it, as jobs wait or end and
+  as the server's copy of GitHub changes, and it has the same load errors and
+  "Refresh from GitHub". Its heading is "Merged" with the count, under a
+  "← Bundles" link back to the board. Then one line per bundle, newest first
+  by the bundle's updated time: its title, linking to its view; "n parts";
+  each part's PR as a `#n` link to it on GitHub; the cost (the sum of its
+  parts' latest runs' costs); and `updated <date time>`, left out when not
+  known. With none it says "No merged bundles.", and while loading
+  "Loading…". If `gh` failed to list the PRs, that error shows, and no
+  bundle is merged.
 
 The open issues and the `factory/` PRs are not fetched on each page load:
 the server keeps a copy of them in its memory (never on disk; it goes when

@@ -1157,7 +1157,7 @@ export function useSources(jobsVersion) {
  * The Refresh from GitHub button and the load's errors, above both screens,
  * and a notice when the server's copy of GitHub is not kept in sync.
  */
-function SourceErrors({ sources, error, setError }) {
+export function SourceErrors({ sources, error, setError }) {
   const syncError = sources?.ideas.syncError ?? sources?.prsSyncError;
   return (
     <>
@@ -1256,6 +1256,9 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
           <button type="button" onClick={refresh}>
             Refresh from GitHub
           </button>
+          <a className="button" href={routeHash({ screen: "merged" })}>
+            Merged
+          </a>
         </div>
       </div>
       <SourceErrors sources={sources} error={error} setError={setError} />

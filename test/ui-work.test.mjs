@@ -8,6 +8,7 @@ import {
   findBundle,
   imagesFromIssue,
   listedBundles,
+  mergedBundles,
   prsUrl,
   STAGES,
   stageCounts,
@@ -832,5 +833,79 @@ describe("byUpdated", () => {
     const list = [b("a", 1), b("n1", null), b("b", 3), b("c", 2), b("d", 3), b("n2", null)];
     expect(byUpdated(list).map((x) => x.key)).toEqual(["b", "d", "c", "a", "n1", "n2"]);
     expect(list.map((x) => x.key)).toEqual(["a", "n1", "b", "c", "d", "n2"]);
+  });
+});
+
+describe("mergedBundles", () => {
+  const ID = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
+  const record = {
+    id: ID,
+    created: "2026-01-01T00:00:00.000Z",
+    idea: null,
+    packets: [],
+    issues: [],
+    logs: [],
+    images: [],
+    runs: [],
+    branches: [],
+    worktrees: [],
+    prs: [70],
+    archived: "2026-12-02T00:00:00.000Z",
+  };
+  const items = bundles({
+    ideas: noIdeas,
+    packets: [
+      packet({ file: "10.md", issue: 10 }),
+      packet({ file: "11.md", issue: 11 }),
+      packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
+      packet({ file: "big-2.md", issue: 21, part: 2, of: 2 }),
+      packet({ file: "half.md", issue: 30, part: 1, of: 2 }),
+      packet({ file: "half-2.md", issue: 31, part: 2, of: 2 }),
+      packet({ file: "gone.md", issue: 40, bundle: ID }),
+      packet({ file: "open.md", issue: 50 }),
+    ],
+    runs: [
+      run(10, "PR_READY", 100),
+      run(11, "PR_READY", 400),
+      run(20, "PR_READY", 200),
+      run(21, "PR_READY", 300),
+      run(30, "PR_READY", 500),
+      run(31, "PR_READY", 600),
+      { ...run(40, "PR_READY", 700), bundle: ID },
+      run(50, "PR_READY", 800),
+    ],
+    prs: [
+      pr(60, "MERGED", "factory/10-x"),
+      pr(61, "MERGED", "factory/11-x"),
+      pr(62, "MERGED", "factory/20-x"),
+      pr(63, "MERGED", "factory/21-x"),
+      pr(64, "MERGED", "factory/30-x"),
+      pr(65, "OPEN", "factory/31-x"),
+      pr(70, "MERGED", "factory/40-x"),
+      pr(71, "OPEN", "factory/50-x"),
+    ],
+    records: [record],
+  });
+
+  it("keeps only the bundles whose every part's PR is merged, newest first", () => {
+    const merged = mergedBundles(items);
+    expect(merged.map((b) => b.key)).toEqual(["11", "big", "10"]);
+    expect(merged.every((b) => b.parts.every((p) => p.pr?.state === "MERGED"))).toBe(true);
+  });
+
+  it("leaves out a split with one part merged and an archived bundle whose PRs are merged", () => {
+    const merged = mergedBundles(items);
+    expect(find("half", items)?.stage).toBe("built");
+    expect(merged.map((b) => b.key)).not.toContain("half");
+    expect(items.find((b) => b.id === ID)?.stage).toBe("archived");
+    expect(merged.some((b) => b.id === ID)).toBe(false);
+  });
+
+  it("is empty with no merged PRs, and leaves the list as it was", () => {
+    const none = bundles({ ideas: noIdeas, packets: [], runs: [run(10, "PR_READY", 1)] });
+    expect(mergedBundles(none)).toEqual([]);
+    const before = items.map((b) => b.key);
+    mergedBundles(items);
+    expect(items.map((b) => b.key)).toEqual(before);
   });
 });
