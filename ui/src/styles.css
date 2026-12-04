@@ -861,7 +861,8 @@ button.waiting-tag:hover {
   align-items: center;
   gap: 0.5rem;
 }
-.inline-form label.short input {
+.inline-form label.short input,
+.inline-form label.short select {
   max-width: 14rem;
 }
 .inline-form details.options {

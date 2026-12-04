@@ -266,8 +266,9 @@ function IdeaCell({ idea, href }) {
 }
 
 /**
- * A form's option fields (ui/src/options.mjs): ticks first, then model,
- * budget and repairs under "Options". `extra` adds to a tick's label.
+ * A form's option fields (ui/src/options.mjs): ticks first, then model (a
+ * dropdown of the field's choices), budget and repairs under "Options".
+ * `extra` adds to a tick's label.
  */
 function OptionFields({ fields, values, setValues, extra = {} }) {
   const set = (name, value) => setValues({ ...values, [name]: value });
@@ -283,6 +284,17 @@ function OptionFields({ fields, values, setValues, extra = {} }) {
           {f.label}
           {extra[f.name] ?? ""}
         </span>
+      </label>
+    ) : f.kind === "select" ? (
+      <label key={f.name} className="short">
+        <span>{f.label}</span>
+        <select value={String(values[f.name])} onChange={(e) => set(f.name, e.target.value)}>
+          {(f.choices ?? []).map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </select>
       </label>
     ) : (
       <label key={f.name} className="short">

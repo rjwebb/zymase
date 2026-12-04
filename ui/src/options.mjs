@@ -8,24 +8,40 @@
 
 /**
  * @typedef {"draft" | "revise" | "check" | "post" | "build"} Command
- * @typedef {{ name: string, label: string, kind: "bool" | "text", value: string | boolean, more?: boolean }} Field
+ * @typedef {{ value: string, label: string }} Choice
+ * @typedef {{ name: string, label: string, kind: "bool" | "text" | "select", value: string | boolean, choices?: Choice[], more?: boolean }} Field
+ *   choices: a select's options, in order.
  * @typedef {{ again?: boolean, run?: boolean, of?: number }} Context
  *   again: draft over an existing draft (sends force); run: an earlier run of
  *   the part's issue left a record, worktree or branch; of: how many parts the
  *   part's split has.
  */
 
+/**
+ * The model field's choices: the claude CLI's model aliases, and "" for the
+ * CLI's default model (jobOpts sends no model for it). `--model` at the
+ * terminal still takes a full model name, and the server accepts any.
+ * @type {Choice[]}
+ */
+export const MODELS = [
+  { value: "", label: "default model" },
+  { value: "fable", label: "fable" },
+  { value: "opus", label: "opus" },
+  { value: "sonnet", label: "sonnet" },
+  { value: "haiku", label: "haiku" },
+];
+
 /** @type {Record<Command, Field[]>} */
 export const FIELDS = {
   draft: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
     { name: "force", label: "overwrite an existing draft", kind: "bool", value: false },
-    { name: "model", label: "model", kind: "text", value: "", more: true },
+    { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
   ],
   revise: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
-    { name: "model", label: "model", kind: "text", value: "", more: true },
+    { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
   ],
   check: [],
@@ -45,7 +61,7 @@ export const FIELDS = {
       kind: "bool",
       value: false,
     },
-    { name: "model", label: "model", kind: "text", value: "", more: true },
+    { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     { name: "budget", label: "budget (USD, across the run)", kind: "text", value: "5", more: true },
     {
       name: "repairs",

@@ -1034,7 +1034,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   and start no job when the save fails. Saving an idea starts no draft. An
   archived bundle's idea is read-only, with no "Edit…". The bundle has the actions for the stage, each with the
   options `zymase <subcommand>` takes (model, budget and repairs under an
-  "Options" that opens, with the CLI's defaults). At `idea`, "Draft…" opens
+  "Options" that opens, with the CLI's defaults). The model is picked from a
+  dropdown of the claude CLI's aliases (default model, fable, opus, sonnet,
+  haiku); "default model" sends no `--model`, and `--model` at the terminal
+  still takes a full model name. At `idea`, "Draft…" opens
   draft's options (ask, model, budget) and starts a `draft` job on the idea's
   file or the issue's number; for an open issue with no draft here, "Check"
   and "Build…" also act on the issue's number, so an issue written by hand

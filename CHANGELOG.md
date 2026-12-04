@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- In `zymase ui`, the model under "Options" in the Draft…, Draft again…,
+  Revise… and Build… forms is a dropdown of the claude CLI's aliases
+  (default model, fable, opus, sonnet, haiku) in place of a text box.
+  "default model" sends no model; `--model` at the terminal and the server
+  still take any model name (README.md "Web UI").
+
 - In `zymase ui`, the Merged and Archived screens are tables, one row per
   bundle, in place of a wrapping line each. Merged has the columns Bundle,
   Parts, PRs, Cost and Updated; Archived has Bundle, Parts, Archived and a
