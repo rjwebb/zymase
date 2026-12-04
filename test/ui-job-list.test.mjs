@@ -4,7 +4,11 @@ import {
   duration,
   failed,
   jobChanges,
+  jobModel,
+  jobName,
+  jobPurpose,
   jobStatus,
+  jobVerb,
   notice,
   startedLabel,
   totalCost,
@@ -136,5 +140,113 @@ describe("withJob", () => {
     const after = withJob(before, job({ id: "1", state: "done" }));
     expect(after).not.toBe(before);
     expect(before).toEqual([job({ id: "1", state: "running" })]);
+  });
+});
+
+/**
+ * A bundle of `n` parts, each with a draft `.factory/packets/foo-<i>.md` and,
+ * from `issues`, an issue number.
+ * @param {number} n
+ * @param {(number | null)[]} [issues]
+ * @returns {any}
+ */
+const bundleOf = (n, issues = []) => ({
+  key: "foo",
+  id: "foo",
+  idea: { kind: "local", file: "foo.md", title: "Foo the bar" },
+  parts: Array.from({ length: n }, (_, i) => ({
+    file: `foo-${i + 1}.md`,
+    path: `.factory/packets/foo-${i + 1}.md`,
+    issue: issues[i] ?? null,
+    part: i + 1,
+    of: n,
+  })),
+});
+
+describe("jobVerb", () => {
+  it("names each command as a verb", () => {
+    expect(["draft", "revise", "check", "post", "build"].map(jobVerb)).toEqual([
+      "Draft",
+      "Revise",
+      "Check",
+      "Post",
+      "Build",
+    ]);
+  });
+});
+
+describe("jobName", () => {
+  it("names the part of a bundle of two or more parts", () => {
+    const bundle = bundleOf(4);
+    const j = job({ command: "check", target: ".factory/packets/foo-4.md" });
+    expect(jobName(j, bundle, bundle.parts[3])).toBe("Check part 4");
+    const two = bundleOf(2, [null, 31]);
+    expect(jobName(job({ command: "build", target: "31" }), two, two.parts[1])).toBe(
+      "Build part 2",
+    );
+  });
+
+  it("names a single-part bundle's issue", () => {
+    const bundle = bundleOf(1, [12]);
+    expect(jobName(job({ command: "build", target: "12" }), bundle, bundle.parts[0])).toBe(
+      "Build #12",
+    );
+  });
+
+  it("names the whole bundle for draft and revise", () => {
+    const bundle = bundleOf(3);
+    expect(jobName(job({ command: "draft", target: "foo" }), bundle)).toBe("Draft Foo the bar");
+    expect(jobName(job({ command: "revise", target: "foo-2.md" }), bundle)).toBe(
+      "Revise Foo the bar",
+    );
+  });
+
+  it("names the target's file or issue when no bundle is found", () => {
+    expect(jobName(job({ command: "check", target: "/a/.factory/packets/x.md" }))).toBe(
+      "Check x.md",
+    );
+    expect(jobName(job({ command: "post", target: "#7" }))).toBe("Post #7");
+    expect(jobName(job({ command: "build", target: "12" }))).toBe("Build #12");
+  });
+});
+
+describe("jobPurpose", () => {
+  it("says check lints the draft, changes no files and doesn't edit the issue", () => {
+    const line = jobPurpose("check");
+    expect(line).toMatch(/^Lints the draft/);
+    expect(line).toContain("changes no files");
+    expect(line).toContain("doesn't edit the issue");
+  });
+
+  it("says what each other command does and changes", () => {
+    expect(jobPurpose("draft")).toContain("writes a draft under .factory/packets/");
+    expect(jobPurpose("draft")).toContain("doesn't edit the issue");
+    expect(jobPurpose("revise")).toContain("Rewrites the draft from your comment");
+    expect(jobPurpose("revise")).toContain("doesn't edit the issue");
+    expect(jobPurpose("post")).toContain("GitHub issue");
+    expect(jobPurpose("build")).toContain("own worktree and branch");
+    expect(jobPurpose("build")).toContain("your checkout is not touched");
+  });
+});
+
+describe("jobModel", () => {
+  const init = {
+    type: "session",
+    event: { type: "system", subtype: "init", model: "claude-sonnet-5-5" },
+  };
+
+  it("takes the model given in the job's options first", () => {
+    expect(jobModel({ opts: { model: "opus" } }, [init])).toBe("opus");
+  });
+
+  it("reads the model from the session's system init event", () => {
+    const events = [{ type: "out", text: "hi" }, init];
+    expect(jobModel({ opts: {} }, events)).toBe("claude-sonnet-5-5");
+    expect(jobModel({}, events)).toBe("claude-sonnet-5-5");
+  });
+
+  it("is null with neither", () => {
+    expect(jobModel({ opts: {} }, [{ type: "out", text: "hi" }])).toBeNull();
+    expect(jobModel({}, [])).toBeNull();
   });
 });

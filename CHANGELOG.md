@@ -2,6 +2,11 @@
 
 ## 0.3.0 (unreleased)
 
+- The job view's header names the job: a breadcrumb (Bundles › bundle ›
+  part), a name such as "Check part 4" or "Build #12", one line saying what
+  that kind of job does and changes, a status chip with how long it has run,
+  the cost so far and the model (README.md "Web UI").
+
 - The job view opens on a Steps view: each tool call in plain words (`Read
   lib/packet.mjs`, `Searched "SECTION_ORDER" in lib`, `Ran pnpm test`),
   thinking, prose, printed lines, turn costs and the exit, each with its time

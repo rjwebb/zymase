@@ -525,6 +525,57 @@ a.job {
 .job-view header .buttons {
   margin-bottom: 0.5rem;
 }
+/* The job view's header: Bundles › bundle › part, the job's name, its purpose,
+   then a status chip, the cost so far and the model. */
+.crumbs {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.crumbs .sep {
+  padding: 0 0.15em;
+}
+.job-view header h2 {
+  margin: 0.2rem 0 0;
+}
+.job-view header .purpose,
+.job-view header .comment {
+  margin: 0.2rem 0;
+}
+.job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0.4rem 0;
+}
+.chip {
+  display: inline-block;
+  padding: 0.05em 0.6em;
+  border: 1px solid currentColor;
+  border-radius: 1em;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--muted);
+}
+.chip.running {
+  color: var(--accent);
+}
+.chip.waiting {
+  color: var(--wait);
+}
+.chip.done {
+  color: var(--ok);
+}
+.chip.done.failed {
+  color: var(--bad);
+}
+.chip.done.stopped {
+  color: var(--muted);
+}
+.job-meta .model {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
 .note {
   display: flex;
   align-items: baseline;

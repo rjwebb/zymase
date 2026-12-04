@@ -2,8 +2,10 @@
 /**
  * The sidebar's summary of each job, and the changes between two polls of
  * the job list that are worth a desktop notification. Pure, so it is tested
- * without a DOM.
+ * without a DOM. Also the job view's name, purpose line and model.
  */
+
+import { bundleTitle } from "./board.mjs";
 
 /**
  * A job as GET /api/jobs returns it (the fields used here).
@@ -21,6 +23,8 @@
  *   stopped?: boolean,
  *   terminal: string | null,
  *   cost: number,
+ *   opts?: Record<string, any>,
+ *   ref?: string | null,
  *   pending?: import("./answer.mjs").Pending | null,
  * }} Job
  */
@@ -67,6 +71,80 @@ export function jobStatus(job, now) {
  * @param {Pick<Job, "startedAt">} job
  */
 export const startedLabel = (job) => `started ${new Date(job.startedAt).toLocaleString()}`;
+
+/**
+ * A command as the verb that starts a job's name: Draft, Revise, Check, Post, Build.
+ * @param {string} command
+ */
+export const jobVerb = (command) => command.charAt(0).toUpperCase() + command.slice(1);
+
+/**
+ * How a job's part is named: "part 3" in a bundle of two or more parts, else
+ * its issue ("#12"); null when there is no part, or a lone part has no issue.
+ * @param {import("./work.mjs").Bundle} bundle
+ * @param {import("./work.mjs").Part | undefined} part
+ */
+export function partName(bundle, part) {
+  if (!part) return null;
+  if (bundle.parts.length >= 2) return `part ${part.part}`;
+  return part.issue != null ? `#${part.issue}` : null;
+}
+
+/**
+ * The job view's heading: "Check part 4", "Build #12", "Draft <bundle title>",
+ * or, with no bundle found, the verb and the target's file name or issue.
+ * Draft and revise name the whole bundle; the others the part they name
+ * (namesPart() in board.mjs), when one does.
+ * @param {Pick<Job, "command" | "target">} job
+ * @param {import("./work.mjs").Bundle} [bundle]
+ * @param {import("./work.mjs").Part} [part]
+ */
+export function jobName(job, bundle, part) {
+  const verb = jobVerb(job.command);
+  if (bundle) {
+    if (job.command === "draft" || job.command === "revise")
+      return `${verb} ${bundleTitle(bundle)}`;
+    const name = partName(bundle, part);
+    if (name) return `${verb} ${name}`;
+  }
+  const t = job.target;
+  if (/^#?\d+$/.test(t)) return `${verb} #${t.replace("#", "")}`;
+  return `${verb} ${t.split("/").pop() || t}`;
+}
+
+/** What each command does and what it changes, from README.md's commands. */
+const PURPOSES = {
+  draft:
+    "Reads the issue or idea and the code and writes a draft under .factory/packets/; it doesn't edit the issue.",
+  revise: "Rewrites the draft from your comment; it doesn't edit the issue.",
+  check: "Lints the draft against this checkout; it changes no files and doesn't edit the issue.",
+  post: "Writes the draft to its GitHub issue, or opens new ones.",
+  build:
+    "Works the issue in its own worktree and branch, runs the station's checks, and with post opens a PR; your checkout is not touched.",
+};
+
+/**
+ * One line saying what a kind of job does and what it will change.
+ * @param {string} command
+ */
+export const jobPurpose = (command) =>
+  /** @type {Record<string, string>} */ (PURPOSES)[command] ?? "";
+
+/**
+ * The model a job uses: the one given in its options, else the one the
+ * session's system init event reports; null when neither is known (claude's
+ * default model, before its session starts, or a job that runs none).
+ * @param {{ opts?: Record<string, any> }} job
+ * @param {any[]} events the job's events
+ * @returns {string | null}
+ */
+export function jobModel(job, events) {
+  if (job.opts?.model) return String(job.opts.model);
+  const init = events.find(
+    (e) => e?.type === "session" && e.event?.type === "system" && e.event.subtype === "init",
+  );
+  return init?.event.model ?? null;
+}
 
 /**
  * What all the jobs cost, in USD.
