@@ -23,8 +23,8 @@ pnpm add --save-dev --save-exact @rjwebb/zymase
 
 and run it as `pnpm exec zymase <subcommand>` from anywhere in the checkout; no
 package script is needed. The subcommands are `init`, `idea`, `draft`,
-`revise`, `check`, `post`, `build`, `archive`, `unarchive`, `backfill` and
-`ui`, and `pnpm exec zymase --help` lists them.
+`revise`, `check`, `post`, `build`, `archive`, `unarchive`, `backfill`,
+`doctor` and `ui`, and `pnpm exec zymase --help` lists them.
 
 Then set the repository up with
 
@@ -39,6 +39,22 @@ so (`left .factory/config.json: it exists; --force overwrites it`), and
 `--force` writes over it. It needs no package manager, calls no git or gh,
 and exits 1 outside a git checkout.
 
+Then check that the repository and this machine are ready for the station
+with
+
+```sh
+pnpm exec zymase doctor
+```
+
+which checks each item under "Requirements" before a `zymase build` run would
+find it partway through: the root `lint`, `typecheck` and `test` scripts, the
+package manager, `.factory/config.json` (a missing one passes, as the
+defaults), the issue template's sections and required flags, `gh auth status`
+and `gh repo view`, `claude` on PATH (looked up, not run), and whether `srt`
+can start the sandbox the checks run in. It prints one line per check to
+stdout, `✓ <name>`, or `✗ <name>: <what is wrong>` followed by what to do, and
+exits 1 when any check fails (or outside a git checkout), 0 otherwise.
+
 ### Upgrading from 0.1.0
 
 0.2.0 replaces the `factory` and `packet` commands with `zymase`, and keeps no
@@ -48,6 +64,8 @@ package scripts and other invocations to `pnpm exec zymase <subcommand>`. See
 [CHANGELOG.md](CHANGELOG.md).
 
 ### Requirements
+
+`zymase doctor` checks each of these but Node's version.
 
 - Node 24 or later.
 - pnpm, named by the root `package.json`'s `packageManager` field, a root

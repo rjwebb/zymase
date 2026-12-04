@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- A new `zymase doctor` checks that a repository and this machine are ready
+  for the station before a `zymase build` run finds out partway through: the
+  root `lint`, `typecheck` and `test` scripts, the package manager, the
+  station config, the issue template's sections, `gh`'s login and
+  repository, `claude` on PATH, and whether `srt` can start the sandbox. It
+  prints `✓ <name>` or `✗ <name>: <detail>` and what to do for each, and exits
+  1 when any check fails, 0 otherwise (README.md "Installing",
+  "Requirements").
+
 - A new `zymase init [--force]` sets a repository up for the station: it
   writes the factory issue template, `.github/ISSUE_TEMPLATE/factory.yml`,
   now generated from the packet's sections (`issueTemplate()` in

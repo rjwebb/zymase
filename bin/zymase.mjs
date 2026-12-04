@@ -4,6 +4,7 @@
  * The zymase command: one program with a subcommand for each job.
  *
  *   zymase init [--force]              write the issue template and a starter config (lib/init.mjs)
+ *   zymase doctor                      check the repository and machine are ready (lib/doctor.mjs)
  *   zymase idea [description]        write an idea down, or list the ideas (lib/packet-command.mjs)
  *   zymase draft <target>              draft a task packet (lib/packet-command.mjs)
  *   zymase revise <target> <comment>   revise a draft (issue, draft file or key) with a comment
@@ -30,6 +31,7 @@ import { archiveCommand } from "../lib/archive.mjs";
 import { backfillCommand } from "../lib/backfill.mjs";
 import { build } from "../lib/build.mjs";
 import { isBundleId } from "../lib/bundle.mjs";
+import { doctorCommand } from "../lib/doctor.mjs";
 import { initCommand } from "../lib/init.mjs";
 import { terminalIo } from "../lib/io.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
@@ -80,7 +82,8 @@ const program = new Command("zymase")
       "`post` posts every part of a split after asking, or with --yes. `zymase ui` serves a " +
       "local web app that runs the other subcommands, streams their output and takes answers " +
       "to their questions. `zymase init` writes the issue template and a starter station " +
-      "config (.factory/config.json) into a repository.",
+      "config (.factory/config.json) into a repository, and `zymase doctor` checks that the " +
+      "repository and this machine are ready for the station.",
   )
   .usage("<subcommand> [options]")
   .helpCommand(false)
@@ -326,6 +329,22 @@ program
   .option("--force", "overwrite the files that exist")
   .action((opts) => {
     process.exitCode = initCommand({ force: Boolean(opts.force) });
+  });
+program
+  .command("doctor")
+  .summary("check that the repository and this machine are ready for the station")
+  .description(
+    "Check, before a zymase build run finds out partway through, that the checkout this " +
+      "runs in has root lint, typecheck and test scripts, a package manager the station " +
+      "supports, a valid .factory/config.json (or none), and the factory issue template with " +
+      "the packet's sections; that gh is signed in and names the repository; that claude is " +
+      "on PATH; and that srt can start the sandbox the checks run in. Prints one line per " +
+      "check, ✓ <name> or ✗ <name>: <detail> followed by what to do, and exits 1 when any " +
+      "check fails (or outside a git checkout), 0 otherwise.",
+  )
+  .action(async () => {
+    // The sandbox check leaves srt's handles behind, so end the process here.
+    process.exit(await doctorCommand());
   });
 program
   .command("ui")
