@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` has no left sidebar any more: a bar across the top holds
+  `zymase`, Bundles, the notify button and a **Jobs** button, with the update
+  notice and errors under it, and the screen below takes the full width. The
+  Jobs button shows the waiting count and total cost, turns amber while a job
+  waits, and opens the job list (the same rows and "Clear finished") as a
+  dropdown that closes on choosing a job, Escape or a click outside it
+  (README.md "Web UI").
+
 - On the Bundles board, "+ New idea" is a button in the page header that
   opens a card-shaped form at the top of the Ideas column, in place of the
   New idea box above the board. It asks "What should change?" with a hint,

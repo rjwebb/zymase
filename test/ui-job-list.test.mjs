@@ -8,6 +8,7 @@ import {
   jobName,
   jobPurpose,
   jobStatus,
+  jobsHeading,
   jobVerb,
   notice,
   startedLabel,
@@ -75,6 +76,29 @@ describe("failed", () => {
 describe("totalCost", () => {
   it("adds every job's cost", () => {
     expect(totalCost([job({ cost: 1.5 }), job({ cost: 0.25 }), job({})])).toBe(1.75);
+  });
+});
+
+describe("jobsHeading", () => {
+  it("is Jobs with no jobs, or only finished ones that cost nothing", () => {
+    expect(jobsHeading([])).toBe("Jobs");
+    expect(jobsHeading([job({}), job({ id: "2" })])).toBe("Jobs");
+  });
+  it("counts the jobs waiting for an answer", () => {
+    const waiting = job({ state: "waiting", exitCode: null });
+    expect(jobsHeading([waiting, { ...waiting, id: "2" }, job({ id: "3" })])).toBe(
+      "Jobs (2 waiting)",
+    );
+  });
+  it("adds what the jobs cost", () => {
+    expect(jobsHeading([job({ cost: 0.25 })])).toBe("Jobs · $0.25");
+    const waiting = job({ state: "waiting", exitCode: null });
+    expect(
+      jobsHeading([
+        { ...waiting, cost: 0.5 },
+        { ...waiting, id: "2", cost: 1 },
+      ]),
+    ).toBe("Jobs (2 waiting) · $1.50");
   });
 });
 

@@ -14,22 +14,52 @@ body {
 }
 .layout {
   display: grid;
-  grid-template-columns: 18rem 1fr;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
 }
-.sidebar {
-  border-right: 1px solid var(--border);
-  padding: 1rem;
-  overflow-y: auto;
+/* The bar across the top: zymase, Bundles, the Jobs dropdown and the notify
+   button, with the update notice and errors on lines under them. */
+.topbar {
+  border-bottom: 1px solid var(--border);
+  padding: 0.5rem 1.5rem;
+  position: relative;
+  z-index: 10;
 }
-.sidebar h1 {
-  margin: 0 0 0.75rem;
+.topbar-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.topbar h1 {
+  margin: 0;
   font-size: 1.3rem;
 }
-.sidebar h2 {
-  font-size: 0.9rem;
-  margin: 1rem 0 0.5rem;
+.jobs-menu {
+  position: relative;
+}
+.jobs-trigger {
+  font-weight: 600;
+}
+.jobs-trigger.waiting {
+  border-color: var(--wait);
+  background: #d9770622;
+}
+.jobs-popover {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  width: 24rem;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 5rem);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  background: Canvas;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px #0004;
 }
 .main {
   padding: 1rem 1.5rem;
@@ -436,7 +466,7 @@ table.list tr.active {
   width: 100%;
   box-sizing: border-box;
 }
-/* A link that looks like a button: the sidebar's screens and jobs, "Open in Work". */
+/* A link that looks like a button: the top bar's Bundles, the Jobs dropdown's jobs, "Open in Work". */
 a.button {
   display: inline-block;
   border: 1px solid var(--border);
@@ -511,7 +541,7 @@ a.button.primary {
 }
 a.job {
   box-sizing: border-box;
-  /* lets a long command line shrink and end in an ellipsis rather than widen the sidebar */
+  /* lets a long command line shrink and end in an ellipsis rather than widen the Jobs dropdown */
   grid-template-columns: minmax(0, 1fr);
 }
 .job.failed {
@@ -853,6 +883,13 @@ button.waiting-tag:hover {
   border-left: 3px solid var(--accent);
   padding: 0.25rem 0.5rem;
   font-size: 0.9em;
+}
+.topbar .update {
+  margin: 0.5rem 0 0;
+}
+.jobs-popover .heading {
+  justify-content: flex-end;
+  margin-bottom: 0.4rem;
 }
 /* A bundle's part: its title line opens its draft, rendered as Markdown. */
 details.part-panel {
