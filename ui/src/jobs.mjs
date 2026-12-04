@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The sidebar's summary of each job, and the changes between two polls of
+ * The Jobs dropdown's summary of each job, and the changes between two polls of
  * the job list that are worth a desktop notification. Pure, so it is tested
  * without a DOM. Also the job view's name, purpose line and model.
  */
@@ -53,7 +53,7 @@ export function failed(job) {
 }
 
 /**
- * The sidebar's line for a job's state and time.
+ * The Jobs dropdown's line for a job's state and time.
  * @param {Job} job
  * @param {number} now
  */
@@ -151,6 +151,17 @@ export function jobModel(job, events) {
  * @param {Job[]} jobs
  */
 export const totalCost = (jobs) => jobs.reduce((sum, j) => sum + (j.cost || 0), 0);
+
+/**
+ * The Jobs dropdown's label: "Jobs", then " (2 waiting)" when any job waits
+ * for an answer and " · $1.50" when the jobs cost anything.
+ * @param {Job[]} jobs
+ */
+export function jobsHeading(jobs) {
+  const waiting = jobs.filter((j) => j.state === "waiting").length;
+  const spent = totalCost(jobs);
+  return `Jobs${waiting ? ` (${waiting} waiting)` : ""}${spent > 0 ? ` · $${spent.toFixed(2)}` : ""}`;
+}
 
 /**
  * The list with a job put in: in place of the job with the same id, or at the

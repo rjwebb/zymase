@@ -4,7 +4,7 @@ import { anyDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
 import { JobView } from "./JobView.jsx";
-import { failed, jobChanges, jobStatus, notice, totalCost, withJob } from "./jobs.mjs";
+import { failed, jobChanges, jobStatus, jobsHeading, notice, withJob } from "./jobs.mjs";
 import { parseRoute, routeHash } from "./route.mjs";
 import { pageTitle } from "./title.mjs";
 import { BundleView, Work } from "./Work.jsx";
@@ -38,8 +38,9 @@ function notify(changes) {
 }
 
 /**
- * The app: the job list in a sidebar, and one screen beside it. The screen is
- * the address bar's hash (route.mjs), so reloads, Back and links keep it.
+ * The app: a bar across the top, with Bundles and the Jobs dropdown, and one
+ * screen under it. The screen is the address bar's hash (route.mjs), so
+ * reloads, Back and links keep it.
  */
 export function App() {
   /** null until the first load */
@@ -59,6 +60,25 @@ export function App() {
   const [repo, setRepo] = useState(null);
   // The open bundle's title, from BundleView, for the page title, with the key it is for.
   const [bundleTitle, setBundleTitle] = useState({ key: null, title: "" });
+  // Whether the Jobs dropdown is open; Escape or a click outside it closes it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    const onPointer = (e) => {
+      if (!menuRef.current?.contains(e.target)) setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [menuOpen]);
 
   useEffect(
     () =>
@@ -180,27 +200,73 @@ export function App() {
 
   // Each job's id and state, so Bundles reloads the drafts and runs when a job waits or ends.
   const jobsVersion = list.map((j) => `${j.id}:${j.state}`).join(",");
-  const spent = totalCost(list);
   const finished = list.some((j) => j.state === "done");
   const now = Date.now();
 
   return (
     <div className="layout">
-      <nav className="sidebar">
-        <h1>zymase</h1>
-        <div className="nav">
-          <a
-            className={`button ${view?.screen === "bundles" || view?.screen === "bundle" ? "active" : ""}`}
-            href={routeHash({ screen: "bundles" })}
-          >
-            Bundles
-          </a>
+      <header className="topbar">
+        <div className="topbar-row">
+          <h1>zymase</h1>
+          <nav className="nav">
+            <a
+              className={`button ${view?.screen === "bundles" || view?.screen === "bundle" ? "active" : ""}`}
+              href={routeHash({ screen: "bundles" })}
+            >
+              Bundles
+            </a>
+          </nav>
+          <div className="jobs-menu" ref={menuRef}>
+            <button
+              type="button"
+              className={`jobs-trigger ${waiting ? "waiting" : ""}`}
+              aria-expanded={menuOpen}
+              aria-controls="jobs-popover"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              {jobsHeading(list)} <span aria-hidden="true">▾</span>
+            </button>
+            {menuOpen && (
+              <div className="jobs-popover" id="jobs-popover">
+                {finished && (
+                  <div className="heading">
+                    <button type="button" className="link small" onClick={clearFinished}>
+                      Clear finished
+                    </button>
+                  </div>
+                )}
+                <ul className="jobs">
+                  {sortJobs(list).map((job) => (
+                    <li key={job.id}>
+                      <a
+                        href={routeHash({ screen: "job", id: job.id })}
+                        onClick={() => setMenuOpen(false)}
+                        className={`button job ${job.state} ${failed(job) ? "failed" : ""} ${
+                          view?.screen === "job" && view.id === job.id ? "active" : ""
+                        }`}
+                      >
+                        <span className="cmd">{jobLabel(job)}</span>
+                        <span className="meta">
+                          <span>{jobStatus(job, now)}</span>
+                          {job.terminal && (
+                            <span className={`state ${job.terminal}`}>{job.terminal}</span>
+                          )}
+                          {job.cost > 0 && <span> ${job.cost.toFixed(2)}</span>}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                  {jobs && !list.length && <li className="muted">No jobs yet.</li>}
+                </ul>
+              </div>
+            )}
+          </div>
+          {permission === "default" && (
+            <button type="button" className="link small" onClick={askPermission}>
+              Notify me when a job waits or ends
+            </button>
+          )}
         </div>
-        {permission === "default" && (
-          <button type="button" className="link small" onClick={askPermission}>
-            Notify me when a job waits or ends
-          </button>
-        )}
         {restarted ? (
           <p className="update">
             zymase restarted with new code.{" "}
@@ -218,38 +284,7 @@ export function App() {
           )
         )}
         <ErrorNote message={error} onDismiss={() => setError("")} />
-        <div className="heading">
-          <h2>
-            Jobs{waiting ? ` (${waiting} waiting)` : ""}
-            {spent > 0 && <span className="muted"> · ${spent.toFixed(2)}</span>}
-          </h2>
-          {finished && (
-            <button type="button" className="link small" onClick={clearFinished}>
-              Clear finished
-            </button>
-          )}
-        </div>
-        <ul className="jobs">
-          {sortJobs(list).map((job) => (
-            <li key={job.id}>
-              <a
-                href={routeHash({ screen: "job", id: job.id })}
-                className={`button job ${job.state} ${failed(job) ? "failed" : ""} ${
-                  view?.screen === "job" && view.id === job.id ? "active" : ""
-                }`}
-              >
-                <span className="cmd">{jobLabel(job)}</span>
-                <span className="meta">
-                  <span>{jobStatus(job, now)}</span>
-                  {job.terminal && <span className={`state ${job.terminal}`}>{job.terminal}</span>}
-                  {job.cost > 0 && <span> ${job.cost.toFixed(2)}</span>}
-                </span>
-              </a>
-            </li>
-          ))}
-          {jobs && !list.length && <li className="muted">No jobs yet.</li>}
-        </ul>
-      </nav>
+      </header>
       <main className="main">
         {!view && <p className="muted">Loading…</p>}
         {view?.screen === "job" && (

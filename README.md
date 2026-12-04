@@ -720,7 +720,7 @@ itself: after a `git pull` (or any move of the checkout's HEAD) it runs
 `pnpm install --frozen-lockfile` if `package.json` or `pnpm-lock.yaml`
 changed, builds the web app aside (`ui/dist.<commit>/`), and restarts the
 server into the new code on the same port (`lib/ui-watch.mjs`).
-The restart waits until no job is running or waiting; the sidebar names the
+The restart waits until no job is running or waiting; the top bar names the
 commit it is waiting to start. Open pages reload by themselves, unless a
 draft has unsaved edits, when they offer a Reload button instead. A restart
 empties the job list. A failed install or build keeps the running server.
@@ -739,13 +739,24 @@ view. The Bundles screen was called Work: its old `#/work` link opens the
 list and `#/work/<key>` the bundle's view. With no address the app opens a
 job that is waiting for you, if there is one, and Bundles otherwise.
 
-- **Jobs** (the sidebar): jobs waiting for an answer first and highlighted,
+- **Jobs** (the top bar's dropdown): a bar across the top of the page holds
+  `zymase`, the Bundles link, the **Jobs** button, and "Notify me when a job
+  waits or ends" while the browser has not been asked; the `--watch` update
+  notice and any error show on lines under it. There is no side column: the
+  screen under the bar takes the page's full width. The Jobs button reads
+  `Jobs`, adds `(2 waiting)` when jobs wait for an answer and what the jobs
+  cost (`· $1.50`) when they cost anything, and turns amber while any job
+  waits. Clicking it opens the job list under it: jobs waiting for an answer
+  first and highlighted,
   then running ones, then finished ones, each with its command, target, state
   and time (`running 3m`, or `exit 0 · took 5m · 2m ago`); a build also shows
   its terminal state and cost, and a job that failed (a non-zero exit, or a
-  build at `ESCALATE` or `RETRYABLE_FAILURE`) has a red edge. The heading adds
-  up what the jobs cost, and "Clear finished" removes the ended jobs from the
-  list (`DELETE /api/jobs`). The page title names the screen and the
+  build at `ESCALATE` or `RETRYABLE_FAILURE`) has a red edge; the open job is
+  highlighted, and an empty list says "No jobs yet.". "Clear finished", there
+  when any job has ended, removes the ended jobs from the list (`DELETE
+  /api/jobs`). The list scrolls when it is longer than the window, and closes
+  when you choose a job (which opens it), press Escape, or click outside it.
+  The page title names the screen and the
   repository, `<screen> | zymase @ <owner/name>` (`Bundles`, a bundle's
   title, or a job's command line such as `zymase build 12`), with the
   checkout directory's name in place of GitHub's `owner/name` when gh cannot
@@ -797,7 +808,7 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   as for Ctrl-C; a stopped build writes no run record and leaves its worktree
   and branch, for `--force` to clear. "Run again" starts the same command with
   the same options once a job has ended, staying on this job's page while the
-  new one appears in the sidebar; "Copy command" copies the command
+  new one appears in the Jobs list; "Copy command" copies the command
   line that runs it at a terminal (`pnpm exec zymase build 12 --post`); "Open
   its bundle" opens its bundle's view (`#/bundle/<ref>`).
 - **Questions**: a waiting question is shown at the bottom of the log, after
@@ -1024,7 +1035,7 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   repairs, with the button saying "Build and open a PR" or "Build locally". Starting a job leaves you where
   you are, even a draft or revise that may ask a question: the action's form
   closes (it stays open, with the error, if the job could not start), and the
-  job appears in the sidebar's Jobs list as soon as the server accepts it,
+  job appears in the Jobs list as soon as the server accepts it,
   when the form closes rather than at the list's next refresh, marked when it
   waits for you.
   A bundle that is not archived, with an ID or an issue as its idea, has
