@@ -620,7 +620,13 @@ A draft whose session cannot be resumed is drafted again with
 escalate, and warn about sections a session cannot act on alone: a Why with
 no file, a Scope with no path in backticks (which the station escalates
 without a session), a Reproduction or Validation with no command in
-backticks, Non-goals of "none", No-op rules with no condition. `post` refuses
+backticks, Non-goals of "none", No-op rules with no condition. `check` also
+warns when the repository has no factory issue template,
+`.github/ISSUE_TEMPLATE/factory.yml` (`zymase init` writes it), or when the
+template's sections differ from the packet's: a section missing, extra or out
+of order, or required when it should be optional or the reverse, each named
+(`zymase init --force` rewrites it). Neither warning changes `check`'s exit
+code. `post` refuses
 a packet with an empty section, then replaces the issue's title and body
 (GitHub keeps the earlier text in the edit history) or opens a new issue, and
 labels it `factory`. When it opens an issue, it writes the issue's number into

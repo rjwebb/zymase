@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase check` now warns when the repository's issue template,
+  `.github/ISSUE_TEMPLATE/factory.yml`, has drifted from the packet's
+  sections, naming each missing, extra or misordered section and any whose
+  required flag differs (`zymase init --force` rewrites it), and when the
+  template is missing (`zymase init` writes it). Neither warning changes the
+  exit code (README.md "Writing task packets").
+
 - `zymase build` now starts every run with `zymase doctor`'s checks, the
   sandbox start included, and stops on any failure: it writes each failed
   check to stderr as `zymase build: <name>: <detail>` with its fix and exits
