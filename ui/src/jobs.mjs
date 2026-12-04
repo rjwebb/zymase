@@ -21,6 +21,7 @@
  *   stopped?: boolean,
  *   terminal: string | null,
  *   cost: number,
+ *   pending?: import("./answer.mjs").Pending | null,
  * }} Job
  */
 

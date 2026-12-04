@@ -268,6 +268,7 @@ export function App() {
             jobsVersion={jobsVersion}
             jobs={list}
             onStart={startJob}
+            onJobsChanged={refresh}
           />
         )}
         {view?.screen === "bundle" && (

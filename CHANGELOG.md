@@ -2,6 +2,19 @@
 
 ## 0.3.0 (unreleased)
 
+- On the Bundles board, a waiting job's questions open in a drawer over the
+  board instead of the job screen: from the card's new "Answer n questions"
+  button, the side panel's "Answer n questions" (was "Answer", which opened
+  the job) and the header's "n waiting on you", now a button that opens the
+  job that has waited longest. The drawer names the job, its bundle, part,
+  issue, how long it has waited and its cost; gives each question a text box
+  and buttons for its `(a)`/`1.` or yes/no choices, which put the label at
+  the start of the box and keep any comment; shows a confirm's Yes and No;
+  lists Claude's recent steps, collapsed; and has "Send answers and
+  continue", "Later" and "Stop job" (with a second click). The side panel's
+  status link and job list still open the job screen (README.md "Answer
+  drawer", "Bundles").
+
 - `GET /api/jobs` now gives each job `waitingSince`: when it began waiting
   for answers (ms), or null when it is not waiting. It goes back to null
   once the job is answered or stopped (README.md "Web UI", the API table).
