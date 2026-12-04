@@ -861,8 +861,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   issue. The page header has "Bundles", "n waiting on you" (the jobs
   waiting for answers, when there are any; clicking it opens the answer
   drawer on the job that has waited longest), "Refresh from GitHub",
-  "Merged" (a link to the Merged screen) and "+ New idea". That button opens a card-shaped form at the top of the Ideas
-  column (the top row shows while it is open, even with no other cards)
+  "Merged" (a link to the Merged screen) and "+ New idea". That button opens a form in
+  a modal over the board (focus moves into it; Esc or Cancel closes it)
   which adds a local idea to `.factory/ideas/`, as `zymase idea "..."` does.
   It asks "What should change?", with a hint to write it as you would tell a
   colleague: what is wrong or missing, and why it matters. Images picked in

@@ -377,7 +377,8 @@ div.step,
   margin: 0;
 }
 .questions label,
-.new-job label {
+.new-job label,
+.new-idea-dialog label {
   display: grid;
   gap: 0.25rem;
 }
@@ -386,7 +387,8 @@ div.step,
   gap: 0.75rem;
   max-width: 40rem;
 }
-.new-job label.check {
+.new-job label.check,
+.new-idea-dialog label.check {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -722,22 +724,6 @@ button.waiting-tag:hover {
 .card.waiting {
   border: 2px solid var(--wait);
 }
-/* The "+ New idea" form, a card at the top of the Ideas column. */
-.card.new-idea-card {
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-  cursor: default;
-}
-.new-idea-card textarea {
-  width: 100%;
-  box-sizing: border-box;
-}
-.new-idea-card p {
-  margin: 0;
-}
 .card.blocked {
   border-style: dashed;
   opacity: 0.55;
@@ -1005,13 +991,15 @@ dialog.edit-dialog textarea {
 }
 
 /* A board card's step confirm dialog: what the step does, its estimate and options. */
-dialog.step-dialog {
+dialog.step-dialog,
+dialog.new-idea-dialog {
   width: min(34rem, 90vw);
   padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 6px;
 }
-dialog.step-dialog::backdrop {
+dialog.step-dialog::backdrop,
+dialog.new-idea-dialog::backdrop {
   background: #0006;
 }
 dialog.step-dialog form {
@@ -1024,6 +1012,20 @@ dialog.step-dialog h3 {
 dialog.step-dialog .step-does {
   margin: 0 0 0.5rem;
   padding-left: 1.25rem;
+}
+
+/* The "+ New idea" form, a modal over the board. */
+dialog.new-idea-dialog form {
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+dialog.new-idea-dialog textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.new-idea-dialog p {
+  margin: 0;
 }
 
 /* An idea's or a draft's images: thumbnails, each with Remove, and "Add images". */
