@@ -139,6 +139,14 @@ The station works on the repository it runs in (the nearest directory above
 the current one holding `.git`, and its name from `gh repo view`), with the
 station config above.
 
+Every run starts with `zymase doctor`'s checks (`doctorChecks()` in
+`lib/doctor.mjs`; see "Installing"), all of them, the sandbox start
+included. When any fails, `zymase build` writes each failed check to stderr
+as `zymase build: <name>: <detail>` with what to do, writes nothing to
+stdout, and exits 1 before any `gh repo view`, worktree, run directory or
+file written in the repository. Step 2's sandbox start still runs, and a
+machine that cannot sandbox there still ends the run as `RETRYABLE_FAILURE`.
+
 The station also detects the repository's package manager
 (`detectPackageManager()` in `lib/package-manager.mjs`) from the root
 `package.json`'s `packageManager` field (the name before `@`) and which of

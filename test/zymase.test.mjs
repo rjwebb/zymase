@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { issueTemplate } from "../lib/factory.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -520,5 +521,81 @@ describe("zymase doctor", () => {
     expect(r.stdout).toMatch(/^✓ package manager$/m);
     expect(r.stdout).toMatch(/^✓ gh$/m);
     expect(r.stdout).toMatch(/^✓ claude$/m);
+  });
+});
+
+describe("zymase build's readiness checks", () => {
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
+  /** @type {string[]} */
+  const made = [];
+  afterAll(() => {
+    for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("exits 1 naming a missing test script, before any worktree or run directory", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-build-checks-"));
+    made.push(dir);
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(path.join(root, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        name: "fixture",
+        packageManager: "pnpm@10.0.0",
+        scripts: { lint: "true", typecheck: "true" },
+      }),
+    );
+    writeFileSync(path.join(root, ".github", "ISSUE_TEMPLATE", "factory.yml"), issueTemplate());
+    writeFileSync(path.join(bin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const packet = [
+      ["What happens", "x"],
+      ["Why", "x"],
+      ["Suggested fix", "x"],
+      ["Scope", "`lib/x.mjs`"],
+      ["Non-goals", "x"],
+      ["Reproduction", "x"],
+      ["Validation", "x"],
+      ["No-op rules", "x"],
+      ["Found by", "x"],
+    ]
+      .map(([k, v]) => `### ${k}\n\n${v}\n`)
+      .join("\n");
+    writeFileSync(
+      path.join(dir, "issue.json"),
+      JSON.stringify({
+        number: 12,
+        title: "x",
+        state: "OPEN",
+        labels: [],
+        body: packet,
+        comments: [],
+      }),
+    );
+    writeFileSync(
+      path.join(bin, "gh"),
+      [
+        "#!/bin/sh",
+        `if [ "$1" = auth ]; then exit 0; fi`,
+        `if [ "$1" = repo ]; then echo '{"nameWithOwner":"o/r"}'; exit 0; fi`,
+        `if [ "$1" = issue ] && [ "$2" = view ]; then cat "${path.join(dir, "issue.json")}"; exit 0; fi`,
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const r = spawnSync(process.execPath, [script, "build", "12"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, TMPDIR: tmpdir() },
+      timeout: 30_000,
+    });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toMatch(/^zymase build: package\.json scripts: .*\btest\b/m);
+    expect(r.stdout).toBe("");
+    expect(existsSync(path.join(root, ".claude", "worktrees"))).toBe(false);
+    expect(existsSync(path.join(root, ".factory", "runs"))).toBe(false);
   });
 });
