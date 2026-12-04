@@ -95,6 +95,15 @@ const program = new Command("zymase")
     "\nRun zymase <subcommand> --help for a subcommand's arguments and options.",
   );
 const modelOption = () => new Option("--model <name>", "the model to pass through to claude");
+/** The claude CLI's --effort levels; commander refuses any other with exit 2. */
+const effortOption = () =>
+  new Option("--effort <level>", "the effort level to pass through to claude").choices([
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
 const budgetOption = () =>
   new Option("--budget <usd>", "the session's spending cap in USD, per round")
     .default("2")
@@ -144,6 +153,7 @@ program
     'an issue number (123 or #123), an idea file, or a "description" of a new issue',
   )
   .addOption(modelOption())
+  .addOption(effortOption())
   .addOption(budgetOption())
   .option("--force", "overwrite an existing draft")
   .addOption(askOption())
@@ -170,6 +180,7 @@ program
   )
   .addArgument(new Argument("<comment>", "the comment, in quotes").argParser(parseComment))
   .addOption(modelOption())
+  .addOption(effortOption())
   .addOption(budgetOption())
   .addOption(askOption())
   .action((target, comment, opts) =>
@@ -242,6 +253,7 @@ program
     "remove this issue's earlier worktree and branch, and with --post close its earlier PR, before running",
   )
   .option("--model <m>", "the model to pass through to claude")
+  .addOption(effortOption())
   .addOption(
     new Option("--budget <usd>", "the run's spending cap in USD, across every session turn")
       .default("5")

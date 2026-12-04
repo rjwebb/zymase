@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase draft`, `revise` and `build` take `--effort <level>` (low, medium,
+  high, xhigh or max), passed through to claude's `--effort`; any other level
+  is refused with exit 2, and without it claude's default applies. In
+  `zymase ui`, the Draft…, Draft again…, Revise… and Build… forms have an
+  effort dropdown under "Options" beside the model; "default effort" sends
+  none, the server refuses any other level, and "Copy command" includes
+  `--effort` (README.md "zymase build", "Web UI").
+
 - In `zymase ui`, the model under "Options" in the Draft…, Draft again…,
   Revise… and Build… forms is a dropdown of the claude CLI's aliases
   (default model, fable, opus, sonnet, haiku) in place of a text box.

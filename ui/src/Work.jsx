@@ -266,8 +266,8 @@ function IdeaCell({ idea, href }) {
 }
 
 /**
- * A form's option fields (ui/src/options.mjs): ticks first, then model (a
- * dropdown of the field's choices), budget and repairs under "Options".
+ * A form's option fields (ui/src/options.mjs): ticks first, then model and
+ * effort (dropdowns of the field's choices), budget and repairs under "Options".
  * `extra` adds to a tick's label.
  */
 function OptionFields({ fields, values, setValues, extra = {} }) {
@@ -426,7 +426,7 @@ function PostConfirm({ part, dirty, onPost, onCancel }) {
 
 /**
  * Build's options: post, force (after an earlier run), and model,
- * budget and repairs under "Options". An earlier run is the part's `run`, or
+ * effort, budget and repairs under "Options". An earlier run is the part's `run`, or
  * a worktree or branch the server says a run of `issue` left: a run that
  * stopped before writing its result leaves those but no `run`, and build
  * will not start over them without force.

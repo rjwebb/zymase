@@ -31,17 +31,44 @@ export const MODELS = [
   { value: "haiku", label: "haiku" },
 ];
 
+/**
+ * The effort field's choices: the claude CLI's effort levels, which `--effort`
+ * and the server take and no others, and "" for claude's default effort
+ * (jobOpts sends no effort for it).
+ * @type {Choice[]}
+ */
+export const EFFORTS = [
+  { value: "", label: "default effort" },
+  { value: "low", label: "low" },
+  { value: "medium", label: "medium" },
+  { value: "high", label: "high" },
+  { value: "xhigh", label: "xhigh" },
+  { value: "max", label: "max" },
+];
+
+/** @type {Field} */
+const effortField = {
+  name: "effort",
+  label: "effort",
+  kind: "select",
+  value: "",
+  choices: EFFORTS,
+  more: true,
+};
+
 /** @type {Record<Command, Field[]>} */
 export const FIELDS = {
   draft: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
     { name: "force", label: "overwrite an existing draft", kind: "bool", value: false },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
+    effortField,
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
   ],
   revise: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
+    effortField,
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
   ],
   check: [],
@@ -62,6 +89,7 @@ export const FIELDS = {
       value: false,
     },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
+    effortField,
     { name: "budget", label: "budget (USD, across the run)", kind: "text", value: "5", more: true },
     {
       name: "repairs",
@@ -99,8 +127,8 @@ export const initialValues = (fields) => Object.fromEntries(fields.map((f) => [f
 
 /**
  * The `opts` to send for the form's values: only the fields shown here, with
- * an empty model dropped (the server's default) and budget and repairs left
- * as strings for the server to check; Draft again adds force.
+ * an empty model or effort dropped (claude's default) and budget and repairs
+ * left as strings for the server to check; Draft again adds force.
  * @param {Command} command
  * @param {Record<string, string | boolean>} values
  * @param {Context} [context]
@@ -111,7 +139,7 @@ export function jobOpts(command, values, context = {}) {
   const opts = {};
   for (const f of workFields(command, context)) {
     const value = values[f.name] ?? f.value;
-    if (f.name === "model" && String(value).trim() === "") continue;
+    if ((f.name === "model" || f.name === "effort") && String(value).trim() === "") continue;
     opts[f.name] = value;
   }
   if (command === "draft") opts.force = Boolean(context.again);

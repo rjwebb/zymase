@@ -65,6 +65,21 @@ describe("the zymase command", () => {
     for (const o of ["--post", "--force", "--budget", "--repairs"]) expect(r.stdout).toContain(o);
   });
 
+  it.each([["build"], ["draft"], ["revise"]])("lists %s's --effort", (sub) => {
+    const r = cli(sub, "--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("--effort");
+  });
+
+  it.each([[["build", "1"]], [["draft", "12"]], [["revise", "12", "a comment"]]])(
+    "rejects %j --effort huge with exit 2",
+    (args) => {
+      const r = cli(...args, "--effort", "huge");
+      expect(r.status).toBe(2);
+      expect(r.stdout).toBe("");
+    },
+  );
+
   it("lists the ui subcommand", () => {
     const r = cli("--help");
     expect(r.status).toBe(0);
