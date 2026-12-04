@@ -852,7 +852,24 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   Blocked by names) and offers "Build #n instead" in place of Start, which
   shows the build of #n, through its card when #n is on the board, so a
   blocker blocked in turn by an open issue is refused in turn, with its own
-  "Build #m instead". A part's PR is the newest one (highest number)
+  "Build #m instead".
+
+  A card can also be dragged to the next column to start that column's
+  step, within its own row (the top row or its swimlane): an idea dropped on
+  Drafting drafts it, and a posted part dropped on Building builds that one
+  part's issue (a drag never builds a whole bundle). While a card is
+  dragged, only the cell it may be dropped on is highlighted; every other
+  move is refused and the card snaps back, a card already in Building
+  dropped on Building included (only the side panel's "Build…" rebuilds
+  it). A drop opens the same confirm dialog before anything runs, and moves
+  nothing itself: "Cancel, put it back" leaves the card where it was, and
+  once the job starts the card moves with the board's next reload. A
+  blocked part dropped on Building gets the dialog's refusal ("blocked by
+  #n, which isn't merged yet") and stays in Posted, with "Build #n instead"
+  on offer. Dragging is by mouse only; the side panel's button is the
+  keyboard path.
+
+  A part's PR is the newest one (highest number)
   from its run's branch; else, in a bundle with an ID, one the ID joins (the
   part's issue's first, and any for a bundle of one part); else the newest
   from a `factory/<issue>-` branch,

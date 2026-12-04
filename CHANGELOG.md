@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- On the Bundles board, a card can be dragged to the next column within its
+  own row: an idea dropped on Drafting, or a posted part dropped on Building
+  (that one part, never a whole bundle), opens the step's confirm dialog
+  before anything runs. Only the allowed cell is highlighted; every other
+  move, a Building card dropped on Building included, snaps back, and
+  "Cancel, put it back" leaves the card where it was. A blocked part
+  dropped on Building gets the dialog's refusal and its "Build #n instead"
+  (README.md "Bundles").
+
 - On the Bundles board, the side panel's "Draft…", "Post…" and "Build…"
   buttons open a confirm dialog in place of the inline forms. It says what
   the step will do, roughly how long it takes and what it costs (the median

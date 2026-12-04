@@ -15,6 +15,7 @@ import {
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
+  dropStep,
   nextAction,
   stepPlan,
   waitingCount,
@@ -1099,6 +1100,8 @@ function SourceErrors({ sources, error, setError }) {
  * The Bundles screen: a board (board.mjs) with a column per stage, a top row
  * of the ideas, drafts and one-part bundles, and a row per bundle of two or
  * more parts once one is posted. Clicking a card opens it in a side panel;
+ * dragging an idea to Drafting or a posted part to Building, within its own
+ * row, opens that step's confirm dialog (any other drop snaps back);
  * jobs start through `onStart`. A new idea opens in its view (`onAdded`).
  */
 export function Work({ onAdded, jobsVersion, jobs, onStart }) {
@@ -1108,6 +1111,9 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
     window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
   }, [collapsed]);
   const [selected, setSelected] = useState(null);
+  // The key of the card being dragged, and of the card dropped whose step's dialog is open.
+  const [dragged, setDragged] = useState(null);
+  const [dropped, setDropped] = useState(null);
 
   const all = sources ? bundles(sources) : [];
   const open = Object.keys(sources?.ideas.issueTimes ?? {}).map(Number);
@@ -1117,6 +1123,8 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
     COLUMNS.flatMap((c) => cells[c].cards),
   );
   const card = cards.find((c) => c.key === selected) ?? null;
+  const droppedCard = cards.find((c) => c.key === dropped) ?? null;
+  const drag = { dragged, onDrag: setDragged, onDrop: setDropped };
   const toggleRow = (key) =>
     setCollapsed(
       collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
@@ -1148,7 +1156,9 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
               </div>
             ))}
           </div>
-          {topCount > 0 && <BoardCells cells={top} selected={selected} onSelect={select} />}
+          {topCount > 0 && (
+            <BoardCells cells={top} selected={selected} onSelect={select} {...drag} />
+          )}
           {rows.map((row) => {
             const shut = collapsed.includes(row.key);
             return (
@@ -1171,7 +1181,9 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
                     Open
                   </a>
                 </div>
-                {!shut && <BoardCells cells={row.cells} selected={selected} onSelect={select} />}
+                {!shut && (
+                  <BoardCells cells={row.cells} selected={selected} onSelect={select} {...drag} />
+                )}
               </div>
             );
           })}
@@ -1187,26 +1199,70 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
           />
         )}
       </div>
+      {droppedCard && (
+        <StepDialog
+          key={droppedCard.key}
+          card={droppedCard}
+          cards={cards}
+          jobs={jobs ?? []}
+          onStart={onStart}
+          onClose={() => setDropped(null)}
+        />
+      )}
     </section>
   );
 }
 
-/** One row of the board: a cell per column, each with its cards and Merged's "+n more". */
-function BoardCells({ cells, selected, onSelect }) {
+/**
+ * One row of the board: a cell per column, each with its cards and Merged's
+ * "+n more". A cell is a drop target only for the card being dragged
+ * (`dragged`) when it is in this row and dropStep allows the move; any other
+ * drop is refused and the browser snaps the card back. A drop calls `onDrop`
+ * with the card's key and moves nothing: the card's column follows from the
+ * board's data.
+ */
+function BoardCells({ cells, selected, onSelect, dragged, onDrag, onDrop }) {
+  const [over, setOver] = useState(null);
+  const moving =
+    dragged == null
+      ? null
+      : (COLUMNS.flatMap((c) => cells[c].cards).find((card) => card.key === dragged) ?? null);
+  const allowed = (c) => moving != null && dropStep(moving, c) != null;
   return (
     <div className="board-row">
       {COLUMNS.map((c) => (
-        <div key={c} className="board-cell">
+        <section
+          key={c}
+          aria-label={COLUMN_TITLES[c]}
+          className={`board-cell ${over === c && allowed(c) ? "drop-target" : ""}`}
+          onDragOver={(e) => {
+            if (!allowed(c)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            setOver(c);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setOver((o) => (o === c ? null : o));
+          }}
+          onDrop={(e) => {
+            setOver(null);
+            if (!allowed(c)) return;
+            e.preventDefault();
+            onDrag(null);
+            onDrop(moving.key);
+          }}
+        >
           {cells[c].cards.map((card) => (
             <BoardCard
               key={card.key}
               card={card}
               selected={selected === card.key}
               onSelect={() => onSelect(card.key)}
+              onDrag={onDrag}
             />
           ))}
           {cells[c].more > 0 && <p className="muted small more">+{cells[c].more} more</p>}
-        </div>
+        </section>
       ))}
     </div>
   );
@@ -1220,8 +1276,12 @@ const cardTitle = (card) =>
 /** "blocked by #1, #2". */
 const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).join(", ")}`;
 
-/** A card: its title and #n once posted; amber while a job waits, dashed and grey while blocked. */
-function BoardCard({ card, selected, onSelect }) {
+/**
+ * A card: its title and #n once posted; amber while a job waits, dashed and
+ * grey while blocked. Draggable: `onDrag` gets its key when a drag starts and
+ * null when it ends.
+ */
+function BoardCard({ card, selected, onSelect, onDrag }) {
   const classes = [
     "card",
     card.waiting && "waiting",
@@ -1229,7 +1289,19 @@ function BoardCard({ card, selected, onSelect }) {
     selected && "selected",
   ].filter(Boolean);
   return (
-    <button type="button" className={classes.join(" ")} aria-pressed={selected} onClick={onSelect}>
+    <button
+      type="button"
+      className={classes.join(" ")}
+      aria-pressed={selected}
+      onClick={onSelect}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", card.key);
+        e.dataTransfer.effectAllowed = "move";
+        onDrag(card.key);
+      }}
+      onDragEnd={() => onDrag(null)}
+    >
       <span className="card-title">{cardTitle(card)}</span>
       {card.part?.issue != null && <span className="muted small"> #{card.part.issue}</span>}
       {card.blockedBy.length > 0 && <span className="small blocked-note">{blockedText(card)}</span>}
