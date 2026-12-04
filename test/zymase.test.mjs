@@ -76,6 +76,16 @@ describe("the zymase command", () => {
     expect(r.stdout).toMatch(/^ +idea\b.*\S {2,}\S/m);
   });
 
+  it("lists the init subcommand and its --force", () => {
+    const r = cli("--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^ +init\b.*\S {2,}\S/m);
+    const sub = cli("init", "--help");
+    expect(sub.status).toBe(0);
+    expect(sub.stdout).toContain("Usage: zymase init");
+    expect(sub.stdout).toContain("--force");
+  });
+
   it("lists idea's options", () => {
     const r = cli("idea", "--help");
     expect(r.status).toBe(0);
@@ -392,5 +402,80 @@ describe("zymase archive and unarchive", () => {
     const r = c.run("archive", "not-a-target");
     expect(r.status).toBe(2);
     expect(c.ghCalls()).toEqual([]);
+  });
+});
+
+describe("zymase init", () => {
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
+  const TEMPLATE = ".github/ISSUE_TEMPLATE/factory.yml";
+  const CONFIG = ".factory/config.json";
+  /** @type {string[]} */
+  const made = [];
+  afterAll(() => {
+    for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  });
+  /** @param {string} cwd @param {string[]} args */
+  const init = (cwd, ...args) =>
+    spawnSync(process.execPath, [script, "init", ...args], {
+      cwd,
+      encoding: "utf8",
+      env: { PATH: "" },
+      timeout: 10_000,
+    });
+  /** An empty checkout in a temporary directory; init runs in it with an empty PATH. */
+  const checkout = () => {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-init-"));
+    made.push(root);
+    mkdirSync(path.join(root, ".git"));
+    /** @param {string[]} args */
+    const run = (...args) => init(root, ...args);
+    const read = (/** @type {string} */ file) => readFileSync(path.join(root, file), "utf8");
+    return { root, run, read };
+  };
+
+  it("writes the issue template and a starter config into an empty checkout", () => {
+    const c = checkout();
+    const r = c.run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.read(TEMPLATE)).toBe(readFileSync(path.join(repoRoot, TEMPLATE), "utf8"));
+    expect(JSON.parse(c.read(CONFIG))).toEqual({
+      escalate: [],
+      denyRead: [],
+      checks: [],
+      skipCommands: [],
+      operatorSteps: null,
+      rules: null,
+    });
+    expect(r.stdout).toBe(`wrote ${TEMPLATE}\nwrote ${CONFIG}\n`);
+  });
+
+  it("leaves files that exist without --force, and rewrites them with it", () => {
+    const c = checkout();
+    expect(c.run().status).toBe(0);
+    const edited = '{ "checks": [] }\n';
+    writeFileSync(path.join(c.root, CONFIG), edited);
+    const template = c.read(TEMPLATE);
+    const again = c.run();
+    expect(again.status, again.stderr).toBe(0);
+    expect(c.read(CONFIG)).toBe(edited);
+    expect(c.read(TEMPLATE)).toBe(template);
+    expect(again.stdout).toBe(
+      `left ${TEMPLATE}: it exists; --force overwrites it\n` +
+        `left ${CONFIG}: it exists; --force overwrites it\n`,
+    );
+    const forced = c.run("--force");
+    expect(forced.status, forced.stderr).toBe(0);
+    expect(c.read(CONFIG)).not.toBe(edited);
+    expect(JSON.parse(c.read(CONFIG)).rules).toBeNull();
+    expect(forced.stdout).toBe(`wrote ${TEMPLATE}\nwrote ${CONFIG}\n`);
+  });
+
+  it("exits 1 outside a checkout and writes nothing", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-init-none-"));
+    made.push(dir);
+    const r = init(dir);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("not in a git checkout");
+    expect(readdirSync(dir)).toEqual([]);
   });
 });

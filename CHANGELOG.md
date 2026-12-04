@@ -2,6 +2,16 @@
 
 ## 0.3.0 (unreleased)
 
+- A new `zymase init [--force]` sets a repository up for the station: it
+  writes the factory issue template, `.github/ISSUE_TEMPLATE/factory.yml`,
+  now generated from the packet's sections (`issueTemplate()` in
+  `lib/factory.mjs`), and a starter `.factory/config.json` with every field at
+  its default. A file that exists is left as it is unless `--force` is given,
+  and it prints one line per file. It needs no package manager, calls no git
+  or gh, and exits 1 outside a git checkout (README.md "Installing",
+  "Station config"; DECISIONS.md "The issue template ships with the
+  station").
+
 - In the web UI a job you start appears in the sidebar's Jobs list as soon
   as the server accepts it, when the action's form closes, not a second or
   more later at the list's next refresh, which waited while the job's first

@@ -3,7 +3,8 @@
 /**
  * The zymase command: one program with a subcommand for each job.
  *
- *   zymase idea [description]          write an idea down, or list the ideas (lib/packet-command.mjs)
+ *   zymase init [--force]              write the issue template and a starter config (lib/init.mjs)
+ *   zymase idea [description]        write an idea down, or list the ideas (lib/packet-command.mjs)
  *   zymase draft <target>              draft a task packet (lib/packet-command.mjs)
  *   zymase revise <target> <comment>   revise a draft (issue, draft file or key) with a comment
  *   zymase check <target>              lint an issue's packet or a draft file
@@ -29,6 +30,7 @@ import { archiveCommand } from "../lib/archive.mjs";
 import { backfillCommand } from "../lib/backfill.mjs";
 import { build } from "../lib/build.mjs";
 import { isBundleId } from "../lib/bundle.mjs";
+import { initCommand } from "../lib/init.mjs";
 import { terminalIo } from "../lib/io.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
@@ -77,7 +79,8 @@ const program = new Command("zymase")
       "independent changes is split into one packet per change (part n in <key>-<n>.md), and " +
       "`post` posts every part of a split after asking, or with --yes. `zymase ui` serves a " +
       "local web app that runs the other subcommands, streams their output and takes answers " +
-      "to their questions.",
+      "to their questions. `zymase init` writes the issue template and a starter station " +
+      "config (.factory/config.json) into a repository.",
   )
   .usage("<subcommand> [options]")
   .helpCommand(false)
@@ -309,6 +312,20 @@ program
   .option("--dry-run", "say what it would stamp and list, and write nothing")
   .action((opts) => {
     process.exitCode = backfillCommand({ dryRun: Boolean(opts.dryRun) });
+  });
+program
+  .command("init")
+  .summary("write the factory issue template and a starter station config")
+  .description(
+    "Set up the checkout this runs in for the station: write the factory issue template " +
+      "(.github/ISSUE_TEMPLATE/factory.yml), made from the packet's sections, and a starter " +
+      "station config (.factory/config.json) with every field at its default. A file that " +
+      "exists is left as it is unless --force is given. Prints one line per file. Needs no " +
+      "package manager and calls no git or gh; exits 1 outside a git checkout.",
+  )
+  .option("--force", "overwrite the files that exist")
+  .action((opts) => {
+    process.exitCode = initCommand({ force: Boolean(opts.force) });
   });
 program
   .command("ui")
