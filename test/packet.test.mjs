@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { bundleLine, createBundle, readBundle } from "../lib/bundle.mjs";
 import {
+  issueTemplate,
   READ_DENIALS,
   REQUIRED_SECTIONS,
   readDenials,
@@ -850,5 +851,90 @@ describe("local images", () => {
     expect(localImagesAllowed("12.md")).toBe(false);
     expect(localImagesAllowed("/r/.factory/packets/add-a-dark-mode.md")).toBe(true);
     expect(localImagesAllowed("/r/.factory/ideas/add-a-dark-mode.md")).toBe(true);
+  });
+});
+
+describe("check against the repository's issue template", () => {
+  const script = path.join(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
+    "bin",
+    "zymase.mjs",
+  );
+  /** @type {string[]} */
+  const dirs = [];
+  afterAll(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  });
+  /**
+   * Runs `zymase check a.md` on a complete draft in a temp pnpm checkout whose
+   * issue template is `template`, or which has none when it is null.
+   * @param {string | null} template
+   */
+  const checkWith = (template) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-template-"));
+    dirs.push(dir);
+    mkdirSync(path.join(dir, ".git"), { recursive: true });
+    writeFileSync(path.join(dir, "package.json"), '{ "packageManager": "pnpm@9.0.0" }\n');
+    if (template !== null) {
+      mkdirSync(path.join(dir, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+      writeFileSync(path.join(dir, ".github", "ISSUE_TEMPLATE", "factory.yml"), template);
+    }
+    writeFileSync(path.join(dir, "a.md"), renderDraft({ title: "One", sections: good }));
+    return spawnSync(process.execPath, [script, "check", "a.md"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { PATH: "" },
+      timeout: 10_000,
+    });
+  };
+  const fields = () => issueTemplate().split("  - type: textarea");
+  const warningsIn = (/** @type {string} */ stdout) =>
+    stdout.split("\n").filter((line) => line.includes("issue template"));
+
+  it("warns, naming Validation, when the template lacks it, and exits 0", () => {
+    const template = fields()
+      .filter((field) => !/label: Validation$/m.test(field))
+      .join("  - type: textarea");
+    const r = checkWith(template);
+    expect(r.status).toBe(0);
+    const warnings = warningsIn(r.stdout);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^! /);
+    expect(warnings[0]).toContain("Validation");
+    expect(warnings[0]).toContain("zymase init --force");
+  });
+
+  it("warns, naming Found by, when the template has it not required", () => {
+    const template = fields()
+      .map((field) =>
+        /label: Found by$/m.test(field)
+          ? field.replace("    validations:\n      required: true\n", "")
+          : field,
+      )
+      .join("  - type: textarea");
+    expect(template).not.toBe(issueTemplate());
+    const r = checkWith(template);
+    expect(r.status).toBe(0);
+    const warnings = warningsIn(r.stdout);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("Found by");
+    expect(warnings[0]).toContain("zymase init --force");
+  });
+
+  it("warns that zymase init writes the template when there is none, and exits 0", () => {
+    const r = checkWith(null);
+    expect(r.status).toBe(0);
+    const warnings = warningsIn(r.stdout);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^! /);
+    expect(warnings[0]).toContain("no factory issue template");
+    expect(warnings[0]).toContain("zymase init");
+  });
+
+  it("gives no template warning when the template is issueTemplate()", () => {
+    const r = checkWith(issueTemplate());
+    expect(r.status).toBe(0);
+    expect(warningsIn(r.stdout)).toEqual([]);
+    expect(r.stdout).toContain("✓ the packet is complete");
   });
 });
