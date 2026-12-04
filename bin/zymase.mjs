@@ -34,6 +34,7 @@ import { isBundleId } from "../lib/bundle.mjs";
 import { doctorCommand } from "../lib/doctor.mjs";
 import { initCommand } from "../lib/init.mjs";
 import { terminalIo } from "../lib/io.mjs";
+import { partList } from "../lib/packet.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
 /**
@@ -195,12 +196,25 @@ program
       "lists the issue each part will update or open and asks before posting. Part 1 goes to " +
       "the draft's issue and the others open new issues, in order, with each #part-<n> replaced " +
       "by that part's issue number; a part that names a later part is edited again once every " +
-      "part is posted.",
+      "part is posted. With --parts (such as --parts 1,3) post lints and posts only those parts " +
+      "and leaves the others as drafts: a chosen part blocked by a part still a draft is posted " +
+      "with a warning and keeps its #part-<n> until that part is posted, and posting a part " +
+      "edits again every posted part that names it.",
   )
   .argument("<file>", "the draft file, such as .factory/packets/123.md")
   .option(
     "--yes",
     "post every part of a split without asking (required without a terminal on stdin and stdout)",
+  )
+  .addOption(
+    new Option(
+      "--parts <list>",
+      "post only these parts of a split, such as 1,3; a number outside the split, or --parts on a draft that is not split, posts nothing",
+    ).argParser((value) => {
+      if (!partList(value))
+        throw new InvalidArgumentError("Not a list of part numbers, such as 1,3.");
+      return value;
+    }),
   )
   .action((target, opts) => runPacketCommand({ command: "post", target, comment: "", opts }));
 program

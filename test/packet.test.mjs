@@ -1,6 +1,14 @@
 // @ts-check
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -730,6 +738,118 @@ describe("packet's arguments", () => {
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(`${partPath(first, 2)}: "Scope" empty`);
       expect(r.stdout).not.toContain("open a new issue");
+    });
+  });
+
+  describe("post --parts on a split draft", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-parts-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    const packets = path.join(root, ".factory", "packets");
+    const calls = path.join(dir, "calls");
+    const counter = path.join(dir, "counter");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(packets, { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    // A stand-in gh: it records each call, opens issues numbered from 101, and edits any.
+    writeFileSync(
+      path.join(bin, "gh"),
+      [
+        "#!/bin/sh",
+        `echo "$@" >> "${calls}"`,
+        `if [ "$1" = repo ]; then echo '{"nameWithOwner":"o/r"}'; exit 0; fi`,
+        `if [ "$1" = label ]; then exit 0; fi`,
+        `if [ "$1 $2" = "issue edit" ]; then exit 0; fi`,
+        `if [ "$1 $2" = "issue create" ]; then`,
+        `  n=$(cat "${counter}" 2>/dev/null || echo 100); n=$((n+1)); echo $n > "${counter}"`,
+        `  echo "https://github.com/o/r/issues/$n"; exit 0`,
+        "fi",
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const run = (...args) => {
+      rmSync(calls, { force: true });
+      return spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
+        timeout: 20_000,
+      });
+    };
+    const ghCalls = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
+    const issueOf = (file) => readDraft(readFileSync(file, "utf8")).issue;
+    /** Writes a split draft of two unposted parts under `key`, the second blocked by the first. */
+    const split = (key, first = {}) => {
+      const file = path.join(packets, `${key}.md`);
+      writeFileSync(
+        file,
+        renderDraft({ title: "One", sections: { ...good, ...first }, part: 1, of: 2 }),
+      );
+      writeFileSync(
+        partPath(file, 2),
+        renderDraft({
+          title: "Two",
+          sections: { ...good, "Blocked by": "#part-1" },
+          part: 2,
+          of: 2,
+        }),
+      );
+      return file;
+    };
+
+    it("posts only part 2, warning that its blocker stays a draft", () => {
+      const first = split("chosen");
+      const r = run("post", first, "--parts", "2", "--yes");
+      expect(r.status, r.stderr).toBe(0);
+      expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(1);
+      expect(r.stdout).toContain("! part 2 is blocked by part 1, which stays a draft");
+      expect(issueOf(first)).toBe(null);
+      const second = issueOf(partPath(first, 2));
+      expect(second).toBeGreaterThan(100);
+      expect(readFileSync(path.join(packets, "chosen-2.body.md"), "utf8")).toContain("#part-1");
+
+      // Posting part 1 later fills in part 2's #part-1 by editing part 2's issue.
+      const later = run("post", first, "--parts", "1", "--yes");
+      expect(later.status, later.stderr).toBe(0);
+      const one = issueOf(first);
+      expect(one).toBeGreaterThan(100);
+      const made = ghCalls();
+      expect(made.filter((c) => c.startsWith("issue create"))).toHaveLength(1);
+      expect(made.filter((c) => c.startsWith(`issue edit ${second} `))).toHaveLength(1);
+      const body = readFileSync(path.join(packets, "chosen-2.body.md"), "utf8");
+      expect(body).toContain(`#${one}`);
+      expect(body).not.toContain("#part-1");
+    });
+
+    it("posts part 2 even when part 1 has an empty required section", () => {
+      const first = split("holey", { Scope: "" });
+      const r = run("post", first, "--parts", "2", "--yes");
+      expect(r.status, r.stderr).toBe(0);
+      expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(1);
+      expect(issueOf(first)).toBe(null);
+    });
+
+    it.each([["3"], ["0"], ["1,3"]])("posts nothing and exits 1 for --parts %s", (parts) => {
+      const first = split(`bad-${parts.replace(",", "-")}`);
+      const r = run("post", first, "--parts", parts, "--yes");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("--parts");
+      expect(ghCalls()).toEqual([]);
+      expect(issueOf(first)).toBe(null);
+      expect(issueOf(partPath(first, 2))).toBe(null);
+    });
+
+    it("posts nothing and exits 1 for --parts on a draft that is not split", () => {
+      const file = path.join(packets, "whole.md");
+      writeFileSync(file, renderDraft({ title: "Whole", sections: good }));
+      const r = run("post", file, "--parts", "1", "--yes");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("not split");
+      expect(ghCalls()).toEqual([]);
     });
   });
 });
