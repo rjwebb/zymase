@@ -1191,7 +1191,8 @@ export function SourceErrors({ sources, error, setError }) {
 }
 
 /**
- * The Bundles screen: a board (board.mjs) with a column per stage, a top row
+ * The Bundles screen: a board (board.mjs) with a column per stage (Ideas,
+ * Drafting, Ready to Review, Ready to Build, Building, Ready to Merge), a top row
  * of the ideas, drafts and one-part bundles, and a row per bundle of two or
  * more parts once one is posted; merged bundles are on the Merged screen
  * instead, linked from the header. Clicking a card opens it in a side panel;

@@ -97,6 +97,7 @@ describe("board: the top row", () => {
     expect(keys(board(list, [], []).top.review)).toEqual(["a-draft"]);
     expect(COLUMN_TITLES.review).toBe("Ready to Review");
     expect(COLUMN_TITLES.toBuild).toBe("Ready to Build");
+    expect(COLUMN_TITLES.toMerge).toBe("Ready to Merge");
   });
 
   it("puts an idea in Ideas and a draft not posted in Ready to Review, each one card", () => {
@@ -342,9 +343,67 @@ describe("board: blocked parts", () => {
   });
 });
 
+describe("board: Ready to Merge", () => {
+  it("puts a part with a run and an open PR in Ready to Merge, with Build… as its step", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "OPEN")],
+    });
+    const { top } = board(list, [], []);
+    expect(keys(top.toMerge)).toEqual(["one"]);
+    expect(top.building.cards).toEqual([]);
+    expect(nextAction(top.toMerge.cards[0])).toEqual({ action: "build", disabled: false });
+    expect(stepPlan(top.toMerge.cards[0], [])?.target).toBe("7");
+  });
+
+  it("puts a part whose run ended ESCALATE with an open PR in Ready to Merge", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [{ ...run(7, 100), state: "ESCALATE" }],
+      prs: [pr(7, "OPEN")],
+    });
+    expect(keys(board(list, [], []).top.toMerge)).toEqual(["one"]);
+  });
+
+  it("puts a split's part with an open PR in Ready to Merge and one with a run and no PR in Building", () => {
+    const list = all({
+      packets: split(),
+      runs: [run(12, 200), run(11, 100)],
+      prs: [pr(11, "OPEN")],
+    });
+    const [row] = board(list, [], []).rows;
+    expect(row.cells.toMerge.cards.map((c) => c.part?.issue)).toEqual([11]);
+    expect(row.cells.building.cards.map((c) => c.part?.issue)).toEqual([12]);
+  });
+
+  it("puts a part with an open PR whose build job runs again in Building", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "OPEN")],
+    });
+    const { top } = board(list, [job("j1", "build", "7", "running", "7")], []);
+    expect(keys(top.building)).toEqual(["one"]);
+    expect(top.toMerge.cards).toEqual([]);
+  });
+
+  it("keeps a part with a run and a closed PR in Building", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "CLOSED")],
+    });
+    const { top } = board(list, [], []);
+    expect(keys(top.building)).toEqual(["one"]);
+    expect(top.toMerge.cards).toEqual([]);
+  });
+});
+
 describe("board: merged bundles", () => {
   it("has no Merged column", () => {
-    expect(COLUMNS).toEqual(["ideas", "drafting", "review", "toBuild", "building"]);
+    expect(COLUMNS).toEqual(["ideas", "drafting", "review", "toBuild", "building", "toMerge"]);
+    expect(COLUMN_TITLES.toMerge).toBe("Ready to Merge");
     expect(COLUMN_TITLES.review).toBe("Ready to Review");
     expect(COLUMN_TITLES.toBuild).toBe("Ready to Build");
   });
@@ -571,5 +630,24 @@ describe("dropStep", () => {
     expect(card.part?.run).toBeTruthy();
     expect(nextAction(card)?.action).toBe("build");
     expect(dropStep(card, "building")).toBeNull();
+  });
+
+  it("refuses every card dropped on Ready to Merge, and a Ready to Merge card dropped anywhere", () => {
+    const list = all({
+      ideas: { local: [local("an-idea.md", "An idea")], issues: [] },
+      packets: [
+        packet({ file: "a-draft.md" }),
+        packet({ file: "one.md", issue: 7 }),
+        packet({ file: "two.md", issue: 8 }),
+      ],
+      runs: [run(8, 100)],
+      prs: [pr(8, "OPEN")],
+    });
+    const { top } = board(list, [], []);
+    const toMerge = top.toMerge.cards[0];
+    expect(toMerge.column).toBe("toMerge");
+    for (const card of [top.ideas.cards[0], top.review.cards[0], top.toBuild.cards[0], toMerge])
+      expect(dropStep(card, "toMerge")).toBeNull();
+    for (const column of COLUMNS) expect(dropStep(toMerge, column)).toBeNull();
   });
 });

@@ -659,7 +659,7 @@ button.dismiss {
 }
 .board-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(9rem, 1fr));
+  grid-template-columns: repeat(6, minmax(9rem, 1fr));
   gap: 0.5rem;
 }
 .board-columns {

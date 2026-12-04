@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The Bundles board: columns for the stages (Ideas, Drafting, Ready to
- * Review, Ready to Build, Building), a shared top row for the ideas and drafts not posted yet and the
+ * Review, Ready to Build, Building, Ready to Merge), a shared top row for the ideas and drafts not posted yet and the
  * bundles of one part, and a row (a swimlane) for each bundle of two or more
  * parts once any of them is posted, with a card per part not merged yet.
  * Merged bundles are left off; the Merged view lists them. Built from
@@ -19,6 +19,7 @@ export const COLUMNS = /** @type {const} */ ([
   "review",
   "toBuild",
   "building",
+  "toMerge",
 ]);
 
 /** The column headings. */
@@ -28,6 +29,7 @@ export const COLUMN_TITLES = {
   review: "Ready to Review",
   toBuild: "Ready to Build",
   building: "Building",
+  toMerge: "Ready to Merge",
 };
 
 /**
@@ -93,10 +95,11 @@ const building = (job, part) =>
 
 /**
  * A part's column: none (null) once its PR is merged, as merged parts have no
- * card; building once it has a run or a build of its issue is running or
- * waiting, toBuild (Ready to Build) once it has an issue, else drafting while
- * its bundle is being drafted or revised (`drafting`), else review (Ready to
- * Review).
+ * card; building while a build of its issue is running or waiting; toMerge
+ * (Ready to Merge) while its PR is open, whatever its run's state; building
+ * once it has a run (its PR closed, or none known); toBuild (Ready to Build)
+ * once it has an issue, else drafting while its bundle is being drafted or
+ * revised (`drafting`), else review (Ready to Review).
  * @param {Part} part
  * @param {Job[]} [jobs]
  * @param {boolean} [drafting]
@@ -104,7 +107,9 @@ const building = (job, part) =>
  */
 export function partColumn(part, jobs = [], drafting = false) {
   if (part.pr?.state === "MERGED") return null;
-  if (part.run || jobs.some((j) => building(j, part))) return "building";
+  if (jobs.some((j) => building(j, part))) return "building";
+  if (part.pr?.state === "OPEN") return "toMerge";
+  if (part.run) return "building";
   if (part.issue != null) return "toBuild";
   return drafting ? "drafting" : "review";
 }
@@ -252,8 +257,8 @@ export function cardPlace(card) {
 /**
  * The card's next step, for the side panel's button: answer its waiting job;
  * else draft an idea, post a draft in Ready to Review, or build a part in
- * Ready to Build (or one whose run ended without a merged PR); none while a
- * build runs, or while a card is in Drafting (its draft or revise runs).
+ * Ready to Build, or rebuild one whose run ended without a merged PR (in
+ * Building) or one in Ready to Merge; none while a build runs, or while a card is in Drafting (its draft or revise runs).
  * `disabled` when its part is blocked by an open issue.
  * @param {Card} card
  * @returns {{ action: "answer", job: Job, disabled: boolean }
@@ -266,7 +271,7 @@ export function nextAction(card) {
   if (card.column === "ideas") return { action: "draft", disabled };
   if (card.column === "drafting") return null;
   if (card.column === "review") return { action: "post", disabled };
-  if (card.column === "toBuild") return { action: "build", disabled };
+  if (card.column === "toBuild" || card.column === "toMerge") return { action: "build", disabled };
   if (card.column === "building") {
     const running = card.jobs.some((j) => j.command === "build" && j.state !== "done");
     if (card.part?.run && !running) return { action: "build", disabled };
@@ -291,7 +296,8 @@ export const draftSource = (bundle) =>
  * "draft" for an idea (with a source to draft from) dropped on Drafting,
  * "build" for a part in Ready to Build (with an issue) dropped on Building,
  * else null, and the card snaps back (a Ready to Review card included). A Building card dropped on Building is null too:
- * a rebuild is the side panel's button's job. Blocked parts still give
+ * a rebuild is the side panel's button's job. Nothing may be dropped on Ready
+ * to Merge, and a Ready to Merge card dropped anywhere is null. Blocked parts still give
  * "build", so the drop opens the confirm dialog, which refuses.
  * @param {Card} card
  * @param {Column} column
