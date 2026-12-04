@@ -859,7 +859,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   its PR is merged; else in Building once it has a run, or a build of its
   issue is running or waiting; else in Posted once it has an issue; else in
   Drafting. A bundle with no part posted is one card, in Ideas while it has
-  no draft and in Drafting after. A bundle of two or more parts with any
+  no draft and no draft job is running or waiting for it, and in Drafting
+  after. A bundle of two or more parts with any
   part posted gets its own row (a swimlane) across the columns, with a card
   per part in its part's column, so a part left unposted sits in Drafting in
   that row; a bundle whose parts are all merged keeps its row like any
@@ -893,7 +894,9 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   on an idea, "Post…" on a draft, "Build…" on a posted part or one whose
   run ended with no merged PR, none on a merged part), or "Answer n
   questions", opening the answer drawer over the board, while a job waits;
-  and its jobs, each linking to its view. Its status link ("… is waiting for
+  and its jobs, each linking to its view. An idea being drafted shows
+  "idea · drafting" and has no next-step button until its draft is written,
+  apart from "Answer n questions" while its draft waits. Its status link ("… is waiting for
   you") and its job list still open the job screen. A
   blocked part's panel says "blocked by #n (still open)".
 

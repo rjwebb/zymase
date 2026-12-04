@@ -137,6 +137,28 @@ describe("board: the top row", () => {
     });
     expect(keys(board(list, [], []).top.drafting)).toEqual(["new", "mid", "old"]);
   });
+
+  it("puts an idea whose draft job is running in Drafting, with no next step", () => {
+    const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
+    const jobs = [job("d", "draft", ".factory/ideas/an-idea.md", "running", "an-idea")];
+    const { top } = board(list, jobs, []);
+    expect(keys(top.ideas)).toEqual([]);
+    expect(keys(top.drafting)).toEqual(["an-idea"]);
+    const card = top.drafting.cards[0];
+    expect(card.jobs.map((j) => j.id)).toEqual(["d"]);
+    expect(cardPlace(card)).toBe("idea · drafting");
+    expect(nextAction(card)).toBeNull();
+  });
+
+  it("keeps an idea in Ideas once its draft job is done without a draft", () => {
+    const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
+    const jobs = [job("d", "draft", ".factory/ideas/an-idea.md", "done", "an-idea")];
+    const { top } = board(list, jobs, []);
+    expect(keys(top.ideas)).toEqual(["an-idea"]);
+    expect(keys(top.drafting)).toEqual([]);
+    expect(cardPlace(top.ideas.cards[0])).toBe("idea");
+    expect(nextAction(top.ideas.cards[0])).toEqual({ action: "draft", disabled: false });
+  });
 });
 
 describe("board: a bundle's row", () => {
@@ -239,8 +261,12 @@ describe("board: waiting jobs", () => {
     const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
     const jobs = [job("d", "draft", ".factory/ideas/an-idea.md", "waiting", "an-idea")];
     const { top } = board(list, jobs, []);
-    expect(top.ideas.cards[0].waiting).toBe(true);
-    expect(top.ideas.cards[0].jobs.map((j) => j.id)).toEqual(["d"]);
+    expect(top.drafting.cards[0].waiting).toBe(true);
+    expect(top.drafting.cards[0].jobs.map((j) => j.id)).toEqual(["d"]);
+    expect(nextAction(top.drafting.cards[0])).toMatchObject({
+      action: "answer",
+      job: { id: "d" },
+    });
   });
 });
 
