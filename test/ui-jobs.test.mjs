@@ -263,6 +263,29 @@ describe("createJobs stop and clear", () => {
     expect(job.events[2]).toEqual({ type: "answered", stopped: true });
   });
 
+  it("keeps each event's time in job.times, at the event's index", async () => {
+    const before = Date.now();
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        io.out("one");
+        io.err("two");
+        return 0;
+      },
+    });
+    const started = jobs.start(specOf({ command: "check", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    expect(job.times).toEqual([]);
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect(job.events.map((e) => e.type)).toEqual(["out", "err", "exit"]);
+    expect(job.times).toHaveLength(job.events.length);
+    for (const [i, t] of job.times.entries()) {
+      expect(t).toBeGreaterThanOrEqual(i ? job.times[i - 1] : before);
+      expect(t).toBeLessThanOrEqual(Date.now());
+    }
+    expect(job.events[0]).toEqual({ type: "out", text: "one" });
+  });
+
   it("says since when a job has waited for answers, until they come", async () => {
     const jobs = createJobs({
       runner: async (_job, io) => {

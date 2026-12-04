@@ -16,6 +16,11 @@
  * newest output, where a terminal's or a chat's prompt would be; an answered
  * one stays where it was asked.
  *
+ * Those items are the job view's Raw log. Its default Steps view lists
+ * steps() instead: each tool call in plain words (stepText()), thinking,
+ * prose, printed lines, turn costs and the exit, each with its time since the
+ * job started, from the `at` each streamed event carries.
+ *
  * The job view's log scrolls like a terminal: isAtBottom() says whether its
  * pane is scrolled to (near) the end, so it follows new output, and
  * jumpLabel() is the text of the button that takes you back there, counting
@@ -106,6 +111,147 @@ export function displayItems(events) {
   }
   if (open) return [...items.filter((i) => i !== open), open];
   return items;
+}
+
+/**
+ * `file` relative to `cwd` when it lies inside it ("" for `cwd` itself), else as given.
+ * @param {string} file
+ * @param {string} [cwd]
+ */
+function relativePath(file, cwd) {
+  if (!cwd || typeof file !== "string") return file;
+  const base = cwd.replace(/\/+$/, "");
+  if (file === base) return "";
+  return file.startsWith(`${base}/`) ? file.slice(base.length + 1) : file;
+}
+
+/**
+ * A tool call or `thinking` block in plain words, with paths relative to the
+ * session's directory `cwd`.
+ * @param {{ type?: string, name?: string, input?: Record<string, any> }} block
+ * @param {string} [cwd]
+ */
+export function stepText(block, cwd) {
+  if (block.type === "thinking") return "Thinking";
+  const input = block.input ?? {};
+  const file = relativePath(input.file_path, cwd);
+  switch (block.name) {
+    case "Read":
+      return `Read ${file}`;
+    case "Edit":
+    case "MultiEdit":
+      return `Edited ${file}`;
+    case "Write":
+      return `Wrote ${file}`;
+    case "Grep":
+      return `Searched "${input.pattern}" in ${(input.path && relativePath(input.path, cwd)) || "the checkout"}`;
+    case "Glob":
+      return `Listed ${input.pattern}`;
+    case "Bash":
+      return `Ran ${String(input.command ?? "")
+        .split("\n")[0]
+        .trim()
+        .slice(0, 200)}`;
+    default:
+      return toolLine({
+        name: block.name ?? "",
+        input: { ...input, ...(input.file_path ? { file_path: file } : {}) },
+      });
+  }
+}
+
+/**
+ * The job view's Steps for `events` (each with its `at`, from GET
+ * /api/jobs/:id/events): one step for each tool call, `thinking` block, prose
+ * block, printed line, turn's cost and the exit, in order, each
+ *
+ *   { kind, text, at, offset, pending? }       offset = at - startedAt
+ *
+ * A tool step ({ kind: "tool", input, result, failed }) is pending until its
+ * result arrives. Questions and confirms carry displayItems()'s fields, and a
+ * pending one comes last.
+ * @param {any[]} events
+ * @param {{ startedAt: number }} job
+ * @returns {any[]}
+ */
+export function steps(events, { startedAt }) {
+  /** @type {any[]} */
+  const out = [];
+  /** @type {Map<string, any>} tool steps by their tool_use id */
+  const tools = new Map();
+  /** @type {any} the last question step not yet answered */
+  let open = null;
+  /** @type {string | undefined} */
+  let cwd;
+  for (const e of events) {
+    const at = typeof e.at === "number" ? e.at : null;
+    const step = (/** @type {Record<string, any>} */ fields) => {
+      const s = { ...fields, at, offset: at === null ? null : at - startedAt };
+      out.push(s);
+      return s;
+    };
+    if (e.type === "out" || e.type === "err") step({ kind: e.type, text: e.text });
+    else if (e.type === "exit") step({ kind: "exit", text: `Exited with ${e.code}`, code: e.code });
+    else if (e.type === "questions")
+      open = step({
+        kind: "questions",
+        text:
+          e.questions.length === 1 ? "Asked a question" : `Asked ${e.questions.length} questions`,
+        questions: e.questions,
+        pending: true,
+      });
+    else if (e.type === "confirm")
+      open = step({
+        kind: "confirm",
+        text: e.question,
+        question: e.question,
+        fallback: e.fallback,
+        pending: true,
+      });
+    else if (e.type === "answered" && open) {
+      open.pending = false;
+      if (e.stopped) open.stopped = true;
+      else if (open.kind === "questions") open.answers = e.answers;
+      else open.answer = e.confirm;
+      open = null;
+    } else if (e.type === "session") {
+      const ev = e.event ?? {};
+      if (ev.type === "system" && ev.subtype === "init" && ev.cwd) cwd = ev.cwd;
+      else if (ev.type === "result") {
+        const cost = Number(ev.total_cost_usd) || 0;
+        step({ kind: "result", text: `Session turn ended: $${cost.toFixed(2)}`, cost });
+        continue;
+      }
+      for (const block of ev.message?.content ?? []) {
+        if (ev.type === "assistant" && block.type === "text" && block.text?.trim())
+          step({ kind: "text", text: block.text });
+        else if (ev.type === "assistant" && block.type === "thinking")
+          step({ kind: "thinking", text: stepText(block, cwd) });
+        else if (block.type === "tool_use")
+          tools.set(
+            block.id,
+            step({
+              kind: "tool",
+              text: stepText(block, cwd),
+              input: block.input ?? {},
+              result: null,
+              failed: false,
+              pending: true,
+            }),
+          );
+        else if (block.type === "tool_result") {
+          const s = tools.get(block.tool_use_id);
+          if (s) {
+            s.result = resultText(block.content);
+            s.failed = Boolean(block.is_error);
+            s.pending = false;
+          }
+        }
+      }
+    }
+  }
+  if (open) return [...out.filter((s) => s !== open), open];
+  return out;
 }
 
 /**

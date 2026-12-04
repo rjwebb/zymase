@@ -1,6 +1,14 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { displayItems, isAtBottom, jumpLabel, sortJobs, toolLine } from "../ui/src/events.mjs";
+import {
+  displayItems,
+  isAtBottom,
+  jumpLabel,
+  sortJobs,
+  steps,
+  stepText,
+  toolLine,
+} from "../ui/src/events.mjs";
 
 /** A recorded stream-json sequence, as a job's `session` events. */
 const sequence = [
@@ -170,5 +178,169 @@ describe("displayItems for a stopped job", () => {
     ]);
     expect(items[0]).toMatchObject({ kind: "questions", pending: false, stopped: true });
     expect(items.at(-1)).toEqual({ kind: "exit", code: 130 });
+  });
+});
+
+describe("steps", () => {
+  /** A recorded job: an init, thinking, a Read, a Grep, a printed line and the exit, each with its time. */
+  const recorded = [
+    { type: "session", event: { type: "system", subtype: "init", cwd: "/w" }, at: 1000 },
+    {
+      type: "session",
+      event: { type: "assistant", message: { content: [{ type: "thinking", thinking: "hmm" }] } },
+      at: 2000,
+    },
+    {
+      type: "session",
+      event: {
+        type: "assistant",
+        message: {
+          content: [
+            { type: "tool_use", id: "r1", name: "Read", input: { file_path: "/w/lib/packet.mjs" } },
+          ],
+        },
+      },
+      at: 3000,
+    },
+    {
+      type: "session",
+      event: {
+        type: "user",
+        message: { content: [{ type: "tool_result", tool_use_id: "r1", content: "code" }] },
+      },
+      at: 4000,
+    },
+    {
+      type: "session",
+      event: {
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: "g1",
+              name: "Grep",
+              input: { pattern: "SECTION_ORDER", path: "/w/lib" },
+            },
+          ],
+        },
+      },
+      at: 65000,
+    },
+    { type: "out", text: "checking", at: 70000 },
+    { type: "exit", code: 0, at: 80000 },
+  ];
+
+  it("words each tool call, thinking, line and exit, with offsets from the start", () => {
+    const got = steps(recorded, { startedAt: 500 });
+    expect(got.map((s) => [s.kind, s.text, s.at, s.offset])).toEqual([
+      ["thinking", "Thinking", 2000, 1500],
+      ["tool", "Read lib/packet.mjs", 3000, 2500],
+      ["tool", 'Searched "SECTION_ORDER" in lib', 65000, 64500],
+      ["out", "checking", 70000, 69500],
+      ["exit", "Exited with 0", 80000, 79500],
+    ]);
+    expect(got[1]).toMatchObject({ pending: false, result: "code", failed: false });
+  });
+
+  it("keeps a tool pending until its result arrives, and marks an error result failed", () => {
+    expect(steps(recorded.slice(0, 5), { startedAt: 0 }).at(-1)).toMatchObject({
+      kind: "tool",
+      pending: true,
+    });
+    const failed = steps(
+      [
+        ...recorded.slice(0, 5),
+        {
+          type: "session",
+          event: {
+            type: "user",
+            message: {
+              content: [{ type: "tool_result", tool_use_id: "g1", content: "bad", is_error: true }],
+            },
+          },
+          at: 66000,
+        },
+      ],
+      { startedAt: 0 },
+    );
+    expect(failed.at(-1)).toMatchObject({ pending: false, failed: true, result: "bad" });
+  });
+
+  it("shows prose, printed lines, a turn's cost and the exit", () => {
+    const got = steps(
+      [
+        {
+          type: "session",
+          event: { type: "assistant", message: { content: [{ type: "text", text: "Looking." }] } },
+          at: 10,
+        },
+        { type: "session", event: { type: "result", total_cost_usd: 0.42 }, at: 20 },
+        { type: "out", text: "posted #12", at: 30 },
+        { type: "err", text: "warning", at: 40 },
+        { type: "exit", code: 1, at: 50 },
+      ],
+      { startedAt: 0 },
+    );
+    expect(got.map((s) => [s.kind, s.text, s.offset])).toEqual([
+      ["text", "Looking.", 10],
+      ["result", "Session turn ended: $0.42", 20],
+      ["out", "posted #12", 30],
+      ["err", "warning", 40],
+      ["exit", "Exited with 1", 50],
+    ]);
+  });
+
+  it("puts a pending question last, and an answered one where it was asked", () => {
+    const pending = steps(
+      [
+        { type: "questions", questions: ["First?"], at: 10 },
+        { type: "out", text: "waiting", at: 20 },
+      ],
+      { startedAt: 0 },
+    );
+    expect(pending.map((s) => s.kind)).toEqual(["out", "questions"]);
+    expect(pending.at(-1)).toMatchObject({ pending: true, questions: ["First?"], offset: 10 });
+
+    const answered = steps(
+      [
+        { type: "confirm", question: "Post it?", fallback: true, at: 10 },
+        { type: "answered", confirm: false, at: 15 },
+        { type: "out", text: "not posted", at: 20 },
+      ],
+      { startedAt: 0 },
+    );
+    expect(answered.map((s) => s.kind)).toEqual(["confirm", "out"]);
+    expect(answered[0]).toMatchObject({ pending: false, answer: false, text: "Post it?" });
+  });
+});
+
+describe("stepText", () => {
+  /**
+   * @param {string} name
+   * @param {Record<string, any>} input
+   */
+  const t = (name, input) => stepText({ type: "tool_use", name, input }, "/w");
+
+  it("words each tool in plain words, with paths relative to the session's directory", () => {
+    expect(t("Read", { file_path: "/w/lib/a.mjs" })).toBe("Read lib/a.mjs");
+    expect(t("Edit", { file_path: "/w/lib/a.mjs" })).toBe("Edited lib/a.mjs");
+    expect(t("MultiEdit", { file_path: "/w/b.md" })).toBe("Edited b.md");
+    expect(t("Write", { file_path: "/elsewhere/c.md" })).toBe("Wrote /elsewhere/c.md");
+    expect(t("Grep", { pattern: "foo", path: "/w/lib" })).toBe('Searched "foo" in lib');
+    expect(t("Grep", { pattern: "foo" })).toBe('Searched "foo" in the checkout');
+    expect(t("Grep", { pattern: "foo", path: "/w" })).toBe('Searched "foo" in the checkout');
+    expect(t("Glob", { pattern: "**/*.mjs" })).toBe("Listed **/*.mjs");
+    expect(t("Bash", { command: "pnpm test\necho done" })).toBe("Ran pnpm test");
+    expect(t("Bash", { command: "x".repeat(300) })).toBe(`Ran ${"x".repeat(200)}`);
+    expect(t("TodoWrite", {})).toBe("TodoWrite");
+    expect(t("WebFetch", { file_path: "/w/d.txt" })).toBe("WebFetch d.txt");
+    expect(stepText({ type: "thinking" }, "/w")).toBe("Thinking");
+  });
+
+  it("leaves paths as given without a session directory", () => {
+    expect(stepText({ type: "tool_use", name: "Read", input: { file_path: "/w/a" } })).toBe(
+      "Read /w/a",
+    );
   });
 });

@@ -250,6 +250,93 @@ button.danger {
 .exit.ok {
   color: var(--ok);
 }
+/* The job view's Steps | Raw log toggle, and its Steps: a time, then the step. */
+.view-toggle {
+  display: flex;
+  gap: 0;
+  margin: 0.5rem 0;
+}
+.view-toggle button {
+  border-radius: 0;
+}
+.view-toggle button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.view-toggle button:last-child {
+  border-radius: 0 4px 4px 0;
+  margin-left: -1px;
+}
+.view-toggle button.active {
+  position: relative;
+  color: var(--accent);
+  font-weight: 600;
+}
+div.step,
+.step.tool summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  font-size: 0.9em;
+}
+.step .offset {
+  flex: none;
+  min-width: 3.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.step .text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.step.text .text,
+.step.out .text,
+.step.err .text {
+  white-space: pre-wrap;
+}
+.step.tool .text {
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
+.step.thinking .text,
+.step.err .text,
+.step.result .text {
+  color: var(--muted);
+}
+.step.thinking .text {
+  font-style: italic;
+}
+.step.live {
+  font-weight: 600;
+}
+.live-marker {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--accent);
+}
+.live-marker::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: live-pulse 1.2s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-marker::before {
+    animation: none;
+  }
+}
 .exit.failed {
   color: var(--bad);
 }
