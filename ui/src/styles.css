@@ -657,7 +657,7 @@ button.dismiss {
 }
 .board-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(9rem, 1fr));
+  grid-template-columns: repeat(4, minmax(9rem, 1fr));
   gap: 0.5rem;
 }
 .board-columns {
@@ -701,9 +701,6 @@ button.waiting-tag:hover {
   outline-offset: 2px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-.board-cell .more {
-  margin: 0;
 }
 .card {
   display: block;
