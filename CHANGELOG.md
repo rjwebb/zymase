@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- A local idea's text can be edited in the bundle view: "Edit…" opens it in
+  the same dialog as a draft's (Save, Revert, Close, an "unsaved" badge), and
+  Save writes it with the new `PUT /api/ideas/:file`, which keeps the file
+  name and the idea's bundle line. "Draft…" and "Draft again…" save the
+  idea's unsaved edits first ("Save and draft"). An archived bundle's idea
+  stays read-only (README.md "Web UI").
+
 - On the Bundles board, "+ New idea" opens its "What should change?" form in
   a modal over the board, like the Draft/Post/Build confirm dialog, instead
   of as a card at the top of the Ideas column: focus moves into it, Esc or

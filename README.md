@@ -1014,7 +1014,15 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   rendered as Markdown (`ui/src/Markdown.jsx`, which makes no raw HTML).
   "Edit…" opens the draft's text in a dialog: Save writes it to its file,
   Revert drops the edits, and Close keeps them unsaved, marked on the part's
-  line, with a Save beside "Edit…". The bundle has the actions for the stage, each with the
+  line, with a Save beside "Edit…". A local idea's text has "Edit…" too,
+  with the same dialog: Save writes it with `PUT /api/ideas/:file`, keeping
+  its file name (even when its first line changes, so its draft and bundle
+  stay linked) and its bundle line, and the view reloads with the new title
+  and text; Close keeps the edits unsaved, with an "unsaved" badge and a Save
+  beside "Edit…". "Draft…" and "Draft again…" act on the idea's file, so
+  while the idea has unsaved edits they save them first ("Save and draft"),
+  and start no job when the save fails. Saving an idea starts no draft. An
+  archived bundle's idea is read-only, with no "Edit…". The bundle has the actions for the stage, each with the
   options `zymase <subcommand>` takes (model, budget and repairs under an
   "Options" that opens, with the CLI's defaults). At `idea`, "Draft…" opens
   draft's options (ask, model, budget) and starts a `draft` job on the idea's
@@ -1141,6 +1149,7 @@ The API:
 | `POST /api/bundles/archive`   | `{ id, archived }` or `{ issue, archived }` (`archived` true or false): archive or unarchive the bundle as `zymase archive` and `zymase unarchive` do (`archiveBundle` in `lib/archive.mjs`), minting a record with `idea: { issue }` for an issue with no bundle when archiving, and give `{ bundle, closed, errors }`; the closed issues leave the server's copy. 404 when there is no such bundle, 400 for a malformed ID or any other body |
 | `GET /api/ideas`              | `{ local, issues, issueTimes, issuesError?, syncError? }` (`syncError`: why the copy is not kept in sync with GitHub, as on `GET /api/prs`): the local ideas with their file, first line, text (without the bundle line), `bundle` (the ID from that line, or null), stage (`idea`, `draft`, or `posted` with its `issue`), `images` (the count of its images) and `modifiedAt` (its file's modified time, in ms), and the open issues with no draft (`number`, `title`, `url`, `createdAt`, `updatedAt`: when GitHub says it was opened and last updated, ISO 8601), as `zymase idea` lists them, from the server's copy of the issues, and `issueTimes`, `{ [number]: { createdAt, updatedAt } }` for every open issue in the copy, drafted or not; when `gh` failed, `issuesError` says why, the issues are the last ones fetched (none, if none were), and the local ideas still come |
 | `POST /api/ideas`             | `{ text, force? }`: write `.factory/ideas/<key>.md` as `zymase idea` does, minting its bundle, and give `{ file, path, text, bundle }` (`text` without the bundle line); 400 for empty text, 409 when the file exists and `force` is not given |
+| `PUT /api/ideas/:file`        | `{ text }`: write an existing idea's new text to `.factory/ideas/<file>`, under the same file name even when its first line changes, keeping the file's own bundle line (an idea with none stays without one) and ignoring any bundle line in the body, and give `{ file, path, text, bundle }` (`text` without the bundle line); its images and bundle record stay as they are; 400 for a name that is not an idea's file name, a `text` that is not a string or is empty once any bundle line is removed; 404 for no such idea |
 | `GET /api/ideas/:file/images` | `{ images: [{ name, url }] }`: the idea's images in `.factory/ideas/<key>.images/`; 400 for a name with a path separator, `..` or no `.md` ending, 404 when the idea does not exist |
 | `POST /api/ideas/:file/images` | multipart, one or more `image` fields: add each as `image-<n>.<ext>` (`addLocalImage` in `lib/packet.mjs`), all or none, and give the list (201); 400 with why for a file that is not a PNG, JPEG, GIF or WebP image, one over 10 MB, an 11th image, or no `image` field; 413 for a body over 10 images of 10 MB. The images are references for draft and revise only, not uploaded to GitHub |
 | `GET /api/ideas/:file/images/:name` | the image's bytes, with its content type and `x-content-type-options: nosniff`; 400 for a name with a path separator or `..`, 404 for no such image |

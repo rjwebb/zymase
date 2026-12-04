@@ -1,7 +1,15 @@
 // @ts-check
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -470,6 +478,122 @@ describe("the zymase ui ideas routes", () => {
     const missing = await request("/api/ideas", { method: "POST", body: {} });
     expect(missing.status).toBe(400);
     expect(calls).toEqual([]);
+  });
+
+  describe("PUT /api/ideas/:file", () => {
+    it("writes an idea's new text under the same file name, keeping its bundle line", async () => {
+      const { root, request } = ideasSetup(workingGh);
+      const made = await request("/api/ideas", {
+        method: "POST",
+        body: { text: "Add a dark mode" },
+      });
+      const { bundle: id } = await made.json();
+      const file = path.join(root, ".factory", "ideas", "add-a-dark-mode.md");
+      const put = await request("/api/ideas/add-a-dark-mode.md", {
+        method: "PUT",
+        body: { text: "Add a dark mode\n\nWith a toggle in the header." },
+      });
+      expect(put.status).toBe(200);
+      expect(await put.json()).toEqual({
+        file: "add-a-dark-mode.md",
+        path: path.join(".factory", "ideas", "add-a-dark-mode.md"),
+        text: "Add a dark mode\n\nWith a toggle in the header.\n",
+        bundle: id,
+      });
+      expect(readFileSync(file, "utf8")).toBe(
+        `Add a dark mode\n\nWith a toggle in the header.\n\n${bundleLine(id)}\n`,
+      );
+      const listed = await (await request("/api/ideas")).json();
+      expect(listed.local).toHaveLength(1);
+      expect(listed.local[0]).toMatchObject({
+        file: "add-a-dark-mode.md",
+        title: "Add a dark mode",
+        text: "Add a dark mode\n\nWith a toggle in the header.\n",
+        bundle: id,
+      });
+    });
+
+    it("keeps the file name when the first line changes, and ignores a bundle line in the body", async () => {
+      const { root, request } = ideasSetup(workingGh);
+      const made = await request("/api/ideas", {
+        method: "POST",
+        body: { text: "Add a dark mode" },
+      });
+      const { bundle: id } = await made.json();
+      const other = "11111111-2222-4333-8444-555555555555";
+      const put = await request("/api/ideas/add-a-dark-mode.md", {
+        method: "PUT",
+        body: { text: `Support a light theme too\n\n${bundleLine(other)}\n` },
+      });
+      expect(put.status).toBe(200);
+      expect(await put.json()).toMatchObject({
+        file: "add-a-dark-mode.md",
+        text: "Support a light theme too\n",
+        bundle: id,
+      });
+      const dir = path.join(root, ".factory", "ideas");
+      expect(readdirSync(dir).filter((f) => f.endsWith(".md"))).toEqual(["add-a-dark-mode.md"]);
+      expect(readFileSync(path.join(dir, "add-a-dark-mode.md"), "utf8")).toBe(
+        `Support a light theme too\n\n${bundleLine(id)}\n`,
+      );
+      const listed = await (await request("/api/ideas")).json();
+      expect(listed.local[0]).toMatchObject({
+        file: "add-a-dark-mode.md",
+        title: "Support a light theme too",
+        bundle: id,
+      });
+    });
+
+    it("leaves an idea with no bundle line without one", async () => {
+      const { root, request } = ideasSetup(workingGh);
+      const dir = path.join(root, ".factory", "ideas");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "old-idea.md"), "Old idea\n");
+      const put = await request("/api/ideas/old-idea.md", {
+        method: "PUT",
+        body: { text: "Old idea, revised\n" },
+      });
+      expect(put.status).toBe(200);
+      expect(await put.json()).toMatchObject({ text: "Old idea, revised\n", bundle: null });
+      expect(readFileSync(path.join(dir, "old-idea.md"), "utf8")).toBe("Old idea, revised\n");
+    });
+
+    it("refuses a bad file name, a bad or empty text, and an idea that does not exist", async () => {
+      const { root, request } = ideasSetup(workingGh);
+      await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+      const file = path.join(root, ".factory", "ideas", "add-a-dark-mode.md");
+      const before = readFileSync(file, "utf8");
+      const outside = await request("/api/ideas/..%2Fx.md", {
+        method: "PUT",
+        body: { text: "x" },
+      });
+      expect(outside.status).toBe(400);
+      expect(await outside.json()).toEqual({ error: "not an idea's file name" });
+      const number = await request("/api/ideas/add-a-dark-mode.md", {
+        method: "PUT",
+        body: { text: 3 },
+      });
+      expect(number.status).toBe(400);
+      const blank = await request("/api/ideas/add-a-dark-mode.md", {
+        method: "PUT",
+        body: { text: " \n\t " },
+      });
+      expect(blank.status).toBe(400);
+      expect(await blank.json()).toEqual({ error: "The idea is empty." });
+      const onlyLine = await request("/api/ideas/add-a-dark-mode.md", {
+        method: "PUT",
+        body: { text: `${bundleLine("11111111-2222-4333-8444-555555555555")}\n` },
+      });
+      expect(onlyLine.status).toBe(400);
+      expect(readFileSync(file, "utf8")).toBe(before);
+      const missing = await request("/api/ideas/no-such-idea.md", {
+        method: "PUT",
+        body: { text: "x" },
+      });
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toEqual({ error: "no such idea" });
+      expect(existsSync(path.join(root, ".factory", "ideas", "no-such-idea.md"))).toBe(false);
+    });
   });
 
   it("lists the local ideas with their stage, and the issues with no draft", async () => {

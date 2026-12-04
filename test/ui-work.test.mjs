@@ -5,6 +5,7 @@ import {
   bundlesAt,
   byUpdated,
   DEFAULT_STAGES,
+  draftLabel,
   findBundle,
   imagesFromIssue,
   listedBundles,
@@ -52,6 +53,17 @@ const run = (number, state, finishedAt, branch = `factory/${number}-x`) => ({
 const noIdeas = { local: [], issues: [] };
 /** @param {string} key @param {any[]} items */
 const find = (key, items) => items.find((item) => item.key === key);
+
+describe("draftLabel", () => {
+  it("says Draft, or Overwrite and draft again, while the idea is saved", () => {
+    expect(draftLabel({ again: false, ideaDirty: false })).toBe("Draft");
+    expect(draftLabel({ again: true, ideaDirty: false })).toBe("Overwrite and draft again");
+  });
+  it("says Save and draft while the idea has unsaved edits", () => {
+    expect(draftLabel({ again: false, ideaDirty: true })).toBe("Save and draft");
+    expect(draftLabel({ again: true, ideaDirty: true })).toBe("Save and draft");
+  });
+});
 
 describe("imagesFromIssue", () => {
   it("names the issue of a draft of an issue, and null for a draft of an idea", () => {
