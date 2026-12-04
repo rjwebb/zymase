@@ -6,8 +6,9 @@ import { bundles, mergedBundles } from "./work.mjs";
 
 /**
  * The Merged screen: every bundle whose parts all have a merged PR
- * (mergedBundles), newest first, one line each with its title (a link to its
- * view), its parts, each part's PR, its cost and when it was last updated.
+ * (mergedBundles), newest first, as a table with a row each: its title (a
+ * link to its view), its number of parts, each part's PR, its cost and when
+ * it was last updated.
  * It loads from the same sources as the Bundles board, again as jobs wait or
  * end and as the server's copy of GitHub changes.
  */
@@ -35,38 +36,54 @@ export function Merged({ jobsVersion }) {
       {!sources && !error && <p className="muted">Loading…</p>}
       {sources && !list.length && <p className="muted">No merged bundles.</p>}
       {list.length > 0 && (
-        <ul className="merged-list">
-          {list.map((bundle) => {
-            const { parts, cost } = rowSummary(bundle);
-            return (
-              <li key={bundle.key} className="merged-row">
-                <a
-                  className="merged-title"
-                  href={routeHash({ screen: "bundle", key: bundle.id ?? bundle.key })}
-                >
-                  {bundleTitle(bundle)}
-                </a>
-                <span className="muted">
-                  {parts} {parts === 1 ? "part" : "parts"}
-                </span>
-                <span className="merged-prs">
-                  {bundle.parts.map(
-                    (part) =>
-                      part.pr && (
-                        <a key={part.pr.number} href={part.pr.url} target="_blank" rel="noreferrer">
-                          #{part.pr.number}
-                        </a>
-                      ),
-                  )}
-                </span>
-                <span className="muted">${cost.toFixed(2)}</span>
-                {bundle.updated != null && (
-                  <span className="muted small">updated {dateTime(bundle.updated)}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <table className="list merged-table">
+          <thead>
+            <tr>
+              <th>Bundle</th>
+              <th>Parts</th>
+              <th>PRs</th>
+              <th className="cost">Cost</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((bundle) => {
+              const { parts, cost } = rowSummary(bundle);
+              return (
+                <tr key={bundle.key}>
+                  <td>
+                    <a
+                      className="merged-title"
+                      href={routeHash({ screen: "bundle", key: bundle.id ?? bundle.key })}
+                    >
+                      {bundleTitle(bundle)}
+                    </a>
+                  </td>
+                  <td>{parts}</td>
+                  <td>
+                    <span className="merged-prs">
+                      {bundle.parts.map(
+                        (part) =>
+                          part.pr && (
+                            <a
+                              key={part.pr.number}
+                              href={part.pr.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              #{part.pr.number}
+                            </a>
+                          ),
+                      )}
+                    </span>
+                  </td>
+                  <td className="cost">${cost.toFixed(2)}</td>
+                  <td className="when">{bundle.updated != null && dateTime(bundle.updated)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       )}
     </section>
   );
