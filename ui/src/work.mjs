@@ -639,6 +639,15 @@ export function stageCounts(list) {
 export const bundlesAt = (list, stages) => list.filter((bundle) => stages.includes(bundle.stage));
 
 /**
+ * The bundles the Merged screen lists: those at stage merged, whose every
+ * part has a merged PR (a split with only some parts merged is not; an
+ * archived bundle is at stage archived), newest first by `updated`.
+ * @param {Bundle[]} list
+ * @returns {Bundle[]}
+ */
+export const mergedBundles = (list) => byUpdated(bundlesAt(list, ["merged"]));
+
+/**
  * The bundle a reference names: its key or bundle ID, or failing that the
  * bundle with a part whose draft file is `ref` or whose draft key is `ref`, or
  * whose local idea's key is `ref`, or whose issue (or idea's issue) is the

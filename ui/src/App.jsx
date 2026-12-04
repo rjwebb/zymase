@@ -5,6 +5,7 @@ import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
 import { JobView } from "./JobView.jsx";
 import { failed, jobChanges, jobStatus, jobsHeading, notice, withJob } from "./jobs.mjs";
+import { Merged } from "./Merged.jsx";
 import { parseRoute, routeHash } from "./route.mjs";
 import { pageTitle } from "./title.mjs";
 import { BundleView, Work } from "./Work.jsx";
@@ -172,6 +173,7 @@ export function App() {
   const shownJob = view?.screen === "job" ? list.find((j) => j.id === view.id) : undefined;
   let screen = "";
   if (view?.screen === "bundles") screen = "Bundles";
+  else if (view?.screen === "merged") screen = "Merged";
   else if (view?.screen === "job") screen = shownJob ? jobLabel(shownJob) : `job ${view.id}`;
   else if (view?.screen === "bundle")
     screen = (bundleTitle.key === view.key && bundleTitle.title) || view.key;
@@ -210,7 +212,9 @@ export function App() {
           <h1>zymase</h1>
           <nav className="nav">
             <a
-              className={`button ${view?.screen === "bundles" || view?.screen === "bundle" ? "active" : ""}`}
+              className={`button ${
+                view && ["bundles", "bundle", "merged"].includes(view.screen) ? "active" : ""
+              }`}
               href={routeHash({ screen: "bundles" })}
             >
               Bundles
@@ -300,6 +304,7 @@ export function App() {
         {view?.screen === "bundles" && (
           <Work jobsVersion={jobsVersion} jobs={list} onStart={startJob} onJobsChanged={refresh} />
         )}
+        {view?.screen === "merged" && <Merged jobsVersion={jobsVersion} />}
         {view?.screen === "bundle" && (
           <BundleView
             key={view.key}

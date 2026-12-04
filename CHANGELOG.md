@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase ui` has a Merged screen, `#/merged`, opened by a "Merged" link in
+  the Bundles board's header. It lists every bundle whose parts all have a
+  merged PR (not a partly merged split, nor an archived bundle), newest
+  first, one line each with its title (linking to its view), its parts,
+  each part's PR, its cost and when it was last updated, and links back to
+  Bundles. The top bar's Bundles link stays active there (README.md "Web
+  UI").
+
 - `zymase ui` has no left sidebar any more: a bar across the top holds
   `zymase`, Bundles, the notify button and a **Jobs** button, with the update
   notice and errors under it, and the screen below takes the full width. The

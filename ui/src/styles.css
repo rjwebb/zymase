@@ -484,6 +484,27 @@ a.button.primary {
   border-color: var(--accent);
   color: white;
 }
+/* The Merged screen: one line per merged bundle. */
+.merged-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.merged-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.merged-title {
+  font-weight: 600;
+}
+.merged-prs {
+  display: inline-flex;
+  gap: 0.5rem;
+}
 /* The review screen of a finished split: the parts with checkboxes, the chosen draft beside them. */
 .review {
   display: grid;

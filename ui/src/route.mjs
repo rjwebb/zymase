@@ -5,6 +5,7 @@
  * its own. Pure, so it is tested without a DOM.
  *
  *   #/bundles             the Bundles list
+ *   #/merged              the Merged list: every bundle whose parts are all merged
  *   #/bundle/<id>         one bundle's view, by its bundle ID (or, for a
  *                         bundle with none, its key)
  *   #/job/<id>            one job
@@ -17,6 +18,7 @@
 
 /**
  * @typedef {{ screen: "bundles" }
+ *   | { screen: "merged" }
  *   | { screen: "bundle", key: string }
  *   | { screen: "job", id: string }} View
  */
@@ -32,6 +34,7 @@ export function parseRoute(hash) {
   const arg = rest ? safeDecode(rest) : undefined;
   if (screen === "bundles" || screen === "work")
     return arg ? { screen: "bundle", key: arg } : { screen: "bundles" };
+  if (screen === "merged" && !arg) return { screen: "merged" };
   if (screen === "bundle" && arg) return { screen: "bundle", key: arg };
   if (screen === "job" && arg) return { screen: "job", id: arg };
   return null;
@@ -43,6 +46,7 @@ export function parseRoute(hash) {
  */
 export function routeHash(view) {
   if (view.screen === "job") return `#/job/${encodeURIComponent(view.id)}`;
+  if (view.screen === "merged") return "#/merged";
   if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}`;
   return "#/bundles";
 }

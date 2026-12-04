@@ -5,6 +5,7 @@ import { parseRoute, routeHash } from "../ui/src/route.mjs";
 describe("parseRoute and routeHash", () => {
   it("reads each screen from the hash", () => {
     expect(parseRoute("#/bundles")).toEqual({ screen: "bundles" });
+    expect(parseRoute("#/merged")).toEqual({ screen: "merged" });
     expect(parseRoute("#/bundle/5")).toEqual({ screen: "bundle", key: "5" });
     expect(parseRoute("#/bundle/some-idea")).toEqual({ screen: "bundle", key: "some-idea" });
     expect(parseRoute("#/job/7")).toEqual({ screen: "job", id: "7" });
@@ -39,14 +40,16 @@ describe("parseRoute and routeHash", () => {
     expect(parseRoute("#/new/build?target=12")).toBeNull();
   });
 
-  it("writes the Bundles and bundle addresses", () => {
+  it("writes the Bundles, Merged and bundle addresses", () => {
     expect(routeHash({ screen: "bundles" })).toBe("#/bundles");
+    expect(routeHash({ screen: "merged" })).toBe("#/merged");
     expect(routeHash({ screen: "bundle", key: "5" })).toBe("#/bundle/5");
   });
 
   it("round-trips views, escaping keys", () => {
     for (const view of [
       { screen: "bundles" },
+      { screen: "merged" },
       { screen: "bundle", key: "5" },
       { screen: "bundle", key: "a key/with ?odd# chars" },
       { screen: "job", id: "12" },
