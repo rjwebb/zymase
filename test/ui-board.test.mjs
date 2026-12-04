@@ -8,6 +8,7 @@ import {
   cardPlace,
   dropStep,
   nextAction,
+  splitParts,
   stepEstimate,
   stepPlan,
   waitingCount,
@@ -111,6 +112,7 @@ describe("board: the top row", () => {
     expect(keys(top.review)).toEqual(["a-draft"]);
     expect(cardPlace(top.ideas.cards[0])).toBe("idea");
     expect(cardPlace(top.review.cards[0])).toBe("draft");
+    expect(splitParts(top.review.cards[0])).toBeNull();
     expect(nextAction(top.ideas.cards[0])).toEqual({ action: "draft", disabled: false });
     expect(nextAction(top.review.cards[0])).toEqual({ action: "post", disabled: false });
   });
@@ -153,6 +155,21 @@ describe("board: the top row", () => {
     const { top, rows } = board(list, [], []);
     expect(rows).toEqual([]);
     expect(keys(top.review)).toEqual(["s"]);
+  });
+
+  it("puts a split not posted yet in Drafting as one card", () => {
+    const list = all({
+      packets: [
+        packet({ file: "s.md", part: 1, of: 2 }),
+        packet({ file: "s-2.md", part: 2, of: 2 }),
+      ],
+    });
+    const jobs = [job("r", "revise", "s", "running", "s")];
+    const { top, rows } = board(list, jobs, []);
+    expect(rows).toEqual([]);
+    expect(keys(top.drafting)).toEqual(["s"]);
+    expect(cardPlace(top.drafting.cards[0])).toBe("draft · 2 parts");
+    expect(splitParts(top.drafting.cards[0])).toBe(2);
   });
 
   it("puts a posted bundle of one part in the top row under Ready to Build", () => {
@@ -222,6 +239,7 @@ describe("board: a bundle's row", () => {
     expect(row.cells.review.cards.map((c) => c.part?.file)).toEqual(["s-3.md"]);
     expect(cardPlace(row.cells.toBuild.cards[1])).toBe("part 2 of 3 · posted as #12");
     expect(cardPlace(row.cells.review.cards[0])).toBe("part 3 of 3 · draft");
+    expect(splitParts(row.cells.review.cards[0])).toBeNull();
   });
 
   it("puts a split's unposted part in Drafting while a revise of the bundle runs", () => {

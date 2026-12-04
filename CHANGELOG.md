@@ -2,6 +2,11 @@
 
 ## 0.3.0 (unreleased)
 
+- On the Bundles board, a top-row card for a split with nothing posted (in
+  Drafting or Ready to Review) shows how many parts it has, "2 parts" after
+  its title, and its side panel says "draft · 2 parts" instead of "draft"
+  (README.md "Web UI").
+
 - `zymase ui` has an Archived screen (`#/archived`), opened by an "Archived"
   link beside "Merged" in the Bundles board's header. It lists every archived
   bundle, newest archived first, each with its parts, when it was archived

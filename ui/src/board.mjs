@@ -238,16 +238,32 @@ export function bundleTitle(bundle) {
 }
 
 /**
+ * How many parts a top-row card's split has: its bundle's part count when the
+ * card has no part of its own and its bundle has two or more (a split with
+ * nothing posted), else null (a one-part card, an idea, a swimlane's card).
+ * @param {Card} card
+ * @returns {number | null}
+ */
+export function splitParts(card) {
+  const n = card.bundle.parts.length;
+  return card.part == null && n >= 2 ? n : null;
+}
+
+/**
  * Where a card is, for the side panel: "idea", "idea · drafting" (an idea
- * whose draft job runs or waits), "draft" (a written draft, in Ready to Review
- * or in Drafting while drafted again or revised), "part 3 of 4 · draft" or
- * "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of one part).
+ * whose draft job runs or waits), "draft" (a written draft of one part, in
+ * Ready to Review or in Drafting while drafted again or revised),
+ * "draft · 2 parts" (a split with nothing posted, likewise), "part 3 of 4 ·
+ * draft" or "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of
+ * one part).
  * @param {Card} card
  */
 export function cardPlace(card) {
   const { part } = card;
   if (card.column === "ideas") return "idea";
   if (card.column === "drafting" && card.bundle.stage === "idea") return "idea · drafting";
+  const n = splitParts(card);
+  if (n != null) return `draft · ${n} parts`;
   if (!part) return "draft";
   const of = part.of > 1 ? `part ${part.part} of ${part.of}` : "";
   const state = part.issue != null ? `posted as #${part.issue}` : "draft";

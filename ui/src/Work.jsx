@@ -20,6 +20,7 @@ import {
   cardPlace,
   dropStep,
   nextAction,
+  splitParts,
   stepPlan,
   waitingCount,
 } from "./board.mjs";
@@ -1445,13 +1446,15 @@ const cardTitle = (card) =>
 const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).join(", ")}`;
 
 /**
- * A card: its title and #n once posted; amber while a job waits, dashed and
+ * A card: its title, "· n parts" for a split with nothing posted, and #n once
+ * posted; amber while a job waits, dashed and
  * grey while blocked. Draggable: `onDrag` gets its key when a drag starts and
  * null when it ends. A card with a waiting job has "Answer n questions" beside
  * it (not inside: the card is a button), which calls `onAnswer` with the job's id.
  */
 function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
   const waiting = card.jobs.find((j) => j.state === "waiting");
+  const parts = splitParts(card);
   const classes = [
     "card",
     card.waiting && "waiting",
@@ -1473,6 +1476,7 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
       onDragEnd={() => onDrag(null)}
     >
       <span className="card-title">{cardTitle(card)}</span>
+      {parts != null && <span className="muted small"> · {parts} parts</span>}
       {card.part?.issue != null && <span className="muted small"> #{card.part.issue}</span>}
       {card.blockedBy.length > 0 && <span className="small blocked-note">{blockedText(card)}</span>}
     </button>
