@@ -479,3 +479,46 @@ describe("zymase init", () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 });
+
+describe("zymase doctor", () => {
+  const script = path.join(repoRoot, "bin", "zymase.mjs");
+  /** @type {string[]} */
+  const made = [];
+  afterAll(() => {
+    for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("exits 1 with a ✗ line naming a missing typecheck script", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-doctor-cli-"));
+    made.push(dir);
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        name: "fixture",
+        packageManager: "pnpm@10.0.0",
+        scripts: { lint: "true", test: "true" },
+      }),
+    );
+    writeFileSync(path.join(bin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(
+      path.join(bin, "gh"),
+      `#!/bin/sh\nif [ "$1" = repo ]; then echo '{"nameWithOwner":"o/r"}'; fi\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    const r = spawnSync(process.execPath, [script, "doctor"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, TMPDIR: tmpdir() },
+      timeout: 30_000,
+    });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stdout, r.stderr).toMatch(/^✗ package\.json scripts: .*typecheck/m);
+    expect(r.stdout).toMatch(/^✓ package manager$/m);
+    expect(r.stdout).toMatch(/^✓ gh$/m);
+    expect(r.stdout).toMatch(/^✓ claude$/m);
+  });
+});
