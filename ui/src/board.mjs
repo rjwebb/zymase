@@ -198,9 +198,11 @@ export function board(list, jobs, openIssues) {
       continue;
     }
     const part = bundle.parts.length === 1 ? bundle.parts[0] : null;
+    // An idea whose draft job is running or waiting is in Drafting.
+    const drafting = own.some((j) => j.command === "draft" && j.state !== "done");
     /** @type {Column} */
     const column = !anyPosted
-      ? bundle.stage === "idea"
+      ? bundle.stage === "idea" && !drafting
         ? "ideas"
         : "drafting"
       : partColumn(/** @type {Part} */ (part), jobs);
@@ -236,13 +238,15 @@ export function bundleTitle(bundle) {
 }
 
 /**
- * Where a card is, for the side panel: "idea", "draft", "part 3 of 4 · draft"
- * or "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of one part).
+ * Where a card is, for the side panel: "idea", "idea · drafting" (an idea
+ * whose draft job runs or waits), "draft", "part 3 of 4 · draft" or
+ * "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of one part).
  * @param {Card} card
  */
 export function cardPlace(card) {
   const { part } = card;
   if (card.column === "ideas") return "idea";
+  if (card.column === "drafting" && card.bundle.stage === "idea") return "idea · drafting";
   if (!part) return "draft";
   const of = part.of > 1 ? `part ${part.part} of ${part.of}` : "";
   const state = part.issue != null ? `posted as #${part.issue}` : "draft";
@@ -252,7 +256,8 @@ export function cardPlace(card) {
 /**
  * The card's next step, for the side panel's button: answer its waiting job;
  * else draft an idea, post a draft, or build a posted part (or one whose run
- * ended without a merged PR); none once merged or while a build runs.
+ * ended without a merged PR); none once merged, while a build runs, or while
+ * an idea's draft runs (it is in Drafting with no draft yet).
  * `disabled` when its part is blocked by an open issue.
  * @param {Card} card
  * @returns {{ action: "answer", job: Job, disabled: boolean }
@@ -263,7 +268,8 @@ export function nextAction(card) {
   const waiting = card.jobs.find((j) => j.state === "waiting");
   if (waiting) return { action: "answer", job: waiting, disabled: false };
   if (card.column === "ideas") return { action: "draft", disabled };
-  if (card.column === "drafting") return { action: "post", disabled };
+  if (card.column === "drafting")
+    return card.bundle.stage === "idea" ? null : { action: "post", disabled };
   if (card.column === "posted") return { action: "build", disabled };
   if (card.column === "building") {
     const running = card.jobs.some((j) => j.command === "build" && j.state !== "done");

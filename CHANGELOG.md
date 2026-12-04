@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- On the Bundles board, an idea whose draft job is running or waiting sits in
+  Drafting, not Ideas. Its side panel reads "idea · drafting" and offers no
+  next step (so no second "Draft…") until its draft is written, apart from
+  Answer while the draft waits. A draft that ends without writing a packet
+  puts the card back in Ideas (README.md "Web UI").
+
 - The job view's header names the job: a breadcrumb (Bundles › bundle ›
   part), a name such as "Check part 4" or "Build #12", one line saying what
   that kind of job does and changes, a status chip with how long it has run,
