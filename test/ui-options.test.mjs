@@ -40,6 +40,34 @@ describe("FIELDS", () => {
   });
 });
 
+describe("the model field", () => {
+  const modelField = (command) => FIELDS[command].find((f) => f.name === "model");
+
+  it("is a select of the claude CLI's aliases for draft, revise and build", () => {
+    for (const command of ["draft", "revise", "build"]) {
+      const field = modelField(command);
+      expect(field?.kind).toBe("select");
+      expect(field?.value).toBe("");
+      expect(field?.choices?.map((c) => c.value)).toEqual(["", "fable", "opus", "sonnet", "haiku"]);
+    }
+  });
+
+  it("sends a model the server accepts for every choice", () => {
+    for (const command of ["draft", "revise", "build"])
+      for (const choice of modelField(command)?.choices ?? []) {
+        const values = { ...initialValues(workFields(command)), model: choice.value };
+        const opts = jobOpts(command, values);
+        const result = validateJob({ command, target: "12", comment: "x", opts }, "/repo");
+        expect(result).toHaveProperty("spec");
+      }
+  });
+
+  it("sends the picked alias as model", () => {
+    const opts = jobOpts("build", { post: true, model: "opus", budget: "5", repairs: "1" });
+    expect(opts.model).toBe("opus");
+  });
+});
+
 describe("workFields", () => {
   it("shows build's force only on a part with a run", () => {
     expect(names(workFields("build", {}))).not.toContain("force");
