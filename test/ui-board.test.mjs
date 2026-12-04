@@ -1,0 +1,315 @@
+// @ts-check
+import { describe, expect, it } from "vitest";
+import { board, cardPlace, MERGED_CAP, nextAction, waitingCount } from "../ui/src/board.mjs";
+import { bundles } from "../ui/src/work.mjs";
+
+const URL = "https://github.com/o/r/issues";
+
+/** @param {Partial<import("../ui/src/work.mjs").DraftPacket> & { file: string }} p */
+const packet = (p) => ({
+  path: `.factory/packets/${p.file}`,
+  title: p.file,
+  issue: null,
+  part: 1,
+  of: 1,
+  missing: [],
+  warnings: [],
+  ...p,
+});
+
+/** @param {string} file @param {string} title */
+const local = (file, title) => ({
+  file,
+  path: `.factory/ideas/${file}`,
+  title,
+  text: `${title}\n`,
+  stage: "idea",
+});
+
+/** @param {number} number @param {number} finishedAt @param {number} [cost] */
+const run = (number, finishedAt, cost = 1) => ({
+  dir: `${number}-${finishedAt}`,
+  finishedAt,
+  issue: { number, title: `Issue ${number}`, url: `${URL}/${number}` },
+  state: "PR_READY",
+  reasons: [],
+  cost,
+  branch: `factory/${number}-x`,
+  commits: [],
+});
+
+/** @param {number} issue @param {string} state @param {string} [updatedAt] */
+const pr = (issue, state, updatedAt = "2026-01-01T00:00:00Z") => ({
+  number: 1000 + issue,
+  title: `PR for ${issue}`,
+  url: `https://github.com/o/r/pull/${1000 + issue}`,
+  state,
+  headRefName: `factory/${issue}-x`,
+  updatedAt,
+});
+
+/**
+ * A job (GET /api/jobs).
+ * @param {string} id @param {string} command @param {string} target
+ * @param {"running" | "waiting" | "done"} state @param {string} ref
+ * @returns {import("../ui/src/board.mjs").Job}
+ */
+const job = (id, command, target, state, ref) => ({
+  id,
+  command,
+  target,
+  state,
+  ref,
+  exitCode: null,
+  startedAt: 0,
+  terminal: null,
+  cost: 0,
+});
+
+/** The split `s` of 3 parts, parts 1 and 2 posted as #11 and #12. */
+const split = () => [
+  packet({ file: "s.md", part: 1, of: 3, issue: 11 }),
+  packet({ file: "s-2.md", part: 2, of: 3, issue: 12 }),
+  packet({ file: "s-3.md", part: 3, of: 3 }),
+];
+
+/** @param {any} sources */
+const all = (sources) =>
+  bundles({ ideas: { local: [], issues: [] }, packets: [], runs: [], ...sources });
+
+/** The keys of a cell's cards. @param {{ cards: { key: string }[] }} cell */
+const keys = (cell) => cell.cards.map((c) => c.key);
+
+describe("board: the top row", () => {
+  it("puts an idea in Ideas and a draft not posted in Drafting, each one card", () => {
+    const list = all({
+      ideas: { local: [local("an-idea.md", "An idea")], issues: [] },
+      packets: [packet({ file: "a-draft.md" })],
+    });
+    const { top, rows } = board(list, [], []);
+    expect(rows).toEqual([]);
+    expect(keys(top.ideas)).toEqual(["an-idea"]);
+    expect(keys(top.drafting)).toEqual(["a-draft"]);
+    expect(cardPlace(top.ideas.cards[0])).toBe("idea");
+    expect(cardPlace(top.drafting.cards[0])).toBe("draft");
+    expect(nextAction(top.ideas.cards[0])).toEqual({ action: "draft", disabled: false });
+    expect(nextAction(top.drafting.cards[0])).toEqual({ action: "post", disabled: false });
+  });
+
+  it("puts a split not posted yet in Drafting as one card", () => {
+    const list = all({
+      packets: [
+        packet({ file: "s.md", part: 1, of: 2 }),
+        packet({ file: "s-2.md", part: 2, of: 2 }),
+      ],
+    });
+    const { top, rows } = board(list, [], []);
+    expect(rows).toEqual([]);
+    expect(keys(top.drafting)).toEqual(["s"]);
+  });
+
+  it("puts a posted bundle of one part in the top row under Posted", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7 })] });
+    const { top, rows } = board(list, [], []);
+    expect(rows).toEqual([]);
+    expect(keys(top.posted)).toEqual(["one"]);
+    expect(cardPlace(top.posted.cards[0])).toBe("posted as #7");
+    expect(nextAction(top.posted.cards[0])).toEqual({ action: "build", disabled: false });
+  });
+
+  it("orders the top row's cards newest first within each column", () => {
+    const list = all({
+      packets: [
+        packet({ file: "old.md", modifiedAt: 1 }),
+        packet({ file: "new.md", modifiedAt: 3 }),
+        packet({ file: "mid.md", modifiedAt: 2 }),
+      ],
+    });
+    expect(keys(board(list, [], []).top.drafting)).toEqual(["new", "mid", "old"]);
+  });
+});
+
+describe("board: a bundle's row", () => {
+  it("gives a split with parts 1-2 posted a row, with cards in Posted and Drafting", () => {
+    const { top, rows } = board(all({ packets: split() }), [], []);
+    expect(Object.values(top).every((cell) => cell.cards.length === 0)).toBe(true);
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    expect(row.key).toBe("s");
+    expect(row.cells.posted.cards.map((c) => c.part?.issue)).toEqual([11, 12]);
+    expect(row.cells.drafting.cards.map((c) => c.part?.file)).toEqual(["s-3.md"]);
+    expect(cardPlace(row.cells.posted.cards[1])).toBe("part 2 of 3 · posted as #12");
+    expect(cardPlace(row.cells.drafting.cards[0])).toBe("part 3 of 3 · draft");
+  });
+
+  it("puts a part with a run in Building and one whose PR is merged in Merged", () => {
+    const list = all({
+      packets: split(),
+      runs: [run(12, 200), run(11, 100)],
+      prs: [pr(11, "MERGED")],
+    });
+    const [row] = board(list, [], []).rows;
+    expect(row.cells.merged.cards.map((c) => c.part?.issue)).toEqual([11]);
+    expect(row.cells.building.cards.map((c) => c.part?.issue)).toEqual([12]);
+    expect(row.cells.posted.cards).toEqual([]);
+    expect(nextAction(row.cells.merged.cards[0])).toBeNull();
+    expect(nextAction(row.cells.building.cards[0])).toEqual({ action: "build", disabled: false });
+  });
+
+  it("puts a part whose build job is running in Building", () => {
+    const jobs = [job("j1", "build", "11", "running", "11")];
+    const [row] = board(all({ packets: split() }), jobs, []).rows;
+    expect(row.cells.building.cards.map((c) => c.part?.issue)).toEqual([11]);
+    expect(nextAction(row.cells.building.cards[0])).toBeNull();
+  });
+
+  it("keeps the row of a split whose parts are all merged", () => {
+    const list = all({
+      packets: [
+        packet({ file: "m.md", part: 1, of: 2, issue: 21 }),
+        packet({ file: "m-2.md", part: 2, of: 2, issue: 22 }),
+      ],
+      prs: [pr(21, "MERGED"), pr(22, "MERGED")],
+    });
+    expect(list[0].stage).toBe("merged");
+    const { top, rows } = board(list, [], []);
+    expect(rows.map((r) => r.key)).toEqual(["m"]);
+    expect(rows[0].cells.merged.cards).toHaveLength(2);
+    expect(top.merged.cards).toEqual([]);
+  });
+
+  it("counts the parts and those merged, and sums the parts' latest run costs", () => {
+    const list = all({
+      packets: split(),
+      // #11's earlier run costs 9 and is not counted
+      runs: [run(12, 300, 2.25), run(11, 200, 1.5), run(11, 100, 9)],
+      prs: [pr(11, "MERGED")],
+    });
+    const jobs = [job("d", "draft", ".factory/ideas/s.md", "done", "s")];
+    const [row] = board(list, jobs, []).rows;
+    expect(row).toMatchObject({ parts: 3, merged: 1, cost: 3.75 });
+  });
+
+  it("orders rows by the bundle's update, newest first", () => {
+    const list = all({
+      packets: [
+        packet({ file: "a.md", part: 1, of: 2, issue: 1, modifiedAt: 1 }),
+        packet({ file: "a-2.md", part: 2, of: 2, modifiedAt: 1 }),
+        packet({ file: "b.md", part: 1, of: 2, issue: 2, modifiedAt: 5 }),
+        packet({ file: "b-2.md", part: 2, of: 2, modifiedAt: 5 }),
+      ],
+    });
+    expect(board(list, [], []).rows.map((r) => r.key)).toEqual(["b", "a"]);
+  });
+});
+
+describe("board: waiting jobs", () => {
+  it("marks the part's card and the row for a waiting build", () => {
+    const jobs = [job("j1", "build", "12", "waiting", "12")];
+    const [row] = board(all({ packets: split(), runs: [run(12, 100)] }), jobs, []).rows;
+    expect(row.waiting).toBe(true);
+    const card = row.cells.building.cards[0];
+    expect(card.part?.issue).toBe(12);
+    expect(card.waiting).toBe(true);
+    expect(card.jobs.map((j) => j.id)).toEqual(["j1"]);
+    expect(row.cells.posted.cards[0].waiting).toBe(false);
+    expect(nextAction(card)).toMatchObject({ action: "answer", job: { id: "j1" } });
+    expect(waitingCount(jobs)).toBe(1);
+  });
+
+  it("marks a split's row, and none of its cards, for a waiting revise", () => {
+    const jobs = [job("r", "revise", "s", "waiting", "s")];
+    const [row] = board(all({ packets: split() }), jobs, []).rows;
+    expect(row.waiting).toBe(true);
+    const cards = Object.values(row.cells).flatMap((cell) => cell.cards);
+    expect(cards.some((c) => c.waiting || c.jobs.length > 0)).toBe(false);
+  });
+
+  it("marks a single card in the top row for a waiting draft", () => {
+    const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
+    const jobs = [job("d", "draft", ".factory/ideas/an-idea.md", "waiting", "an-idea")];
+    const { top } = board(list, jobs, []);
+    expect(top.ideas.cards[0].waiting).toBe(true);
+    expect(top.ideas.cards[0].jobs.map((j) => j.id)).toEqual(["d"]);
+  });
+});
+
+describe("board: blocked parts", () => {
+  it("blocks a part by an open issue, and not once that issue is closed", () => {
+    const packets = [
+      packet({ file: "s.md", part: 1, of: 2, issue: 11 }),
+      packet({ file: "s-2.md", part: 2, of: 2, issue: 12, blockedBy: [11, 5] }),
+    ];
+    const blocked = board(all({ packets }), [], [11, 12]).rows[0].cells.posted.cards[1];
+    expect(blocked.blockedBy).toEqual([11]);
+    expect(nextAction(blocked)).toEqual({ action: "build", disabled: true });
+    const free = board(all({ packets }), [], [12]).rows[0].cells.posted.cards[1];
+    expect(free.blockedBy).toEqual([]);
+    expect(nextAction(free)).toEqual({ action: "build", disabled: false });
+  });
+});
+
+describe("board: the Merged cap", () => {
+  /** @param {string} name @param {number} first @param {number} n */
+  const mergedSplit = (name, first, n) =>
+    Array.from({ length: n }, (_, i) =>
+      packet({
+        file: i ? `${name}-${i + 1}.md` : `${name}.md`,
+        part: i + 1,
+        of: n,
+        issue: first + i,
+      }),
+    );
+  /** @param {number} first @param {number} n */
+  const mergedPrs = (first, n) =>
+    Array.from({ length: n }, (_, i) =>
+      pr(first + i, "MERGED", `2026-01-${String(10 + i).padStart(2, "0")}T00:00:00Z`),
+    );
+
+  it("keeps a row's 5 most recent merged cards and counts the 2 more", () => {
+    const list = all({ packets: mergedSplit("m", 100, 7), prs: mergedPrs(100, 7) });
+    const [row] = board(list, [], []).rows;
+    expect(row.cells.merged.cards).toHaveLength(MERGED_CAP);
+    expect(row.cells.merged.more).toBe(2);
+    expect(row.cells.merged.cards.map((c) => c.part?.issue)).toEqual([106, 105, 104, 103, 102]);
+  });
+
+  it("caps the top row and each bundle's row separately", () => {
+    const singles = Array.from({ length: 7 }, (_, i) =>
+      packet({ file: `one-${String.fromCharCode(97 + i)}.md`, issue: 200 + i }),
+    );
+    const list = all({
+      packets: [...singles, ...mergedSplit("m", 100, 6)],
+      prs: [...mergedPrs(200, 7), ...mergedPrs(100, 6)],
+    });
+    const { top, rows } = board(list, [], []);
+    expect(top.merged.cards).toHaveLength(5);
+    expect(top.merged.more).toBe(2);
+    expect(rows[0].cells.merged.cards).toHaveLength(5);
+    expect(rows[0].cells.merged.more).toBe(1);
+  });
+});
+
+describe("board: archived bundles", () => {
+  it("leaves archived bundles off the board", () => {
+    const id = "0b5e0c1e-0000-4000-8000-000000000001";
+    const list = all({
+      packets: [packet({ file: "gone.md", bundle: id }), packet({ file: "kept.md" })],
+      records: [
+        {
+          id,
+          idea: null,
+          packets: [],
+          issues: [],
+          runs: [],
+          branches: [],
+          prs: [],
+          archived: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    const { top, rows } = board(list, [], []);
+    expect(rows).toEqual([]);
+    expect(keys(top.drafting)).toEqual(["kept"]);
+  });
+});

@@ -5,7 +5,8 @@
  */
 
 /**
- * A draft as GET /api/packets returns it.
+ * A draft as GET /api/packets returns it. `blockedBy` is the issues its
+ * Blocked by names, open or not.
  * @typedef {{
  *   file: string,
  *   path: string,
@@ -15,6 +16,7 @@
  *   of: number,
  *   missing: string[],
  *   warnings: string[],
+ *   blockedBy?: number[],
  * }} Packet
  */
 

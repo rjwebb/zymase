@@ -395,32 +395,113 @@ button.dismiss {
   padding: 0 0.3rem;
   color: inherit;
 }
-.chips {
-  border: none;
-  padding: 0;
-  margin: 0.75rem 0;
-  display: flex;
-  gap: 0.3rem;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.chips legend {
-  float: left;
-  margin-right: 0.4rem;
-  color: var(--muted);
-  font-size: 0.9em;
-}
-.chip {
+.waiting-tag {
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
   border-radius: 1rem;
-  font-size: 0.9em;
+  border: 1px solid var(--wait);
+  color: var(--wait);
+  font-size: 0.75rem;
+  font-weight: normal;
+  vertical-align: middle;
+}
+.board-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  margin-top: 0.75rem;
+}
+.board-layout.with-panel {
+  grid-template-columns: minmax(0, 1fr) 22rem;
+}
+.board {
+  overflow-x: auto;
+}
+.board-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(9rem, 1fr));
+  gap: 0.5rem;
+}
+.board-columns {
+  position: sticky;
+  top: 0;
+  font-weight: 600;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+.board > .board-row:not(.board-columns),
+.board-lane {
+  border-bottom: 1px solid var(--border);
+  padding: 0.5rem 0;
+}
+.board-lane-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+.board-lane-head .waiting-tag {
+  margin-left: 0;
+}
+.board-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.board-cell .more {
+  margin: 0;
+}
+.card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.card.waiting {
+  border: 2px solid var(--wait);
+}
+.card.blocked {
+  border-style: dashed;
+  opacity: 0.55;
+}
+.blocked-note {
   color: var(--muted);
 }
-.chip.on {
-  border-color: var(--accent);
-  color: inherit;
+.card .blocked-note {
+  display: block;
 }
-.chip .count {
-  opacity: 0.7;
+.card-panel {
+  position: sticky;
+  top: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.75rem;
+}
+.card-panel h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.card-panel h4 {
+  margin: 1rem 0 0.3rem;
+  font-size: 0.9rem;
+}
+.card-jobs {
+  margin: 0;
+  padding-left: 1.2rem;
 }
 .warnings {
   display: inline-block;

@@ -263,7 +263,12 @@ export function App() {
           />
         )}
         {view?.screen === "bundles" && (
-          <Work onAdded={(key) => navigate({ screen: "bundle", key })} jobsVersion={jobsVersion} />
+          <Work
+            onAdded={(key) => navigate({ screen: "bundle", key })}
+            jobsVersion={jobsVersion}
+            jobs={list}
+            onStart={startJob}
+          />
         )}
         {view?.screen === "bundle" && (
           <BundleView

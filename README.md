@@ -764,8 +764,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   question (keep a split, or post every part of one) has yes and no buttons
   with the default picked out and focused. `--no-ask` (the "ask" box) prints
   the questions instead, as at the terminal.
-- **Bundles**: one row per bundle, joining an idea to its draft, its runs
-  and its PRs. A bundle with an ID (from `GET /api/bundles`) is keyed by it
+- **Bundles**: a board of the bundles, each joining an idea to its draft,
+  its runs and its PRs. A bundle with an ID (from `GET /api/bundles`) is keyed by it
   and holds the artifacts its record lists and every draft, run and local
   idea whose stamp names it (and the runs of its parts' issues); a record
   with nothing else here still shows as a bundle. A PR joins it when the
@@ -777,31 +777,63 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   drafted from or, for `<n>.md`, issue #n; each local idea with no draft; each
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
   rest still listed); and each run whose issue has no draft here, keyed by the
-  issue. "New idea" opens a box that adds a local idea to `.factory/ideas/`,
+  issue. The page header has "Bundles", "n waiting on you" (the jobs
+  waiting for answers, when there are any), "Refresh from GitHub" and
+  "+ New idea", which opens a box that adds a local idea to `.factory/ideas/`,
   as `zymase idea "..."` does, and opens its view; images picked in its
   file input (PNG, JPEG, GIF or WebP) are uploaded to the idea's
-  `.factory/ideas/<key>.images/` once it is written. A row shows the idea (its
-  title links to the bundle's view; an issue's `#n` links to GitHub), with
-  its image count when it has images, and the bundle's key, then each
-  part's title, when its draft was last modified, issue link, part n of m and
-  lint result (the empty sections by
-  name, and the warnings in a list that opens), the part's latest run (state,
-  reasons, cost and `run finished <date time>`), and its
-  pull request: `#<number>` linking to it, with its state (`OPEN`, `MERGED`
-  or `CLOSED`) as a badge. Next to an issue's `#n` (a part's issue, or an
-  idea that is a GitHub issue) and a PR's `#n` the row shows
-  `created <date time> · updated <date time>`, when GitHub says it was opened
-  and last updated, leaving out each time that is not known (a closed issue
-  is not in the server's copy, so its times are not). A part's PR is the newest one (highest number)
+  `.factory/ideas/<key>.images/` once it is written.
+
+  The board's columns are the stages a card can be at: Ideas, Drafting,
+  Posted, Building and Merged (`ui/src/board.mjs`). A part is in Merged once
+  its PR is merged; else in Building once it has a run, or a build of its
+  issue is running or waiting; else in Posted once it has an issue; else in
+  Drafting. A bundle with no part posted is one card, in Ideas while it has
+  no draft and in Drafting after. A bundle of two or more parts with any
+  part posted gets its own row (a swimlane) across the columns, with a card
+  per part in its part's column, so a part left unposted sits in Drafting in
+  that row; a bundle whose parts are all merged keeps its row like any
+  other. Every other bundle (one not posted, or of one part) is a card in a
+  shared top row, in its part's column. Archived bundles are not on the
+  board (their view and a job's "Open its bundle" still open them), and
+  there are no stage chips. A row's header has the bundle's title,
+  "n parts · n merged · $cost" (the cost is the sum of its parts' latest
+  build runs' costs; earlier runs and draft and revise jobs are not
+  counted), a "waiting on you" tag while any job whose bundle it is waits
+  for answers, an Open link to the bundle's view, and a toggle that
+  collapses the row; rows start expanded, and which are collapsed is kept
+  for the tab. A card shows its title and, once posted, its `#n`. A job
+  belongs to a card when its target names the card's part (its issue number
+  or its draft's path or file), and, on a card of the top row, when its
+  bundle is the card's; a card with a job waiting for answers has an amber
+  border. A draft or revise names a whole bundle, not one part, so in a
+  bundle's row a waiting one marks only the row's header, while on a card of
+  the top row it marks the card. A part whose Blocked by (`blockedBy` on
+  `GET /api/packets`) names an issue that is still open (one in the
+  server's copy of the open issues) shows "blocked by #n" and looks locked:
+  a dashed border, greyed. In each row, the top row's included, Merged shows
+  the 5 most recent cards (by their PR's update, else the bundle's) and,
+  when there are more, "+n more", which is not a link.
+
+  Clicking a card selects it and opens a side panel: where it is ("idea",
+  "draft", or for instance "part 3 of 4 · posted as #90"); what is
+  happening (its running or waiting job, else its latest run's state,
+  reasons, cost and PR, else its PR); its next step as a button that opens
+  the step's form in the panel ("Draft…" on an idea, "Post…" on a draft,
+  "Build…" on a posted part or one whose run ended with no merged PR, none
+  on a merged part), or "Answer", opening the job, while a job waits; and
+  its jobs, each linking to its view. A blocked part's button is disabled
+  and the panel says "blocked by #n (still open)". A part's PR is the newest one (highest number)
   from its run's branch; else, in a bundle with an ID, one the ID joins (the
   part's issue's first, and any for a bundle of one part); else the newest
   from a `factory/<issue>-` branch,
   so a PR from a run in another checkout still shows; a part with a run and
-  no PR found keeps a link to a search for the run branch's PRs. Last, the
-  row shows when the bundle was updated: the latest of its local idea's and
+  no PR found keeps a link to a search for the run branch's PRs. A bundle
+  was updated at the latest of its local idea's and
   drafts' modified times, its runs' finished times, and the times GitHub says
   its idea's issue, its parts' issues and its parts' PRs were last updated,
-  blank when none is known. The rows are listed by that time, newest first,
+  or at no known time when none is known. The rows, and the top row's cards
+  in each column, are in order of that time, newest first,
   those with no time last, so a bundle whose issue or PR just changed on
   GitHub moves to the top. A bundle's created time is its record's `created`, or for a bundle
   with no record (or a record with no `created`) the oldest of those same
@@ -814,10 +846,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   draft, `merged` once every part has a merged PR, `built` once a part has a
   run, `draft` while a part has no issue, else `posted` (every part is posted
   and none has a run); and `archived`, over every other stage (`merged`
-  included), while the bundle's record has `archived` set. A row of buttons,
-  one per stage with its count, picks the stages listed; all but `merged` and
-  `archived` at first, and the choice is kept for the tab. If `gh` fails to list the PRs, its error is shown and no bundle is
-  `merged`. Clicking a row's idea title opens the bundle's view at
+  included), while the bundle's record has `archived` set. If `gh` fails to list the PRs, its error is shown and no bundle is
+  `merged`. A row's Open link, and the bundle's title in a card's panel, open the bundle's view at
   `#/bundle/<id>` (`#/bundle/<key>` for a bundle with no ID; a job's "Open
   its bundle" opens the same view, finding the bundle by ID, key, draft file
   or issue number, whatever its stage). The view shows just that bundle: its
@@ -863,7 +893,7 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   waits for you.
   A bundle that is not archived, with an ID or an issue as its idea, has
   "Archive (not planned)…", which asks first, saying that the bundle leaves
-  the Bundles list until the `archived` stage is picked and that its issues
+  the Bundles board and that its issues
   are closed on GitHub as not planned, its PRs left alone; it then archives
   the bundle as `zymase archive` does (`POST /api/bundles/archive`, by ID, or
   by issue for an issue bundle with no ID, which mints it a record) and shows
@@ -896,7 +926,7 @@ the first request that needs them, again when a `post` or `build` job ends,
 and on "Refresh from GitHub" (`POST /api/github/refresh`), with no timer;
 the issues an archive closes (`POST /api/bundles/archive`) leave it.
 When `gh` fails, the copy keeps the lists it last had and records the error.
-The Bundles list and a bundle's view listen on `GET /api/github/events` while
+The Bundles board and a bundle's view listen on `GET /api/github/events` while
 open and reload each time the copy changes.
 
 Between those fetches the copy is kept in sync with GitHub by a webhook. Once

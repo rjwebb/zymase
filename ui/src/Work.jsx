@@ -9,6 +9,7 @@ import {
   upload,
   watchGithub,
 } from "./api.mjs";
+import { board, COLUMN_TITLES, COLUMNS, cardPlace, nextAction, waitingCount } from "./board.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { Markdown } from "./Markdown.jsx";
@@ -16,16 +17,7 @@ import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
-import {
-  bundles,
-  bundlesAt,
-  byUpdated,
-  DEFAULT_STAGES,
-  findBundle,
-  imagesFromIssue,
-  STAGES,
-  stageCounts,
-} from "./work.mjs";
+import { bundles, findBundle, imagesFromIssue } from "./work.mjs";
 
 /** The image types an upload takes, as the server checks them. */
 const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
@@ -33,9 +25,6 @@ const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 /** What an uploaded image is for, said beside every upload input. */
 const IMAGE_NOTE =
   "Images are references for drafting and revising only; they are not uploaded to GitHub.";
-
-/** "1 image" or "n images". */
-const imagesCount = (n) => `${n} ${n === 1 ? "image" : "images"}`;
 
 /**
  * An idea's or a draft's images (`path`: its images route) as thumbnails,
@@ -266,27 +255,6 @@ function bundleTitle(bundle) {
   if (idea?.title) return idea.title;
   if (idea?.kind === "issue") return `#${idea.number}`;
   return bundle.key;
-}
-
-/** When a part's draft was last written, or nothing when that is not known. */
-function DraftTime({ part }) {
-  if (part.modifiedAt == null) return null;
-  return <span className="muted small time"> modified {dateTime(part.modifiedAt)}</span>;
-}
-
-/**
- * A part in one line, as the list shows it: draft, when it was modified,
- * issue, part n of m, lint, run and PR.
- */
-function PartSummary({ part }) {
-  return (
-    <div className="part">
-      {part.file && <span>{part.title || part.file}</span>}
-      <DraftTime part={part} /> <Issue part={part} />
-      {part.of > 1 && <span className="muted"> {`${part.part} of ${part.of}`}</span>}{" "}
-      <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
-    </div>
-  );
 }
 
 /**
@@ -591,7 +559,7 @@ function archiveTargetOf(bundle) {
 
 /**
  * Archive (not planned) and Unarchive. Archiving asks first: the bundle
- * leaves the Bundles list, and its issues are closed on GitHub as not
+ * leaves the Bundles board, and its issues are closed on GitHub as not
  * planned, its PRs left alone. Unarchiving does not reopen them.
  */
 function ArchiveControls({ bundle, onDone, setError }) {
@@ -644,8 +612,8 @@ function ArchiveControls({ bundle, onDone, setError }) {
       {!bundle.archived && asking && (
         <div className="inline-form confirm">
           <p>
-            Archive this bundle as not planned? It leaves the Bundles list until you pick the
-            archived stage, and its issues are closed on GitHub as not planned.{" "}
+            Archive this bundle as not planned? It leaves the Bundles board, and its issues are
+            closed on GitHub as not planned.{" "}
             <span className="muted">Its pull requests are left alone.</span>
           </p>
           <div className="buttons">
@@ -1007,7 +975,7 @@ function NewIdea({ onAdded }) {
   };
   return (
     <details className="new-idea">
-      <summary>New idea</summary>
+      <summary>+ New idea</summary>
       <form className="new-job" onSubmit={add}>
         <textarea
           value={text}
@@ -1040,21 +1008,21 @@ function NewIdea({ onAdded }) {
   );
 }
 
-const STAGES_KEY = "zymase-work-stages";
+const COLLAPSED_KEY = "zymase-board-collapsed";
 
-/** The stages the list showed last in this tab, or the default. */
-function savedStages() {
+/** The keys of the board's rows collapsed last in this tab; none at first. */
+function savedCollapsed() {
   try {
-    const stages = JSON.parse(window.sessionStorage.getItem(STAGES_KEY) ?? "null");
-    if (Array.isArray(stages) && stages.every((s) => STAGES.includes(s))) return stages;
+    const keys = JSON.parse(window.sessionStorage.getItem(COLLAPSED_KEY) ?? "null");
+    if (Array.isArray(keys) && keys.every((k) => typeof k === "string")) return keys;
   } catch {
-    // not JSON; the default
+    // not JSON; none
   }
-  return DEFAULT_STAGES;
+  return [];
 }
 
 /**
- * What the Bundles list and a bundle's view are made from: the ideas, drafts,
+ * What the Bundles board and a bundle's view are made from: the ideas, drafts,
  * runs, PRs and bundle records, loaded again as jobs wait or end and as the
  * server's copy of GitHub changes. `refresh` asks the server to read GitHub again.
  */
@@ -1119,103 +1087,273 @@ function SourceErrors({ sources, error, setError }) {
 }
 
 /**
- * The Bundles screen: each bundle, an idea (local, or an open GitHub issue)
- * with its packets, their issues, runs and PRs, and when it was last updated,
- * the newest first (byUpdated in work.mjs). A row's idea title opens the
- * bundle's view (`#/bundle/<key>`); a new idea opens in its view (`onAdded`).
+ * The Bundles screen: a board (board.mjs) with a column per stage, a top row
+ * of the ideas, drafts and one-part bundles, and a row per bundle of two or
+ * more parts once one is posted. Clicking a card opens it in a side panel;
+ * jobs start through `onStart`. A new idea opens in its view (`onAdded`).
  */
-export function Work({ onAdded, jobsVersion }) {
+export function Work({ onAdded, jobsVersion, jobs, onStart }) {
   const { sources, error, setError, refresh } = useSources(jobsVersion);
-  const [stages, setStages] = useState(savedStages);
+  const [collapsed, setCollapsed] = useState(savedCollapsed);
   useEffect(() => {
-    window.sessionStorage.setItem(STAGES_KEY, JSON.stringify(stages));
-  }, [stages]);
+    window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
+  }, [collapsed]);
+  const [selected, setSelected] = useState(null);
 
   const all = sources ? bundles(sources) : [];
-  const counts = stageCounts(all);
-  const shown = byUpdated(bundlesAt(all, stages));
-
-  const toggleStage = (stage) =>
-    setStages(
-      stages.includes(stage)
-        ? stages.filter((s) => s !== stage)
-        : STAGES.filter((s) => s === stage || stages.includes(s)),
+  const open = Object.keys(sources?.ideas.issueTimes ?? {}).map(Number);
+  const { top, rows } = board(all, jobs ?? [], open);
+  const waiting = waitingCount(jobs ?? []);
+  const cards = [top, ...rows.map((r) => r.cells)].flatMap((cells) =>
+    COLUMNS.flatMap((c) => cells[c].cards),
+  );
+  const card = cards.find((c) => c.key === selected) ?? null;
+  const start = (spec) => onStart(spec).catch((e) => setError(e.message));
+  const toggleRow = (key) =>
+    setCollapsed(
+      collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
     );
+  const select = (key) => setSelected(selected === key ? null : key);
+  const topCount = COLUMNS.reduce((n, c) => n + top[c].cards.length + top[c].more, 0);
 
   return (
-    <section>
+    <section className="board-screen">
       <div className="heading">
-        <h2>Bundles</h2>
+        <h2>
+          Bundles
+          {waiting > 0 && <span className="waiting-tag">{waiting} waiting on you</span>}
+        </h2>
         <button type="button" onClick={refresh}>
           Refresh from GitHub
         </button>
       </div>
       <SourceErrors sources={sources} error={error} setError={setError} />
       <NewIdea onAdded={onAdded} />
-      <fieldset className="chips">
-        <legend>Stages shown</legend>
-        {STAGES.map((stage) => (
+      {!sources && !error && <p className="muted">Loading…</p>}
+      {sources && !topCount && !rows.length && <p className="muted">No ideas, drafts or runs.</p>}
+      <div className={`board-layout ${card ? "with-panel" : ""}`}>
+        <div className="board">
+          <div className="board-row board-columns">
+            {COLUMNS.map((c) => (
+              <div key={c} className="board-column-title">
+                {COLUMN_TITLES[c]}
+              </div>
+            ))}
+          </div>
+          {topCount > 0 && <BoardCells cells={top} selected={selected} onSelect={select} />}
+          {rows.map((row) => {
+            const shut = collapsed.includes(row.key);
+            return (
+              <div key={row.key} className={`board-lane ${row.waiting ? "waiting" : ""}`}>
+                <div className="board-lane-head">
+                  <button
+                    type="button"
+                    className="link"
+                    aria-expanded={!shut}
+                    onClick={() => toggleRow(row.key)}
+                  >
+                    {shut ? "▸" : "▾"}
+                  </button>
+                  <strong>{bundleTitle(row.bundle)}</strong>
+                  <span className="muted small">
+                    {row.parts} parts · {row.merged} merged · ${row.cost.toFixed(2)}
+                  </span>
+                  {row.waiting && <span className="waiting-tag">waiting on you</span>}
+                  <a className="small" href={routeHash({ screen: "bundle", key: row.key })}>
+                    Open
+                  </a>
+                </div>
+                {!shut && <BoardCells cells={row.cells} selected={selected} onSelect={select} />}
+              </div>
+            );
+          })}
+        </div>
+        {card && (
+          <CardPanel key={card.key} card={card} start={start} onClose={() => setSelected(null)} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** One row of the board: a cell per column, each with its cards and Merged's "+n more". */
+function BoardCells({ cells, selected, onSelect }) {
+  return (
+    <div className="board-row">
+      {COLUMNS.map((c) => (
+        <div key={c} className="board-cell">
+          {cells[c].cards.map((card) => (
+            <BoardCard
+              key={card.key}
+              card={card}
+              selected={selected === card.key}
+              onSelect={() => onSelect(card.key)}
+            />
+          ))}
+          {cells[c].more > 0 && <p className="muted small more">+{cells[c].more} more</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A card's title: its part's draft title, else its bundle's. */
+const cardTitle = (card) =>
+  (card.part && card.bundle.parts.length > 1 ? card.part.title || card.part.file : null) ??
+  bundleTitle(card.bundle);
+
+/** "blocked by #1, #2". */
+const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).join(", ")}`;
+
+/** A card: its title and #n once posted; amber while a job waits, dashed and grey while blocked. */
+function BoardCard({ card, selected, onSelect }) {
+  const classes = [
+    "card",
+    card.waiting && "waiting",
+    card.blockedBy.length > 0 && "blocked",
+    selected && "selected",
+  ].filter(Boolean);
+  return (
+    <button type="button" className={classes.join(" ")} aria-pressed={selected} onClick={onSelect}>
+      <span className="card-title">{cardTitle(card)}</span>
+      {card.part?.issue != null && <span className="muted small"> #{card.part.issue}</span>}
+      {card.blockedBy.length > 0 && <span className="small blocked-note">{blockedText(card)}</span>}
+    </button>
+  );
+}
+
+/**
+ * What a card is doing: its running or waiting job, else its latest run's
+ * state and reasons with its PR, else its PR, else nothing.
+ */
+function CardStatus({ card }) {
+  const live = card.jobs.find((j) => j.state !== "done");
+  if (live)
+    return (
+      <p>
+        <a href={routeHash({ screen: "job", id: live.id })}>
+          {live.command} {live.state === "waiting" ? "is waiting for you" : "is running"}
+        </a>
+      </p>
+    );
+  const part = card.part;
+  if (part?.run || part?.pr)
+    return (
+      <p>
+        <RunCell run={part.run} pr={part.pr} />
+      </p>
+    );
+  return <p className="muted">Nothing is running.</p>;
+}
+
+/** The source a bundle drafts from: its local idea's path or its issue's number. */
+const draftSource = (bundle) =>
+  bundle.idea?.kind === "local"
+    ? bundle.idea.path
+    : bundle.idea?.kind === "issue"
+      ? String(bundle.idea.number)
+      : "";
+
+/**
+ * The side panel for the selected card: where it is, what is happening, its
+ * next step as a button opening the existing form here (or Answer, opening
+ * the waiting job), and its jobs.
+ */
+function CardPanel({ card, start, onClose }) {
+  const [open, setOpen] = useState(false);
+  const next = nextAction(card);
+  const { bundle } = card;
+  const source = draftSource(bundle);
+  const postPart = card.part?.file
+    ? card.part
+    : (bundle.parts.find((p) => p.file && p.issue == null) ?? null);
+  const done = (job) => job && setOpen(false);
+  /** The button's label, or null when the step cannot be taken from here. */
+  const label =
+    next?.action === "draft" && source
+      ? "Draft…"
+      : next?.action === "post" && postPart
+        ? "Post…"
+        : next?.action === "build" && card.part?.issue != null
+          ? "Build…"
+          : null;
+  return (
+    <aside className="card-panel">
+      <div className="heading">
+        <h3>{cardTitle(card)}</h3>
+        <button type="button" className="link small" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <p className="muted">
+        {cardPlace(card)} ·{" "}
+        <a href={routeHash({ screen: "bundle", key: bundle.key })}>{bundleTitle(bundle)}</a>
+      </p>
+      {card.blockedBy.length > 0 && (
+        <p className="blocked-note">{blockedText(card)} (still open)</p>
+      )}
+      <CardStatus card={card} />
+      {next?.action === "answer" && (
+        <a className="button primary" href={routeHash({ screen: "job", id: next.job.id })}>
+          Answer
+        </a>
+      )}
+      {label && (
+        <div className="buttons">
           <button
             type="button"
-            key={stage}
-            aria-pressed={stages.includes(stage)}
-            className={`chip ${stages.includes(stage) ? "on" : ""}`}
-            onClick={() => toggleStage(stage)}
+            className={open ? "primary active" : "primary"}
+            disabled={next?.disabled}
+            onClick={() => setOpen(!open)}
           >
-            {stage} <span className="count">{counts[stage]}</span>
+            {label}
           </button>
-        ))}
-      </fieldset>
-      <table className="list work">
-        <thead>
-          <tr>
-            <th>idea</th>
-            <th>stage</th>
-            <th>parts</th>
-            <th>updated</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((bundle) => (
-            <tr key={bundle.key}>
-              <td>
-                <div className="idea-title">
-                  <IdeaCell
-                    idea={bundle.idea}
-                    href={routeHash({ screen: "bundle", key: bundle.key })}
-                  />
-                  {bundle.idea?.kind === "local" && bundle.idea.images > 0 && (
-                    <span className="muted small"> · {imagesCount(bundle.idea.images)}</span>
-                  )}
-                </div>
-                <div className="muted small">{bundle.key}</div>
-              </td>
-              <td>{bundle.stage}</td>
-              <td>
-                {bundle.parts.map((part) => (
-                  <PartSummary key={part.file ?? part.run?.dir} part={part} />
-                ))}
-              </td>
-              <td className="time">{dateTime(bundle.updated)}</td>
-            </tr>
+        </div>
+      )}
+      {open && !next?.disabled && next?.action === "draft" && (
+        <DraftForm
+          bundleKey={draftKeyOf(bundle)}
+          again={false}
+          dirty={false}
+          onStart={(opts) => start({ command: "draft", target: source, opts }).then(done)}
+          onCancel={() => setOpen(false)}
+        />
+      )}
+      {open && !next?.disabled && next?.action === "post" && postPart && (
+        <PostConfirm
+          part={postPart}
+          dirty={false}
+          onPost={(opts) => start({ command: "post", target: postPart.path, opts }).then(done)}
+          onCancel={() => setOpen(false)}
+        />
+      )}
+      {open && !next?.disabled && next?.action === "build" && card.part && (
+        <BuildForm
+          issue={card.part.issue}
+          run={card.part.run}
+          dirty={false}
+          onStart={(opts) =>
+            start({ command: "build", target: String(card.part.issue), opts }).then(done)
+          }
+          onCancel={() => setOpen(false)}
+        />
+      )}
+      <h4>Jobs</h4>
+      {card.jobs.length ? (
+        <ul className="card-jobs">
+          {card.jobs.map((job) => (
+            <li key={job.id}>
+              <a href={routeHash({ screen: "job", id: job.id })}>
+                {job.command} {job.target.split("/").pop()}
+              </a>{" "}
+              <span className="muted small">{job.state}</span>
+            </li>
           ))}
-          {sources && !shown.length && (
-            <tr>
-              <td colSpan={4} className="muted">
-                {all.length ? "Nothing at the stages shown." : "No ideas, drafts or runs."}
-              </td>
-            </tr>
-          )}
-          {!sources && !error && (
-            <tr>
-              <td colSpan={4} className="muted">
-                Loading…
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </section>
+        </ul>
+      ) : (
+        <p className="muted small">None.</p>
+      )}
+    </aside>
   );
 }
 
