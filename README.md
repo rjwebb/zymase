@@ -1004,7 +1004,7 @@ The API:
 
 | Route                         | What it does                                                                 |
 | ----------------------------- | ---------------------------------------------------------------------------- |
-| `GET /api/jobs`               | the jobs, each with `ref` (what Bundles finds its bundle by: the bundle ID when its draft or idea has one) and `commandLine` (the same command at a terminal) |
+| `GET /api/jobs`               | the jobs, each with `ref` (what Bundles finds its bundle by: the bundle ID when its draft or idea has one), `commandLine` (the same command at a terminal) and `waitingSince` (in ms: when it began waiting for answers, or null when it is not waiting) |
 | `DELETE /api/jobs`            | remove the jobs that have ended: `{ cleared }`                               |
 | `POST /api/jobs`              | `{ command, target, comment?, opts? }`: start a job; 400 for input `zymase` would reject, 409 while a job writing the same files runs (a draft or revise of the same draft, a build of the same issue) |
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |

@@ -244,6 +244,66 @@ describe("createJobs stop and clear", () => {
     expect(job.events[2]).toEqual({ type: "answered", stopped: true });
   });
 
+  it("says since when a job has waited for answers, until they come", async () => {
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        await io.ask(["First?"]);
+        return 0;
+      },
+    });
+    const started = jobs.start(specOf({ command: "draft", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    expect(jobView(job).waitingSince).toBeNull();
+    await vi.waitFor(() => expect(job.state).toBe("waiting"));
+    const since = jobView(job).waitingSince;
+    expect(typeof since).toBe("number");
+    expect(since).toBeGreaterThanOrEqual(job.startedAt);
+    expect(jobs.answer(job.id, { answers: ["Yes"] })).toEqual({ status: 200 });
+    expect(jobView(job).waitingSince).toBeNull();
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect(jobView(job).waitingSince).toBeNull();
+  });
+
+  it("says since when a job has waited for a yes or no, until it comes", async () => {
+    const jobs = createJobs({
+      runner: async (_job, io) => ((await io.confirm("Go on?", true)) ? 0 : 1),
+    });
+    const started = jobs.start(specOf({ command: "draft", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    await vi.waitFor(() => expect(job.state).toBe("waiting"));
+    const since = jobView(job).waitingSince;
+    expect(typeof since).toBe("number");
+    expect(since).toBeGreaterThanOrEqual(job.startedAt);
+    expect(jobs.answer(job.id, { confirm: false })).toEqual({ status: 200 });
+    expect(jobView(job).waitingSince).toBeNull();
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect(job.exitCode).toBe(1);
+  });
+
+  it("stops saying a job waits once it is stopped while waiting", async () => {
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        try {
+          await io.ask(["First?"]);
+          return 0;
+        } catch (e) {
+          return /** @type {any} */ (e).code;
+        }
+      },
+    });
+    const started = jobs.start(specOf({ command: "draft", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    await vi.waitFor(() => expect(job.state).toBe("waiting"));
+    expect(typeof jobView(job).waitingSince).toBe("number");
+    jobs.stop(job.id);
+    expect(jobView(job).waitingSince).toBeNull();
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect(jobView(job).waitingSince).toBeNull();
+  });
+
   it("ends a job stopped before it began without running it", async () => {
     let ran = false;
     const jobs = createJobs({

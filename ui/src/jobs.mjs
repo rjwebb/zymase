@@ -16,6 +16,7 @@
  *   exitCode: number | null,
  *   startedAt: number,
  *   endedAt?: number | null,
+ *   waitingSince?: number | null,
  *   stopping?: boolean,
  *   stopped?: boolean,
  *   terminal: string | null,

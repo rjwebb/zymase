@@ -2,6 +2,10 @@
 
 ## 0.3.0 (unreleased)
 
+- `GET /api/jobs` now gives each job `waitingSince`: when it began waiting
+  for answers (ms), or null when it is not waiting. It goes back to null
+  once the job is answered or stopped (README.md "Web UI", the API table).
+
 - On the Bundles board, a card can be dragged to the next column within its
   own row: an idea dropped on Drafting, or a posted part dropped on Building
   (that one part, never a whole bundle), opens the step's confirm dialog
