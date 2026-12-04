@@ -16,6 +16,7 @@ import {
   readBundle,
   removeFromBundle,
   setBundleArchived,
+  setBundleDraft,
   withoutBundleLine,
 } from "../lib/bundle.mjs";
 
@@ -63,6 +64,7 @@ describe("bundle records", () => {
       worktrees: [],
       prs: [],
       archived: null,
+      draft: null,
     });
     expect(readBundle(root, bundle.id)).toEqual(bundle);
     const given = newBundleId();
@@ -101,6 +103,30 @@ describe("bundle records", () => {
     expect(readBundle(root, id)?.archived).toBeNull();
     writeFileSync(file, JSON.stringify({ ...old, archived: 3 }));
     expect(readBundle(root, id)?.archived).toBeNull();
+  });
+
+  it("reads a record with no draft field, or a malformed one, as no draft", () => {
+    const { id } = createBundle(root);
+    const file = bundleFile(root, id);
+    const { draft, ...old } = JSON.parse(readFileSync(file, "utf8"));
+    expect(draft).toBeNull();
+    writeFileSync(file, JSON.stringify(old));
+    expect(readBundle(root, id)?.draft).toBeNull();
+    writeFileSync(file, JSON.stringify({ ...old, draft: { cost: "1", ms: 3 } }));
+    expect(readBundle(root, id)?.draft).toBeNull();
+  });
+
+  it("sets a bundle's draft time and cost", () => {
+    const { id } = createBundle(root, { idea: { issue: 4 } });
+    expect(setBundleDraft(root, id, { cost: 1.25, ms: 240_000 })?.draft).toEqual({
+      cost: 1.25,
+      ms: 240_000,
+    });
+    expect(readBundle(root, id)?.draft).toEqual({ cost: 1.25, ms: 240_000 });
+    expect(readBundle(root, id)?.idea).toEqual({ issue: 4 });
+    expect(setBundleDraft(root, id, null)?.draft).toBeNull();
+    expect(readBundle(root, id)?.draft).toBeNull();
+    expect(setBundleDraft(root, newBundleId(), { cost: 1, ms: 1 })).toBeNull();
   });
 
   it("archives a bundle with the time, keeps the first time, and unarchives it", () => {

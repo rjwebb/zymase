@@ -64,7 +64,14 @@ import { reviseTarget } from "./targets.mjs";
  *   worktrees?: string[],
  *   prs: number[],
  *   archived?: string | null,
+ *   draft?: BundleDraft | null,
  * }} BundleRecord
+ */
+
+/**
+ * What drafting a bundle took, from its record: `cost` in US dollars and `ms`
+ * in milliseconds, over its latest draft and every revise since.
+ * @typedef {{ cost: number, ms: number }} BundleDraft
  */
 
 /**
@@ -97,7 +104,9 @@ import { reviseTarget } from "./targets.mjs";
  * updated, and its PR's `createdAt` and `updatedAt` the same for the PR
  * (ISO 8601); each is null when not known (a closed issue is not in the
  * GitHub copy). `blockedBy` is the issues its draft's Blocked by names, open
- * or not ([] with no draft or none named).
+ * or not ([] with no draft or none named), `blockedByParts` the `#part-<n>`
+ * numbers it names and `scope` the paths its Scope names (each [] with no
+ * draft).
  * @typedef {{
  *   file: string | null,
  *   path: string | null,
@@ -115,19 +124,23 @@ import { reviseTarget } from "./targets.mjs";
  *   images: number,
  *   modifiedAt: number | null,
  *   blockedBy: number[],
+ *   blockedByParts: number[],
+ *   scope: string[],
  * }} Part
  */
 
 /**
  * A bundle's stage. `archived` (its record's `archived` is set) overrides
  * the stage its parts give it. A bundle's `archived` is the time its record
- * was archived, or null. `created` is its record's `created` (ms), or else
+ * was archived, or null. `draft` is its record's `draft`, or null when the
+ * record has none. `created` is its record's `created` (ms), or else
  * the oldest of its files' times; `updated` is the latest of them (see
  * fileTimes) and of its issues' and PRs' updates on GitHub (see
  * githubTimes); each is null when no time is known.
  * @typedef {"idea" | "draft" | "posted" | "built" | "merged" | "archived"} Stage
  * @typedef {{ key: string, id: string | null, idea: Idea | null, parts: Part[], stage: Stage,
- *   archived: string | null, created: number | null, updated: number | null }} Bundle
+ *   archived: string | null, draft: BundleDraft | null, created: number | null,
+ *   updated: number | null }} Bundle
  */
 
 /**
@@ -357,6 +370,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
         parts: [],
         stage: "idea",
         archived: null,
+        draft: null,
         created: null,
         updated: null,
       };
@@ -396,6 +410,8 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       images: p.images ?? 0,
       modifiedAt: p.modifiedAt ?? null,
       blockedBy: p.blockedBy ?? [],
+      blockedByParts: p.blockedByParts ?? [],
+      scope: p.scope ?? [],
     };
     runOf.set(part, run);
     const bundle = bundleAt(id ?? key, id);
@@ -470,6 +486,8 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       images: 0,
       modifiedAt: null,
       blockedBy: [],
+      blockedByParts: [],
+      scope: [],
     };
     runOf.set(part, run);
     return part;
@@ -557,6 +575,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
     // An archived record overrides the stage the parts give, merged included.
     bundle.archived = record?.archived ?? null;
     if (bundle.archived) bundle.stage = "archived";
+    bundle.draft = record?.draft ?? null;
     const times = fileTimes(bundle);
     const recorded = record?.created ? Date.parse(record.created) : Number.NaN;
     bundle.created = Number.isNaN(recorded) ? oldest(times) : recorded;

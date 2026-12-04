@@ -264,6 +264,31 @@ Dec 2, 2026.
   before any `gh` call, so a failed close can be retried by archiving again.
   Unarchiving only clears the field and does not reopen the issues: reopening
   is a decision about each issue, made on GitHub.
+- **A finished split is reviewed before it is posted** (Dec 4, 2026,
+  rjwebb/zymase#109). While no part of a split is posted (the bundle is not
+  archived, has two or more parts and every part has a draft), its view is a
+  review screen instead of one panel per part: the title with "Draft ready ·
+  n parts" and the draft's time and cost, a line saying nothing is on GitHub
+  yet, the parts on the left with a checkbox each (ticked at first) and a
+  note on their Scope's size, the chosen part's draft on the right with
+  Edit, Revise and "Check against code", and at the bottom "Post n issues"
+  and "Keep as draft". Post runs one `post --yes --parts` job (no `--parts`
+  when every part is ticked) after saving unsaved edits, then goes to the
+  board. A ticked part blocked by an unticked one is warned about, not
+  stopped: it keeps `#part-<n>` until that part is posted. Unticked parts
+  stay drafts in the bundle's row on the board, where Post on a draft part's
+  card posts that part alone (`--parts <n>`); while the bundle is still
+  under review, its card offers "Review…" (the bundle's view) instead of
+  Post. GET /api/packets gives each draft its `scope` paths and the
+  `blockedByParts` its Blocked by names, for the notes and warnings.
+- **A bundle's record keeps what drafting took.** The record's `draft` is
+  `{ cost, ms }`, summed over a session's rounds (`total_cost_usd` and
+  `duration_ms` of each result), or null; a record without the field reads as
+  null, and drafts made before it are not filled in, so their heading leaves
+  the time and cost out. `draft`, with `--force` too, starts the totals again
+  from that session, since the draft it writes is new; `revise` adds its
+  session to them, since it changes the same draft. A job's cost in the
+  server's memory was not enough: it is lost on restart.
 
 ## zymase ui drops its token
 

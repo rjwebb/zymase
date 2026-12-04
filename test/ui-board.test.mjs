@@ -391,6 +391,29 @@ describe("stepPlan", () => {
     expect(plan?.does.join(" ")).toContain("Open a new GitHub issue");
   });
 
+  it("posts only its own part for a draft part's card in a bundle's row", () => {
+    const packets = [
+      packet({ file: "s.md", part: 1, of: 3, issue: 11 }),
+      packet({ file: "s-2.md", part: 2, of: 3 }),
+      packet({ file: "s-3.md", part: 3, of: 3 }),
+    ];
+    const cards = board(all({ packets }), [], [11]).rows[0].cells.drafting.cards;
+    const card = cards.find((c) => c.part?.part === 3);
+    const plan = stepPlan(/** @type {any} */ (card), []);
+    expect(plan).toMatchObject({
+      command: "post",
+      target: ".factory/packets/s-3.md",
+      parts: "3",
+      refusal: null,
+    });
+    expect(plan?.does.join(" ")).toContain("Open one GitHub issue");
+  });
+
+  it("leaves parts out when a draft is posted whole", () => {
+    const list = all({ packets: [packet({ file: "a-draft.md" })] });
+    expect(stepPlan(board(list, [], []).top.drafting.cards[0], [])?.parts).toBeUndefined();
+  });
+
   it("builds a posted part's issue, with the estimate of earlier builds", () => {
     const list = all({ packets: [packet({ file: "one.md", issue: 7 })] });
     const plan = stepPlan(board(list, [], []).top.posted.cards[0], [

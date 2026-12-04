@@ -6,7 +6,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { addToBundle, bundleLine, createBundle, isBundleId } from "../lib/bundle.mjs";
+import {
+  addToBundle,
+  bundleLine,
+  createBundle,
+  isBundleId,
+  setBundleDraft,
+} from "../lib/bundle.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -343,6 +349,12 @@ describe("the zymase ui ideas routes", () => {
       id: made.id,
       idea: { file: ".factory/ideas/x.md" },
       packets: [".factory/packets/x.md"],
+      draft: null,
+    });
+    setBundleDraft(root, made.id, { cost: 1.2, ms: 240_000 });
+    expect((await (await request("/api/bundles")).json()).bundles[0].draft).toEqual({
+      cost: 1.2,
+      ms: 240_000,
     });
 
     mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
@@ -373,6 +385,31 @@ describe("the zymase ui ideas routes", () => {
     expect(packets.map((/** @type {any} */ p) => [p.file, p.blockedBy])).toEqual([
       ["a.md", [12]],
       ["b.md", []],
+    ]);
+  });
+
+  it("gives each draft on GET /api/packets its Scope paths and the parts its Blocked by names", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
+    writeFileSync(
+      path.join(root, ".factory", "packets", "a.md"),
+      renderDraft({
+        title: "A",
+        sections: { Scope: "`lib/a.mjs`\n`test/a.test.mjs`", "Blocked by": "#part-1, #12" },
+        part: 2,
+        of: 2,
+      }),
+    );
+    writeFileSync(
+      path.join(root, ".factory", "packets", "b.md"),
+      renderDraft({ title: "B", sections: {} }),
+    );
+    const packets = await (await request("/api/packets")).json();
+    expect(
+      packets.map((/** @type {any} */ p) => [p.file, p.scope, p.blockedByParts, p.blockedBy]),
+    ).toEqual([
+      ["a.md", ["lib/a.mjs", "test/a.test.mjs"], [1], [12]],
+      ["b.md", [], [], []],
     ]);
   });
 

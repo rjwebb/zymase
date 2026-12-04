@@ -2,6 +2,18 @@
 
 ## 0.3.0 (unreleased)
 
+- Opening a finished split draft with no part posted shows a review screen:
+  the parts with a checkbox each and a note on their size, the chosen part's
+  draft with Edit, Revise and "Check against code", and "Post n issues"
+  (only the ticked parts, in one job) or "Keep as draft". A ticked part
+  blocked by an unticked one is warned about before posting. On the board,
+  such a bundle's card offers "Review…" instead of Post, and Post on a draft
+  part's card in a bundle's row posts that part alone. The bundle record
+  gains `draft`, the time and cost of its latest draft and every revise
+  since (`draft` starts it again, `revise` adds to it), and GET
+  /api/packets gives each draft `scope` and `blockedByParts` (DECISIONS.md
+  "Bundles").
+
 - `zymase post --parts <list>` (such as `--parts 1,3`) posts only the chosen
   parts of a split and leaves the others as drafts. Only the chosen parts are
   linted; the question is `post <k> issues?`; a number outside the split, or

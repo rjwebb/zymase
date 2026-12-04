@@ -367,6 +367,62 @@ a.button.active {
   border-color: var(--accent);
   font-weight: 600;
 }
+a.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+/* The review screen of a finished split: the parts with checkboxes, the chosen draft beside them. */
+.review {
+  display: grid;
+  gap: 0.5rem;
+}
+.review h3 {
+  margin: 0;
+}
+.review-body {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 3fr;
+  gap: 1rem;
+  align-items: start;
+}
+.review-parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.review-parts li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+.review-parts li.selected {
+  border-color: var(--accent);
+}
+.review-parts button.link {
+  display: grid;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+}
+.review-part-title {
+  font-weight: 600;
+}
+.review-draft .editor {
+  margin-top: 0;
+}
+.review-foot {
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+.review-foot p {
+  margin: 0.25rem 0;
+}
 .nav a.button {
   flex: 1;
   text-align: center;

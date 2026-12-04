@@ -191,6 +191,21 @@ describe("bundles", () => {
     expect(find("30", items)?.parts[0].blockedBy).toEqual([]);
   });
 
+  it("carries a draft's scope and blockedByParts onto its part, [] when it has none", () => {
+    const items = bundles({
+      ideas: noIdeas,
+      packets: [
+        packet({ file: "big.md", part: 1, of: 2, scope: ["lib/a.mjs", "lib/b.mjs"] }),
+        packet({ file: "big-2.md", part: 2, of: 2, blockedByParts: [1] }),
+      ],
+      runs: [run(30, "PR_READY", 1)],
+    });
+    const parts = find("big", items)?.parts;
+    expect(parts?.map((p) => p.scope)).toEqual([["lib/a.mjs", "lib/b.mjs"], []]);
+    expect(parts?.map((p) => p.blockedByParts)).toEqual([[], [1]]);
+    expect(find("30", items)?.parts[0]).toMatchObject({ scope: [], blockedByParts: [] });
+  });
+
   it("is at stage draft while any part of a split has no issue", () => {
     const items = bundles({
       ideas: noIdeas,
@@ -618,6 +633,24 @@ describe("bundles by bundle ID", () => {
       records: [record(ID, { archived: null })],
     });
     expect(unarchived[0]).toMatchObject({ stage: "built", archived: null });
+  });
+
+  it("carries the record's draft time and cost onto the bundle, null when it has none", () => {
+    const draft = { cost: 1.2, ms: 240_000 };
+    const withDraft = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A", bundle: ID })],
+      runs: [],
+      records: [record(ID, { draft })],
+    });
+    expect(withDraft[0].draft).toEqual(draft);
+    const without = bundles({
+      ideas: noIdeas,
+      packets: [packet({ file: "a.md", title: "A", bundle: ID })],
+      runs: [],
+      records: [record(ID)],
+    });
+    expect(without[0].draft).toBeNull();
   });
 
   it("archives an issue bundle through a record whose idea is the issue", () => {

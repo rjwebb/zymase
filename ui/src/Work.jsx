@@ -27,6 +27,7 @@ import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { Markdown } from "./Markdown.jsx";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
+import { blockedWarnings, draftSummary, partNote, postSpec, reviewing } from "./review.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
@@ -685,14 +686,27 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
  * actions. Check, Revise and Post act on the file, so they save unsaved edits
  * first. After each job waits or ends (`version`) the draft is read again: an
  * unedited editor takes the new text, and an edited one says the file changed.
- * An archived bundle's part shows its text read-only, with no actions.
+ * An archived bundle's part shows its text read-only, with no actions. On the
+ * review screen (`review`) it opens at once, labels Check "Check against code",
+ * has no Post of its own, and gives the screen its save through `onSaver`, so
+ * the screen's Post saves unsaved edits first.
  */
-function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version }) {
+function PartPanel({
+  part,
+  bundle,
+  start,
+  onDirty,
+  onSaved,
+  setError,
+  version,
+  review = false,
+  onSaver,
+}) {
   const [text, setText] = useState(null);
   const [saved, setSaved] = useState(null);
   const [onDisk, setOnDisk] = useState(null);
   const [action, setAction] = useState(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(review);
   const [editing, setEditing] = useState(false);
   const dirty = text !== null && text !== saved;
   const id = part.file ?? "";
@@ -743,6 +757,13 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
       return false;
     }
   };
+  const saver = useRef(save);
+  saver.current = save;
+  useEffect(() => {
+    if (!onSaver) return;
+    onSaver(id, saver);
+    return () => onSaver(id, null);
+  }, [id, onSaver]);
   /** Saves, then starts the job; resolves the job, or nothing if either failed. */
   const saveThenStart = async (spec) => {
     if (await save()) return start(spec);
@@ -813,6 +834,7 @@ function PartPanel({ part, bundle, start, onDirty, onSaved, setError, version })
           saveThenStart={saveThenStart}
           start={start}
           onEdit={() => setEditing(true)}
+          review={review}
         />
       )}
       {open && part.file && (
@@ -861,7 +883,9 @@ function PartButtons({
   saveThenStart,
   start,
   onEdit,
+  review,
 }) {
+  const check = review ? "Check against code" : "Check";
   return (
     <>
       <div className="buttons">
@@ -879,7 +903,7 @@ function PartButtons({
               type="button"
               onClick={() => saveThenStart({ command: "check", target: part.path })}
             >
-              {dirty ? "Save and check" : "Check"}
+              {dirty ? `Save and ${check.toLowerCase()}` : check}
             </button>
             <button
               type="button"
@@ -888,13 +912,15 @@ function PartButtons({
             >
               Revise…
             </button>
-            <button
-              type="button"
-              className={action === "post" ? "active" : ""}
-              onClick={() => toggle("post")}
-            >
-              Post…
-            </button>
+            {!review && (
+              <button
+                type="button"
+                className={action === "post" ? "active" : ""}
+                onClick={() => toggle("post")}
+              >
+                Post…
+              </button>
+            )}
           </>
         )}
         {canBuild && (
@@ -1429,7 +1455,7 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
     command === "build"
       ? { run: Boolean(part?.run) || left }
       : command === "post"
-        ? { of: part?.of ?? 1 }
+        ? { of: plan.parts ? 1 : (part?.of ?? 1) }
         : { again: false };
   const fields = workFields(command, context);
   // Build's values include force from the start, for when leftovers show it.
@@ -1453,7 +1479,13 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
     setBusy(true);
     setError("");
     try {
-      await onStart({ command, target: plan.target, opts: jobOpts(command, values, context) });
+      const opts = jobOpts(command, values, context);
+      // One part of a split: --parts names it, and yes skips post's own question.
+      await onStart({
+        command,
+        target: plan.target,
+        opts: plan.parts ? { ...opts, yes: true, parts: plan.parts } : opts,
+      });
       onCancel();
     } catch (err) {
       setError(err.message);
@@ -1474,7 +1506,7 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
               <li key={d}>{d}</li>
             ))}
           </ul>
-          {command === "post" && (part?.of ?? 1) > 1 && !values.yes && (
+          {command === "post" && !plan.parts && (part?.of ?? 1) > 1 && !values.yes && (
             <p className="muted">Post asks again before posting every part of the split.</p>
           )}
           <p className="muted">
@@ -1556,7 +1588,9 @@ function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
   const next = nextAction(card);
   const { bundle } = card;
   const plan = stepPlan(card, jobs);
-  const label = plan ? STEP_LABELS[plan.command] : null;
+  // A finished split with nothing posted is reviewed in its bundle's view, not posted from here.
+  const review = plan?.command === "post" && reviewing(bundle);
+  const label = plan && !review ? STEP_LABELS[plan.command] : null;
   const shut = () => {
     setOpen(false);
     button.current?.focus();
@@ -1582,6 +1616,13 @@ function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
           <button type="button" className="primary" onClick={() => onAnswer(next.job.id)}>
             {answerLabel(next.job)}
           </button>
+        </div>
+      )}
+      {review && (
+        <div className="buttons">
+          <a className="button primary" href={routeHash({ screen: "bundle", key: bundle.key })}>
+            Review…
+          </a>
         </div>
       )}
       {label && (
@@ -1616,6 +1657,119 @@ function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
         <p className="muted small">None.</p>
       )}
     </aside>
+  );
+}
+
+/**
+ * The review screen of a finished split with nothing posted (review.mjs's
+ * `reviewing`): the parts on the left, each with a checkbox (ticked at first)
+ * and a note on its size, and the chosen part's draft on the right. "Post n
+ * issues" saves unsaved edits, posts the ticked parts in one job and goes to
+ * the board; "Keep as draft" goes to the board without posting. Unticked
+ * parts stay drafts, posted later from their own cards in the bundle's row.
+ */
+function Review({ bundle, start, onDirty, onSaved, setError, version }) {
+  const parts = bundle.parts;
+  const [ticked, setTicked] = useState(() => new Set(parts.map((p) => p.part)));
+  const [selected, setSelected] = useState(parts[0]?.part ?? 1);
+  const [busy, setBusy] = useState(false);
+  const savers = useRef(new Map());
+  const onSaver = useCallback((id, saver) => {
+    if (saver) savers.current.set(id, saver);
+    else savers.current.delete(id);
+  }, []);
+  const chosen = parts.filter((p) => ticked.has(p.part)).length;
+  const warnings = blockedWarnings(parts, ticked);
+  const summary = draftSummary(bundle);
+  const board = routeHash({ screen: "bundles" });
+  const toggle = (n) =>
+    setTicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(n)) next.delete(n);
+      else next.add(n);
+      return next;
+    });
+  const post = async () => {
+    setBusy(true);
+    for (const saver of savers.current.values()) {
+      if (!(await saver.current())) {
+        setBusy(false);
+        return;
+      }
+    }
+    const job = await start(postSpec(bundle, ticked));
+    setBusy(false);
+    if (job) window.location.hash = board;
+  };
+  return (
+    <div className="review">
+      <h3>
+        {bundleTitle(bundle)}
+        <span className="muted">
+          {" "}
+          · Draft ready · {parts.length} parts{summary && ` · ${summary}`}
+        </span>
+      </h3>
+      <p className="muted">
+        Nothing is on GitHub yet. Each part you post becomes an issue, and a card of its own in
+        Posted.
+      </p>
+      <div className="review-body">
+        <ul className="review-parts">
+          {parts.map((part) => (
+            <li key={part.part} className={part.part === selected ? "selected" : ""}>
+              <input
+                type="checkbox"
+                checked={ticked.has(part.part)}
+                aria-label={`Post part ${part.part}`}
+                onChange={() => toggle(part.part)}
+              />
+              <button type="button" className="link" onClick={() => setSelected(part.part)}>
+                <span className="review-part-title">
+                  {part.part}. {part.title || part.file}
+                </span>
+                <span className="muted small">{partNote(part)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="review-draft">
+          {parts.map((part) => (
+            <div key={part.file ?? part.part} hidden={part.part !== selected}>
+              <PartPanel
+                part={part}
+                bundle={bundle}
+                start={start}
+                onDirty={onDirty}
+                onSaved={onSaved}
+                setError={setError}
+                version={version}
+                review
+                onSaver={onSaver}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="review-foot">
+        {warnings.map((w) => (
+          <p key={w} className="blocked-note">
+            ! {w}
+          </p>
+        ))}
+        <div className="buttons">
+          <button type="button" className="primary" disabled={chosen === 0 || busy} onClick={post}>
+            Post {chosen} issue{chosen === 1 ? "" : "s"}
+          </button>
+          <a className="button" href={board}>
+            Keep as draft
+          </a>
+        </div>
+        <p className="muted small">
+          Posted issues are visible to anyone who can see the repository.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -1717,10 +1871,9 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
               dirty={dirtyParts.size > 0}
             />
           )}
-          {current.parts.map((part) => (
-            <PartPanel
-              key={part.file ?? part.run?.dir}
-              part={part}
+          {reviewing(current) ? (
+            <Review
+              key={current.key}
               bundle={current}
               start={start}
               onDirty={markDirty}
@@ -1728,7 +1881,20 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
               setError={setError}
               version={jobsVersion}
             />
-          ))}
+          ) : (
+            current.parts.map((part) => (
+              <PartPanel
+                key={part.file ?? part.run?.dir}
+                part={part}
+                bundle={current}
+                start={start}
+                onDirty={markDirty}
+                onSaved={load}
+                setError={setError}
+                version={jobsVersion}
+              />
+            ))
+          )}
         </div>
       )}
     </section>
