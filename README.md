@@ -882,16 +882,18 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   the idea's view does not open.
 
   The board's columns are the stages a card can be at: Ideas, Drafting,
-  Posted, Building and Merged (`ui/src/board.mjs`). A part is in Merged once
-  its PR is merged; else in Building once it has a run, or a build of its
+  Posted and Building (`ui/src/board.mjs`). A part whose PR is merged has
+  no card; else it is in Building once it has a run, or a build of its
   issue is running or waiting; else in Posted once it has an issue; else in
   Drafting. A bundle with no part posted is one card, in Ideas while it has
   no draft and no draft job is running or waiting for it, and in Drafting
   after. A bundle of two or more parts with any
   part posted gets its own row (a swimlane) across the columns, with a card
-  per part in its part's column, so a part left unposted sits in Drafting in
-  that row; a bundle whose parts are all merged keeps its row like any
-  other. Every other bundle (one not posted, or of one part) is a card in a
+  per part not merged in its part's column, so a part left unposted sits in
+  Drafting in that row; a merged part of a partly merged split has no card,
+  and its row's header still counts it in "n merged". A bundle whose every
+  part is merged (its stage `merged`) leaves the board, row or card, and is
+  listed on the Merged screen instead. Every other bundle (one not posted, or of one part) is a card in a
   shared top row, in its part's column. Archived bundles are not on the
   board (their view and a job's "Open its bundle" still open them), and
   there are no stage chips. A row's header has the bundle's title,
@@ -910,9 +912,7 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   the top row it marks the card. A part whose Blocked by (`blockedBy` on
   `GET /api/packets`) names an issue that is still open (one in the
   server's copy of the open issues) shows "blocked by #n" and looks locked:
-  a dashed border, greyed. In each row, the top row's included, Merged shows
-  the 5 most recent cards (by their PR's update, else the bundle's) and,
-  when there are more, "+n more", which is not a link.
+  a dashed border, greyed.
 
   The board always has a side panel on its right, so its width does not
   change as cards are selected. With no card selected the panel shows only
@@ -922,7 +922,7 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   happening (its running or waiting job, else its latest run's state,
   reasons, cost and PR, else its PR); its next step as a button ("Draft…"
   on an idea, "Post…" on a draft, "Build…" on a posted part or one whose
-  run ended with no merged PR, none on a merged part), or "Answer n
+  run ended with no merged PR, none while its build runs), or "Answer n
   questions", opening the answer drawer over the board, while a job waits;
   and its jobs, each linking to its view. An idea being drafted shows
   "idea · drafting" and has no next-step button until its draft is written,

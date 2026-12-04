@@ -1176,7 +1176,8 @@ export function SourceErrors({ sources, error, setError }) {
 /**
  * The Bundles screen: a board (board.mjs) with a column per stage, a top row
  * of the ideas, drafts and one-part bundles, and a row per bundle of two or
- * more parts once one is posted. Clicking a card opens it in a side panel;
+ * more parts once one is posted; merged bundles are on the Merged screen
+ * instead, linked from the header. Clicking a card opens it in a side panel;
  * dragging an idea to Drafting or a posted part to Building, within its own
  * row, opens that step's confirm dialog (any other drop snaps back);
  * jobs start through `onStart`. "+ New idea" opens a form as the first card
@@ -1217,7 +1218,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
       collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
     );
   const select = (key) => setSelected(selected === key ? null : key);
-  const topCount = COLUMNS.reduce((n, c) => n + top[c].cards.length + top[c].more, 0);
+  const topCount = COLUMNS.reduce((n, c) => n + top[c].cards.length, 0);
   const longest = firstWaiting(jobs ?? []);
   const answerJob = (jobs ?? []).find((j) => j.id === answering);
   const answerCard = cards.find((c) => c.jobs.some((j) => j.id === answering)) ?? null;
@@ -1374,8 +1375,8 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
 }
 
 /**
- * One row of the board: a cell per column, each with its cards and Merged's
- * "+n more". A cell is a drop target only for the card being dragged
+ * One row of the board: a cell per column, each with its cards. A cell is a
+ * drop target only for the card being dragged
  * (`dragged`) when it is in this row and dropStep allows the move; any other
  * drop is refused and the browser snaps the card back. A drop calls `onDrop`
  * with the card's key and moves nothing: the card's column follows from the
@@ -1424,7 +1425,6 @@ function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDr
               onDrag={onDrag}
             />
           ))}
-          {cells[c].more > 0 && <p className="muted small more">+{cells[c].more} more</p>}
         </section>
       ))}
     </div>

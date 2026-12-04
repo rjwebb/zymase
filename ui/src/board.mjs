@@ -1,9 +1,10 @@
 // @ts-check
 /**
  * The Bundles board: columns for the stages (Ideas, Drafting, Posted,
- * Building, Merged), a shared top row for the ideas and drafts not posted yet
- * and the bundles of one part, and a row (a swimlane) for each bundle of two
- * or more parts once any of them is posted, with a card per part. Built from
+ * Building), a shared top row for the ideas and drafts not posted yet and the
+ * bundles of one part, and a row (a swimlane) for each bundle of two or more
+ * parts once any of them is posted, with a card per part not merged yet.
+ * Merged bundles are left off; the Merged view lists them. Built from
  * the bundles (work.mjs), the job list (GET /api/jobs) and the open issues
  * (the keys of GET /api/ideas's `issueTimes`). Pure, so it is tested without
  * a DOM.
@@ -12,7 +13,7 @@ import { duration } from "./jobs.mjs";
 import { byUpdated, findBundle } from "./work.mjs";
 
 /** The board's columns, in order. */
-export const COLUMNS = /** @type {const} */ (["ideas", "drafting", "posted", "building", "merged"]);
+export const COLUMNS = /** @type {const} */ (["ideas", "drafting", "posted", "building"]);
 
 /** The column headings. */
 export const COLUMN_TITLES = {
@@ -20,11 +21,7 @@ export const COLUMN_TITLES = {
   drafting: "Drafting",
   posted: "Posted",
   building: "Building",
-  merged: "Merged",
 };
-
-/** How many cards a row's Merged cell shows, the most recent first. */
-export const MERGED_CAP = 5;
 
 /**
  * @typedef {(typeof COLUMNS)[number]} Column
@@ -43,8 +40,8 @@ export const MERGED_CAP = 5;
  */
 
 /**
- * A cell's cards, and how many more there are past the cap (Merged only).
- * @typedef {{ cards: Card[], more: number }} Cell
+ * A cell's cards.
+ * @typedef {{ cards: Card[] }} Cell
  * @typedef {Record<Column, Cell>} Cells
  */
 
@@ -88,15 +85,15 @@ const building = (job, part) =>
   targetIssue(job.target) === part.issue;
 
 /**
- * A part's column: merged once its PR is merged, building once it has a run
- * or a build of its issue is running or waiting, posted once it has an issue,
- * else drafting.
+ * A part's column: none (null) once its PR is merged, as merged parts have no
+ * card; building once it has a run or a build of its issue is running or
+ * waiting, posted once it has an issue, else drafting.
  * @param {Part} part
  * @param {Job[]} [jobs]
- * @returns {Column}
+ * @returns {Column | null}
  */
 export function partColumn(part, jobs = []) {
-  if (part.pr?.state === "MERGED") return "merged";
+  if (part.pr?.state === "MERGED") return null;
   if (part.run || jobs.some((j) => building(j, part))) return "building";
   if (part.issue != null) return "posted";
   return "drafting";
@@ -112,38 +109,18 @@ export const blockers = (part, open) => (part.blockedBy ?? []).filter((n) => ope
 /**
  * A row's "n parts · n merged" and cost: its parts' latest build runs' costs.
  * @param {Bundle} bundle
- * @param {Job[]} [jobs]
  */
-export function rowSummary(bundle, jobs = []) {
+export function rowSummary(bundle) {
   return {
     parts: bundle.parts.length,
-    merged: bundle.parts.filter((p) => partColumn(p, jobs) === "merged").length,
+    merged: bundle.parts.filter((p) => p.pr?.state === "MERGED").length,
     cost: bundle.parts.reduce((sum, p) => sum + (p.run?.cost ?? 0), 0),
   };
 }
 
-/** An ISO 8601 time in ms, or null. @param {string | null | undefined} iso */
-const ms = (iso) => {
-  const t = iso ? Date.parse(iso) : Number.NaN;
-  return Number.isNaN(t) ? null : t;
-};
-
-/** How recent a card is, for the Merged cap: its PR's update, else its bundle's. @param {Card} card */
-const recency = (card) => ms(card.part?.pr?.updatedAt) ?? card.bundle.updated ?? -Infinity;
-
 /** @returns {Cells} */
 const emptyCells = () =>
-  /** @type {Cells} */ (Object.fromEntries(COLUMNS.map((c) => [c, { cards: [], more: 0 }])));
-
-/**
- * Caps each Merged cell at MERGED_CAP, the most recent first.
- * @param {Cells} cells
- */
-const capMerged = (cells) => {
-  const all = [...cells.merged.cards].sort((a, b) => recency(b) - recency(a));
-  cells.merged = { cards: all.slice(0, MERGED_CAP), more: Math.max(0, all.length - MERGED_CAP) };
-  return cells;
-};
+  /** @type {Cells} */ (Object.fromEntries(COLUMNS.map((c) => [c, { cards: [] }])));
 
 /**
  * The jobs whose `ref` finds `bundle` among `list`.
@@ -155,10 +132,10 @@ const bundleJobs = (list, bundle, jobs) =>
   jobs.filter((j) => j.ref && findBundle(list, j.ref) === bundle);
 
 /**
- * The board. Archived bundles are left off. Rows are the bundles of two or
- * more parts with any part posted, newest first; the rest are cards in the
- * top row, newest first within each column. Each row's Merged cell, the top
- * row's included, keeps its MERGED_CAP most recent cards.
+ * The board. Archived and merged bundles (every part's PR merged) are left
+ * off. Rows are the bundles of two or more parts with any part posted, newest
+ * first, with a card for each part not merged yet; the rest are cards in the
+ * top row, newest first within each column.
  * @param {Bundle[]} list every bundle, archived ones included (a job's ref may name one)
  * @param {Job[]} jobs
  * @param {Iterable<number>} openIssues
@@ -170,7 +147,7 @@ export function board(list, jobs, openIssues) {
   /** @type {Row[]} */
   const rows = [];
   for (const bundle of byUpdated(list)) {
-    if (bundle.stage === "archived") continue;
+    if (bundle.stage === "archived" || bundle.stage === "merged") continue;
     const own = bundleJobs(list, bundle, jobs);
     const anyPosted = bundle.parts.some((p) => p.issue != null);
     if (anyPosted && bundle.parts.length > 1) {
@@ -178,6 +155,7 @@ export function board(list, jobs, openIssues) {
       for (const part of bundle.parts) {
         const partJobs = jobs.filter((j) => namesPart(j, part));
         const column = partColumn(part, jobs);
+        if (!column) continue;
         cells[column].cards.push({
           key: `${bundle.key}:${part.file ?? part.issue ?? part.run?.dir ?? part.part}`,
           bundle,
@@ -191,21 +169,22 @@ export function board(list, jobs, openIssues) {
       rows.push({
         key: bundle.key,
         bundle,
-        ...rowSummary(bundle, jobs),
+        ...rowSummary(bundle),
         waiting: own.some((j) => j.state === "waiting"),
-        cells: capMerged(cells),
+        cells,
       });
       continue;
     }
     const part = bundle.parts.length === 1 ? bundle.parts[0] : null;
     // An idea whose draft job is running or waiting is in Drafting.
     const drafting = own.some((j) => j.command === "draft" && j.state !== "done");
-    /** @type {Column} */
+    /** @type {Column | null} */
     const column = !anyPosted
       ? bundle.stage === "idea" && !drafting
         ? "ideas"
         : "drafting"
       : partColumn(/** @type {Part} */ (part), jobs);
+    if (!column) continue;
     const cardJobs = jobs.filter((j) => own.includes(j) || (part && namesPart(j, part)));
     top[column].cards.push({
       key: bundle.key,
@@ -217,7 +196,7 @@ export function board(list, jobs, openIssues) {
       blockedBy: part ? blockers(part, open) : [],
     });
   }
-  return { top: capMerged(top), rows };
+  return { top, rows };
 }
 
 /**
@@ -256,7 +235,7 @@ export function cardPlace(card) {
 /**
  * The card's next step, for the side panel's button: answer its waiting job;
  * else draft an idea, post a draft, or build a posted part (or one whose run
- * ended without a merged PR); none once merged, while a build runs, or while
+ * ended without a merged PR); none while a build runs, or while
  * an idea's draft runs (it is in Drafting with no draft yet).
  * `disabled` when its part is blocked by an open issue.
  * @param {Card} card

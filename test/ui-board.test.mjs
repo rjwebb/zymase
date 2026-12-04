@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   blockerPlan,
   board,
+  COLUMNS,
   cardPlace,
   dropStep,
-  MERGED_CAP,
   nextAction,
   stepEstimate,
   stepPlan,
@@ -187,17 +187,18 @@ describe("board: a bundle's row", () => {
     expect(cardPlace(row.cells.drafting.cards[0])).toBe("part 3 of 3 · draft");
   });
 
-  it("puts a part with a run in Building and one whose PR is merged in Merged", () => {
+  it("puts a part with a run in Building and gives one whose PR is merged no card", () => {
     const list = all({
       packets: split(),
       runs: [run(12, 200), run(11, 100)],
       prs: [pr(11, "MERGED")],
     });
     const [row] = board(list, [], []).rows;
-    expect(row.cells.merged.cards.map((c) => c.part?.issue)).toEqual([11]);
+    const cards = Object.values(row.cells).flatMap((cell) => cell.cards);
+    expect(cards.some((c) => c.part?.issue === 11)).toBe(false);
     expect(row.cells.building.cards.map((c) => c.part?.issue)).toEqual([12]);
     expect(row.cells.posted.cards).toEqual([]);
-    expect(nextAction(row.cells.merged.cards[0])).toBeNull();
+    expect(row.merged).toBe(1);
     expect(nextAction(row.cells.building.cards[0])).toEqual({ action: "build", disabled: false });
   });
 
@@ -208,7 +209,7 @@ describe("board: a bundle's row", () => {
     expect(nextAction(row.cells.building.cards[0])).toBeNull();
   });
 
-  it("keeps the row of a split whose parts are all merged", () => {
+  it("leaves a split whose parts are all merged off the board", () => {
     const list = all({
       packets: [
         packet({ file: "m.md", part: 1, of: 2, issue: 21 }),
@@ -218,9 +219,8 @@ describe("board: a bundle's row", () => {
     });
     expect(list[0].stage).toBe("merged");
     const { top, rows } = board(list, [], []);
-    expect(rows.map((r) => r.key)).toEqual(["m"]);
-    expect(rows[0].cells.merged.cards).toHaveLength(2);
-    expect(top.merged.cards).toEqual([]);
+    expect(rows).toEqual([]);
+    expect(Object.values(top).every((cell) => cell.cards.length === 0)).toBe(true);
   });
 
   it("counts the parts and those merged, and sums the parts' latest run costs", () => {
@@ -298,44 +298,25 @@ describe("board: blocked parts", () => {
   });
 });
 
-describe("board: the Merged cap", () => {
-  /** @param {string} name @param {number} first @param {number} n */
-  const mergedSplit = (name, first, n) =>
-    Array.from({ length: n }, (_, i) =>
-      packet({
-        file: i ? `${name}-${i + 1}.md` : `${name}.md`,
-        part: i + 1,
-        of: n,
-        issue: first + i,
-      }),
-    );
-  /** @param {number} first @param {number} n */
-  const mergedPrs = (first, n) =>
-    Array.from({ length: n }, (_, i) =>
-      pr(first + i, "MERGED", `2026-01-${String(10 + i).padStart(2, "0")}T00:00:00Z`),
-    );
-
-  it("keeps a row's 5 most recent merged cards and counts the 2 more", () => {
-    const list = all({ packets: mergedSplit("m", 100, 7), prs: mergedPrs(100, 7) });
-    const [row] = board(list, [], []).rows;
-    expect(row.cells.merged.cards).toHaveLength(MERGED_CAP);
-    expect(row.cells.merged.more).toBe(2);
-    expect(row.cells.merged.cards.map((c) => c.part?.issue)).toEqual([106, 105, 104, 103, 102]);
+describe("board: merged bundles", () => {
+  it("has no Merged column", () => {
+    expect(COLUMNS).toEqual(["ideas", "drafting", "posted", "building"]);
   });
 
-  it("caps the top row and each bundle's row separately", () => {
-    const singles = Array.from({ length: 7 }, (_, i) =>
-      packet({ file: `one-${String.fromCharCode(97 + i)}.md`, issue: 200 + i }),
-    );
+  it("leaves bundles of one part whose PRs are merged out of the top row", () => {
     const list = all({
-      packets: [...singles, ...mergedSplit("m", 100, 6)],
-      prs: [...mergedPrs(200, 7), ...mergedPrs(100, 6)],
+      packets: [
+        packet({ file: "one-a.md", issue: 200 }),
+        packet({ file: "one-b.md", issue: 201 }),
+        packet({ file: "kept.md", issue: 202 }),
+      ],
+      prs: [pr(200, "MERGED"), pr(201, "MERGED")],
     });
+    expect(list.filter((b) => b.stage === "merged")).toHaveLength(2);
     const { top, rows } = board(list, [], []);
-    expect(top.merged.cards).toHaveLength(5);
-    expect(top.merged.more).toBe(2);
-    expect(rows[0].cells.merged.cards).toHaveLength(5);
-    expect(rows[0].cells.merged.more).toBe(1);
+    expect(rows).toEqual([]);
+    expect(Object.values(top).flatMap((cell) => keys(cell))).toEqual(["kept"]);
+    expect(keys(top.posted)).toEqual(["kept"]);
   });
 });
 
@@ -530,7 +511,6 @@ describe("dropStep", () => {
     const posted = top.posted.cards[0];
     expect(dropStep(draft, "posted")).toBeNull();
     expect(dropStep(idea, "posted")).toBeNull();
-    expect(dropStep(posted, "merged")).toBeNull();
     expect(dropStep(posted, "drafting")).toBeNull();
     expect(dropStep(draft, "ideas")).toBeNull();
     expect(dropStep(idea, "ideas")).toBeNull();
@@ -545,6 +525,5 @@ describe("dropStep", () => {
     expect(card.part?.run).toBeTruthy();
     expect(nextAction(card)?.action).toBe("build");
     expect(dropStep(card, "building")).toBeNull();
-    expect(dropStep(card, "merged")).toBeNull();
   });
 });

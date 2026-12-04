@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- The Bundles board has no Merged column: its columns are Ideas, Drafting,
+  Posted and Building. A bundle whose parts are all merged leaves the board
+  and is listed on the Merged screen; in the row of a partly merged split
+  the merged parts have no card, and the row's header still counts them in
+  "n merged". The Merged cell's 5-card cap and its "+n more" are gone
+  (README.md "Web UI").
+
 - `zymase ui` has a Merged screen, `#/merged`, opened by a "Merged" link in
   the Bundles board's header. It lists every bundle whose parts all have a
   merged PR (not a partly merged split, nor an archived bundle), newest
