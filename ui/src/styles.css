@@ -596,13 +596,10 @@ button.dismiss {
 }
 .board-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 22rem;
   gap: 1rem;
   align-items: start;
   margin-top: 0.75rem;
-}
-.board-layout.with-panel {
-  grid-template-columns: minmax(0, 1fr) 22rem;
 }
 .board {
   overflow-x: auto;
