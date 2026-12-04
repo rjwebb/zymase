@@ -26,6 +26,7 @@ import {
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { Markdown } from "./Markdown.jsx";
+import { NEW_IDEA_HINT, NEW_IDEA_PROMPT, newIdeaCopy, newIdeaKey } from "./new-idea.mjs";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { blockedWarnings, draftSummary, partNote, postSpec, reviewing } from "./review.mjs";
 import { routeHash } from "./route.mjs";
@@ -974,22 +975,36 @@ function PartButtons({
 }
 
 /**
- * A box to write a new idea into .factory/ideas/, with images uploaded to it
- * once it is written; the written idea opens. When its images are refused,
- * the idea stays written and the box says why instead of opening it.
+ * The "+ New idea" form, a card at the top of the Ideas column: writes a new
+ * idea into .factory/ideas/, uploads its images once it is written, and, with
+ * "Start drafting right away" ticked, starts its draft with draft's default
+ * options through `onStart`. `onAdded` is called once the idea is written (to
+ * load the board again), with whether the form is done: it is not when the
+ * images were refused, and then the form stays open, says why and starts no
+ * draft. A draft that does not start is said through `onDraftError`, as the
+ * idea is written. Cmd-Enter or Ctrl-Enter adds; Escape cancels (`onCancel`).
  */
-function NewIdea({ onAdded }) {
+function NewIdeaCard({ onStart, onAdded, onDraftError, onCancel }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState([]);
+  const [draftNow, setDraftNow] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const textarea = useRef(null);
   const fileInput = useRef(null);
+  useEffect(() => textarea.current?.focus(), []);
+  const copy = newIdeaCopy(draftNow);
+  const blank = !text.trim();
   const add = async (event) => {
     event.preventDefault();
+    if (blank || busy) return;
+    setBusy(true);
     let idea;
     try {
       idea = await api("/api/ideas", { method: "POST", body: { text } });
     } catch (e) {
       setError(e.message);
+      setBusy(false);
       return;
     }
     setText("");
@@ -999,43 +1014,83 @@ function NewIdea({ onAdded }) {
       if (files.length) await upload(imagesPath("ideas", idea.file), files);
     } catch (e) {
       setError(`${idea.path} is written, but its images were not added: ${e.message}`);
+      setBusy(false);
+      onAdded(false);
       return;
     }
-    setError("");
-    onAdded(idea.file.replace(/\.md$/, ""));
+    if (draftNow) {
+      try {
+        await onStart({
+          command: "draft",
+          target: idea.path,
+          opts: jobOpts("draft", initialValues(workFields("draft")), { again: false }),
+        });
+      } catch (e) {
+        onDraftError(`${idea.path} is written, but its draft did not start: ${e.message}`);
+      }
+    }
+    onAdded(true);
   };
   return (
-    <details className="new-idea">
-      <summary>+ New idea</summary>
-      <form className="new-job" onSubmit={add}>
+    <form
+      className="card new-idea-card new-job"
+      onSubmit={add}
+      onKeyDown={(e) => {
+        const key = newIdeaKey(e);
+        if (key === "add") {
+          e.preventDefault();
+          if (!blank && !busy) e.currentTarget.requestSubmit();
+        } else if (key === "cancel") {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+    >
+      <label>
+        <strong>{NEW_IDEA_PROMPT}</strong>
         <textarea
+          ref={textarea}
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={4}
-          placeholder="What should change, and why"
-          aria-label="New idea"
+          disabled={busy}
         />
-        <div className="add-images">
-          <label>
-            Images{" "}
-            <input
-              ref={fileInput}
-              type="file"
-              accept={IMAGE_ACCEPT}
-              multiple
-              onChange={(e) => setFiles([...e.target.files])}
-            />
-          </label>
-          <p className="muted small">{IMAGE_NOTE}</p>
-        </div>
-        <div className="buttons">
-          <button type="submit" className="primary" disabled={!text.trim()}>
-            Add idea
-          </button>
-        </div>
-        <ErrorNote message={error} onDismiss={() => setError("")} />
-      </form>
-    </details>
+        <span className="muted small">{NEW_IDEA_HINT}</span>
+      </label>
+      <div className="add-images">
+        <label>
+          Images{" "}
+          <input
+            ref={fileInput}
+            type="file"
+            accept={IMAGE_ACCEPT}
+            multiple
+            disabled={busy}
+            onChange={(e) => setFiles([...e.target.files])}
+          />
+        </label>
+        <p className="muted small">{IMAGE_NOTE}</p>
+      </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={draftNow}
+          disabled={busy}
+          onChange={(e) => setDraftNow(e.target.checked)}
+        />
+        Start drafting right away
+      </label>
+      <p className="muted small">{copy.note}</p>
+      <div className="buttons">
+        <button type="submit" className="primary" disabled={blank || busy}>
+          {copy.button}
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      <ErrorNote message={error} onDismiss={() => setError("")} />
+    </form>
   );
 }
 
@@ -1124,14 +1179,18 @@ function SourceErrors({ sources, error, setError }) {
  * more parts once one is posted. Clicking a card opens it in a side panel;
  * dragging an idea to Drafting or a posted part to Building, within its own
  * row, opens that step's confirm dialog (any other drop snaps back);
- * jobs start through `onStart`. A new idea opens in its view (`onAdded`).
+ * jobs start through `onStart`. "+ New idea" opens a form as the first card
+ * of the top row's Ideas cell; the idea it adds shows on the board, which stays open.
  * A waiting job's "Answer n questions" (on its card or in the side panel),
  * and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
  * list once it has answered or stopped a job.
  */
-export function Work({ onAdded, jobsVersion, jobs, onStart, onJobsChanged }) {
-  const { sources, error, setError, refresh } = useSources(jobsVersion);
+export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
+  const { sources, error, setError, load, refresh } = useSources(jobsVersion);
+  // Whether the "+ New idea" form is open, and why a new idea's draft did not start.
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState("");
   const [collapsed, setCollapsed] = useState(savedCollapsed);
   useEffect(() => {
     window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
@@ -1182,14 +1241,29 @@ export function Work({ onAdded, jobsVersion, jobs, onStart, onJobsChanged }) {
             </button>
           )}
         </h2>
-        <button type="button" onClick={refresh}>
-          Refresh from GitHub
-        </button>
+        <div className="buttons">
+          <button
+            type="button"
+            className="primary"
+            disabled={adding}
+            onClick={() => {
+              setAddError("");
+              setAdding(true);
+            }}
+          >
+            + New idea
+          </button>
+          <button type="button" onClick={refresh}>
+            Refresh from GitHub
+          </button>
+        </div>
       </div>
       <SourceErrors sources={sources} error={error} setError={setError} />
-      <NewIdea onAdded={onAdded} />
+      <ErrorNote message={addError} onDismiss={() => setAddError("")} />
       {!sources && !error && <p className="muted">Loading…</p>}
-      {sources && !topCount && !rows.length && <p className="muted">No ideas, drafts or runs.</p>}
+      {sources && !adding && !topCount && !rows.length && (
+        <p className="muted">No ideas, drafts or runs.</p>
+      )}
       <div className={`board-layout ${card ? "with-panel" : ""}`}>
         <div className="board">
           <div className="board-row board-columns">
@@ -1199,12 +1273,25 @@ export function Work({ onAdded, jobsVersion, jobs, onStart, onJobsChanged }) {
               </div>
             ))}
           </div>
-          {topCount > 0 && (
+          {(topCount > 0 || adding) && (
             <BoardCells
               cells={top}
               selected={selected}
               onSelect={select}
               onAnswer={setAnswering}
+              first={
+                adding ? (
+                  <NewIdeaCard
+                    onStart={onStart}
+                    onAdded={(done) => {
+                      if (done) setAdding(false);
+                      load();
+                    }}
+                    onDraftError={setAddError}
+                    onCancel={() => setAdding(false)}
+                  />
+                ) : null
+              }
               {...drag}
             />
           )}
@@ -1287,9 +1374,10 @@ export function Work({ onAdded, jobsVersion, jobs, onStart, onJobsChanged }) {
  * (`dragged`) when it is in this row and dropStep allows the move; any other
  * drop is refused and the browser snaps the card back. A drop calls `onDrop`
  * with the card's key and moves nothing: the card's column follows from the
- * board's data.
+ * board's data. `first`, when given, goes before the Ideas cell's cards (the
+ * "+ New idea" form).
  */
-function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDrop }) {
+function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDrop, first }) {
   const [over, setOver] = useState(null);
   const moving =
     dragged == null
@@ -1320,6 +1408,7 @@ function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDr
             onDrop(moving.key);
           }}
         >
+          {c === "ideas" && first}
           {cells[c].cards.map((card) => (
             <BoardCard
               key={card.key}

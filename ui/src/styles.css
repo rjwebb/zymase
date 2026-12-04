@@ -107,11 +107,6 @@ button.danger {
   border-color: var(--bad);
   color: var(--bad);
 }
-.new-idea summary {
-  cursor: pointer;
-  color: var(--accent);
-  margin-bottom: 0.5rem;
-}
 .warnings summary {
   cursor: pointer;
 }
@@ -681,6 +676,22 @@ button.waiting-tag:hover {
 }
 .card.waiting {
   border: 2px solid var(--wait);
+}
+/* The "+ New idea" form, a card at the top of the Ideas column. */
+.card.new-idea-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: default;
+}
+.new-idea-card textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.new-idea-card p {
+  margin: 0;
 }
 .card.blocked {
   border-style: dashed;
