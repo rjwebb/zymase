@@ -2,6 +2,16 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase post --parts <list>` (such as `--parts 1,3`) posts only the chosen
+  parts of a split and leaves the others as drafts. Only the chosen parts are
+  linted; the question is `post <k> issues?`; a number outside the split, or
+  `--parts` on a draft that is not split, posts nothing and exits 1. A chosen
+  part blocked by a part still a draft is posted with a warning and keeps its
+  `#part-<n>` until that part is posted, when its issue is edited to fill it
+  in. A web app post job takes the same list as its `parts` option. Without
+  `--parts`, `post` is unchanged (README.md "post", DECISIONS.md "Posting
+  part of a split").
+
 - On the Bundles board, a waiting job's questions open in a drawer over the
   board instead of the job screen: from the card's new "Answer n questions"
   button, the side panel's "Answer n questions" (was "Answer", which opened

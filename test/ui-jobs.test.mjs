@@ -193,6 +193,25 @@ describe("commandLine", () => {
       "pnpm exec zymase draft 'add a dark mode'",
     );
   });
+
+  it("passes post's parts as --parts, and refuses a list that is not of part numbers", () => {
+    expect(
+      commandLine(
+        specOf({
+          command: "post",
+          target: ".factory/packets/12.md",
+          opts: { yes: true, parts: "1,3" },
+        }),
+        repoRoot,
+      ),
+    ).toBe("pnpm exec zymase post .factory/packets/12.md --yes --parts 1,3");
+    expect(
+      validateJob(
+        { command: "post", target: ".factory/packets/12.md", opts: { parts: "one" } },
+        "/repo",
+      ),
+    ).toHaveProperty("error");
+  });
 });
 
 describe("createJobs stop and clear", () => {

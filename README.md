@@ -648,6 +648,20 @@ reference is filled in too. A part whose issue number `post` cannot read is
 named in a warning, and `post` exits 1. A draft that is not split is posted
 without a question.
 
+`--parts <list>` (such as `--parts 1,3`) posts only those parts of a split and
+leaves the others as drafts. `post` still reads every part, but lints, lists
+and posts only the chosen ones, so a part left as a draft may have empty
+required sections; the question becomes `post <k> issues?`, k being the
+number of chosen parts. A number outside the split, or `--parts` on a draft
+that is not split, prints an error, posts nothing and exits 1. A chosen part
+blocked by a part that is neither chosen nor posted is still posted, after a
+`! part 2 is blocked by part 1, which stays a draft` line, and its
+`#part-1` stays in its issue until part 1 is posted; that does not make the
+exit status 1. Parts posted earlier fill in their `#part-<n>` references, and
+posting a part edits again every posted part, from this run or an earlier
+one, whose draft names it. The web app's post jobs take the same list as a
+`parts` option.
+
 A draft file is the issue body under a
 `<!-- factory-packet bundle=<uuid> issue=<n> part=<n> of=<total> -->` marker
 (`bundle=` first, the bundle's ID in lowercase hex, 8-4-4-4-12; `issue=` when
