@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Archived } from "./Archived.jsx";
 import { api, watchServer } from "./api.mjs";
 import { anyDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
@@ -174,6 +175,7 @@ export function App() {
   let screen = "";
   if (view?.screen === "bundles") screen = "Bundles";
   else if (view?.screen === "merged") screen = "Merged";
+  else if (view?.screen === "archived") screen = "Archived";
   else if (view?.screen === "job") screen = shownJob ? jobLabel(shownJob) : `job ${view.id}`;
   else if (view?.screen === "bundle")
     screen = (bundleTitle.key === view.key && bundleTitle.title) || view.key;
@@ -213,7 +215,9 @@ export function App() {
           <nav className="nav">
             <a
               className={`button ${
-                view && ["bundles", "bundle", "merged"].includes(view.screen) ? "active" : ""
+                view && ["bundles", "bundle", "merged", "archived"].includes(view.screen)
+                  ? "active"
+                  : ""
               }`}
               href={routeHash({ screen: "bundles" })}
             >
@@ -305,6 +309,7 @@ export function App() {
           <Work jobsVersion={jobsVersion} jobs={list} onStart={startJob} onJobsChanged={refresh} />
         )}
         {view?.screen === "merged" && <Merged jobsVersion={jobsVersion} />}
+        {view?.screen === "archived" && <Archived jobsVersion={jobsVersion} />}
         {view?.screen === "bundle" && (
           <BundleView
             key={view.key}

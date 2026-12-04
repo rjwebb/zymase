@@ -659,6 +659,42 @@ export const bundlesAt = (list, stages) => list.filter((bundle) => stages.includ
 export const mergedBundles = (list) => byUpdated(bundlesAt(list, ["merged"]));
 
 /**
+ * The bundles the Archived screen lists: those at stage archived (one whose
+ * PRs are all merged included), newest archived first by `archived`. Ties,
+ * and those with no time, come in `byUpdated`'s order, the timeless last.
+ * Leaves `list` as it was.
+ * @param {Bundle[]} list
+ * @returns {Bundle[]}
+ */
+export const archivedBundles = (list) => {
+  const at = (/** @type {Bundle} */ bundle) => {
+    const time = bundle.archived ? Date.parse(bundle.archived) : Number.NaN;
+    return Number.isNaN(time) ? null : time;
+  };
+  return byUpdated(bundlesAt(list, ["archived"])).sort((a, b) => {
+    const ta = at(a);
+    const tb = at(b);
+    if (ta === tb) return 0;
+    if (ta === null) return 1;
+    if (tb === null) return -1;
+    return tb - ta;
+  });
+};
+
+/**
+ * What POST /api/bundles/archive names a bundle by: its ID, or for an issue
+ * bundle with no ID its issue (the server mints it a record). A bundle with no
+ * ID whose idea is a local file has none, and cannot be archived.
+ * @param {Bundle} bundle
+ * @returns {{ id: string } | { issue: number } | null}
+ */
+export function archiveTargetOf(bundle) {
+  if (bundle.id) return { id: bundle.id };
+  if (bundle.idea?.kind === "issue") return { issue: bundle.idea.number };
+  return null;
+}
+
+/**
  * The bundle a reference names: its key or bundle ID, or failing that the
  * bundle with a part whose draft file is `ref` or whose draft key is `ref`, or
  * whose local idea's key is `ref`, or whose issue (or idea's issue) is the
