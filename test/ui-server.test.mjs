@@ -358,6 +358,24 @@ describe("the zymase ui ideas routes", () => {
     ]);
   });
 
+  it("gives each draft on GET /api/packets the issues its Blocked by section names", async () => {
+    const { root, request } = ideasSetup(workingGh);
+    mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
+    writeFileSync(
+      path.join(root, ".factory", "packets", "a.md"),
+      renderDraft({ title: "A", sections: { "Blocked by": "#12" } }),
+    );
+    writeFileSync(
+      path.join(root, ".factory", "packets", "b.md"),
+      renderDraft({ title: "B", sections: {} }),
+    );
+    const packets = await (await request("/api/packets")).json();
+    expect(packets.map((/** @type {any} */ p) => [p.file, p.blockedBy])).toEqual([
+      ["a.md", [12]],
+      ["b.md", []],
+    ]);
+  });
+
   it("gives each draft and each local idea its file's modified time", async () => {
     const { root, request } = ideasSetup(workingGh);
     await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });

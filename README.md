@@ -934,7 +934,7 @@ The API:
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
 | `POST /api/jobs/:id/stop`     | stop a running or waiting job, which ends with exit code 130; 409 once it has ended |
 | `POST /api/jobs/:id/answers`  | `{ answers: string[] }` or `{ confirm: boolean }`; 409 when the job is not waiting |
-| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result, `images` (the count of their images) and `modifiedAt` (the file's modified time, in ms) |
+| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result, `images` (the count of their images), `modifiedAt` (the file's modified time, in ms) and `blockedBy` (the issue numbers their Blocked by section names, `[]` for none) |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) and `finishedAt`, the record file's modified time (ms) |
 | `GET /api/runs/leftovers/:issue` | `{ worktrees, branches }`: what an earlier run of the issue left, which `zymase build` will not start over without `--force`, found even when that run wrote no `result.json`; 400 for an issue that is not a number |
