@@ -2,6 +2,15 @@
 
 ## 0.3.0 (unreleased)
 
+- On the Bundles board, the side panel's "Draft…", "Post…" and "Build…"
+  buttons open a confirm dialog in place of the inline forms. It says what
+  the step will do, roughly how long it takes and what it costs (the median
+  of the 10 most recent jobs of that command that ended well, or "No earlier
+  <command> runs to go by"), and offers the step's options, with Start and
+  "Cancel, put it back". A blocked part's dialog refuses to build, naming the
+  open issue it is blocked by, and offers "Build #n instead", which is
+  refused in turn when #n is itself blocked (README.md "Bundles").
+
 - `zymase check` now warns when the repository's issue template,
   `.github/ISSUE_TEMPLATE/factory.yml`, has drifted from the packet's
   sections, naming each missing, extra or misordered section and any whose

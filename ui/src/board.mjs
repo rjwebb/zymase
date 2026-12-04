@@ -8,6 +8,7 @@
  * (the keys of GET /api/ideas's `issueTimes`). Pure, so it is tested without
  * a DOM.
  */
+import { duration } from "./jobs.mjs";
 import { byUpdated, findBundle } from "./work.mjs";
 
 /** The board's columns, in order. */
@@ -258,4 +259,174 @@ export function nextAction(card) {
     if (card.part?.run && !running) return { action: "build", disabled };
   }
   return null;
+}
+
+/**
+ * The source a bundle drafts from: its local idea's path or its issue's
+ * number, else "".
+ * @param {Bundle} bundle
+ */
+export const draftSource = (bundle) =>
+  bundle.idea?.kind === "local"
+    ? bundle.idea.path
+    : bundle.idea?.kind === "issue"
+      ? String(bundle.idea.number)
+      : "";
+
+/**
+ * The part a card's Post posts: its own part with a draft, else its bundle's
+ * first draft not posted yet, else null.
+ * @param {Card} card
+ * @returns {Part | null}
+ */
+export const postPart = (card) =>
+  card.part?.file ? card.part : (card.bundle.parts.find((p) => p.file && p.issue == null) ?? null);
+
+/** How many earlier runs an estimate goes by, the most recent. */
+export const ESTIMATE_RUNS = 10;
+
+/**
+ * The middle of some numbers: the mean of the two middle ones for an even count.
+ * @param {number[]} xs
+ */
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+
+/**
+ * Roughly how long a step takes and what it costs, from the ESTIMATE_RUNS
+ * most recent jobs of `command` that ended well (done, exit 0, not stopped,
+ * with an end time): the median time taken, the median cost and how many
+ * runs they come from. Null when there are none.
+ * @param {string} command
+ * @param {Job[]} jobs
+ * @returns {{ time: string, cost: number, runs: number } | null}
+ */
+export function stepEstimate(command, jobs) {
+  const runs = jobs
+    .filter(
+      (j) =>
+        j.command === command &&
+        j.state === "done" &&
+        j.exitCode === 0 &&
+        !j.stopped &&
+        j.endedAt != null,
+    )
+    .sort((a, b) => Number(b.endedAt) - Number(a.endedAt))
+    .slice(0, ESTIMATE_RUNS);
+  if (!runs.length) return null;
+  return {
+    time: duration(median(runs.map((j) => Number(j.endedAt) - j.startedAt))),
+    cost: median(runs.map((j) => j.cost || 0)),
+    runs: runs.length,
+  };
+}
+
+/** What a build does. */
+const BUILD_DOES = [
+  "works in a separate worktree",
+  "runs the checks",
+  "opens a draft PR (or comments on the issue when post is off)",
+];
+
+/**
+ * A step the confirm dialog offers: its command and target, the part it acts
+ * on (post's draft, build's part, when known), what it will do, its estimate,
+ * and, for a build blocked by an open issue, a refusal naming the first one
+ * and offering to build it instead.
+ * @typedef {{ command: "draft" | "post" | "build", target: string, part: Part | null,
+ *   does: string[], estimate: ReturnType<typeof stepEstimate>,
+ *   refusal: { issue: number, text: string, offer: string } | null }} StepPlan
+ */
+
+/**
+ * A build of issue `issue`, refused while `blockedBy` names an open issue.
+ * @param {number} issue
+ * @param {Part | null} part
+ * @param {number[]} blockedBy
+ * @param {Job[]} jobs
+ * @returns {StepPlan}
+ */
+const buildPlan = (issue, part, blockedBy, jobs) => {
+  const n = blockedBy[0];
+  return {
+    command: "build",
+    target: String(issue),
+    part,
+    does: BUILD_DOES,
+    estimate: stepEstimate("build", jobs),
+    refusal:
+      n == null
+        ? null
+        : {
+            issue: n,
+            text: `blocked by #${n}, which isn't merged yet, so build would stop without doing anything`,
+            offer: `Build #${n} instead`,
+          },
+  };
+};
+
+/**
+ * The confirm dialog's plan for a card's next step (nextAction): draft from
+ * the idea's source, post the draft's path, or build the part's issue. Null
+ * when the next step is none or Answer, or cannot be taken from the card (no
+ * source, draft or issue).
+ * @param {Card} card
+ * @param {Job[]} jobs
+ * @returns {StepPlan | null}
+ */
+export function stepPlan(card, jobs) {
+  const next = nextAction(card);
+  if (next?.action === "draft") {
+    const target = draftSource(card.bundle);
+    if (!target) return null;
+    return {
+      command: "draft",
+      target,
+      part: null,
+      does: [
+        "reads the idea and the repository",
+        "writes a task packet (or a split of several) to .factory/packets/",
+        "may ask you questions as it goes",
+      ],
+      estimate: stepEstimate("draft", jobs),
+      refusal: null,
+    };
+  }
+  if (next?.action === "post") {
+    const part = postPart(card);
+    if (!part?.path) return null;
+    return {
+      command: "post",
+      target: part.path,
+      part,
+      does: [
+        part.issue
+          ? `Write this draft to issue #${part.issue} on GitHub.`
+          : "Open a new GitHub issue, labelled factory, from this draft.",
+        "Others with access to the repository will see it.",
+      ],
+      estimate: stepEstimate("post", jobs),
+      refusal: null,
+    };
+  }
+  if (next?.action === "build" && card.part?.issue != null)
+    return buildPlan(card.part.issue, card.part, card.blockedBy, jobs);
+  return null;
+}
+
+/**
+ * The plan for "Build #n instead": a build of issue `n`, through its card
+ * when one is on the board (so a blocker blocked in turn is refused in turn),
+ * else of `n` alone.
+ * @param {number} n
+ * @param {Card[]} cards the board's cards
+ * @param {Job[]} jobs
+ * @returns {StepPlan}
+ */
+export function blockerPlan(n, cards, jobs) {
+  const card = cards.find((c) => c.part?.issue === n);
+  return buildPlan(n, card?.part ?? null, card?.blockedBy ?? [], jobs);
 }

@@ -1,6 +1,15 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { board, cardPlace, MERGED_CAP, nextAction, waitingCount } from "../ui/src/board.mjs";
+import {
+  blockerPlan,
+  board,
+  cardPlace,
+  MERGED_CAP,
+  nextAction,
+  stepEstimate,
+  stepPlan,
+  waitingCount,
+} from "../ui/src/board.mjs";
 import { bundles } from "../ui/src/work.mjs";
 
 const URL = "https://github.com/o/r/issues";
@@ -311,5 +320,121 @@ describe("board: archived bundles", () => {
     const { top, rows } = board(list, [], []);
     expect(rows).toEqual([]);
     expect(keys(top.drafting)).toEqual(["kept"]);
+  });
+});
+
+/**
+ * A job that ended: `took` seconds, costing `cost`, ended at `end` seconds.
+ * @param {string} id @param {string} command @param {number} end @param {number} took
+ * @param {number} cost @param {Partial<import("../ui/src/board.mjs").Job>} [more]
+ * @returns {import("../ui/src/board.mjs").Job}
+ */
+const ended = (id, command, end, took, cost, more = {}) => ({
+  ...job(id, command, "7", "done", ""),
+  exitCode: 0,
+  startedAt: (end - took) * 1000,
+  endedAt: end * 1000,
+  cost,
+  ...more,
+});
+
+describe("stepEstimate", () => {
+  it("takes the median time and cost of the command's jobs that ended well", () => {
+    const jobs = [
+      ended("a", "build", 100, 60, 1),
+      ended("b", "build", 200, 180, 3),
+      ended("c", "build", 300, 120, 2),
+      ended("d", "draft", 400, 5000, 9),
+      ended("e", "build", 500, 9000, 9, { exitCode: 1 }),
+      ended("f", "build", 600, 9000, 9, { stopped: true }),
+      ended("g", "build", 700, 9000, 9, { state: "running", endedAt: null }),
+    ];
+    expect(stepEstimate("build", jobs)).toEqual({ time: "2m", cost: 2, runs: 3 });
+  });
+
+  it("counts only the 10 most recent", () => {
+    const jobs = [
+      ...Array.from({ length: 5 }, (_, i) => ended(`old${i}`, "post", i + 1, 1, 7)),
+      ...Array.from({ length: 10 }, (_, i) => ended(`new${i}`, "post", 1000 + i, 10, 0.5)),
+    ];
+    expect(stepEstimate("post", jobs)).toEqual({ time: "10s", cost: 0.5, runs: 10 });
+  });
+
+  it("is null with no such jobs", () => {
+    expect(stepEstimate("build", [])).toBeNull();
+    expect(stepEstimate("build", [ended("d", "draft", 1, 1, 1)])).toBeNull();
+  });
+});
+
+describe("stepPlan", () => {
+  it("drafts an idea from its source", () => {
+    const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
+    const plan = stepPlan(board(list, [], []).top.ideas.cards[0], []);
+    expect(plan).toMatchObject({
+      command: "draft",
+      target: ".factory/ideas/an-idea.md",
+      estimate: null,
+      refusal: null,
+    });
+    expect(plan?.does.length).toBeGreaterThan(0);
+  });
+
+  it("posts a draft from its path", () => {
+    const list = all({ packets: [packet({ file: "a-draft.md" })] });
+    const plan = stepPlan(board(list, [], []).top.drafting.cards[0], []);
+    expect(plan).toMatchObject({
+      command: "post",
+      target: ".factory/packets/a-draft.md",
+      refusal: null,
+    });
+    expect(plan?.does.join(" ")).toContain("Open a new GitHub issue");
+  });
+
+  it("builds a posted part's issue, with the estimate of earlier builds", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7 })] });
+    const plan = stepPlan(board(list, [], []).top.posted.cards[0], [
+      ended("a", "build", 100, 60, 1),
+    ]);
+    expect(plan).toMatchObject({
+      command: "build",
+      target: "7",
+      estimate: { time: "1m", cost: 1, runs: 1 },
+      refusal: null,
+    });
+    expect(plan?.does.join(" ")).toContain("separate worktree");
+  });
+
+  it("refuses to build a blocked part and offers its first open blocker", () => {
+    const packets = [
+      packet({ file: "s.md", part: 1, of: 2, issue: 11 }),
+      packet({ file: "s-2.md", part: 2, of: 2, issue: 12, blockedBy: [5, 11] }),
+    ];
+    const blocked = board(all({ packets }), [], [5, 11, 12]).rows[0].cells.posted.cards[1];
+    expect(stepPlan(blocked, [])).toMatchObject({
+      command: "build",
+      target: "12",
+      refusal: {
+        issue: 5,
+        text: "blocked by #5, which isn't merged yet, so build would stop without doing anything",
+        offer: "Build #5 instead",
+      },
+    });
+  });
+
+  it("refuses the blocker in turn when it is itself blocked by an open issue", () => {
+    const packets = [
+      packet({ file: "s.md", part: 1, of: 3, issue: 11 }),
+      packet({ file: "s-2.md", part: 2, of: 3, issue: 12, blockedBy: [11] }),
+      packet({ file: "s-3.md", part: 3, of: 3, issue: 13, blockedBy: [12] }),
+    ];
+    const cards = board(all({ packets }), [], [11, 12, 13]).rows[0].cells.posted.cards;
+    expect(stepPlan(cards[2], [])?.refusal?.issue).toBe(12);
+    expect(blockerPlan(12, cards, [])).toMatchObject({
+      command: "build",
+      target: "12",
+      refusal: { issue: 11, offer: "Build #11 instead" },
+    });
+    expect(blockerPlan(11, cards, [])).toMatchObject({ target: "11", refusal: null });
+    expect(blockerPlan(99, cards, [])).toMatchObject({ target: "99", refusal: null });
   });
 });

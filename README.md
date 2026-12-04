@@ -824,12 +824,35 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   Clicking a card selects it and opens a side panel: where it is ("idea",
   "draft", or for instance "part 3 of 4 · posted as #90"); what is
   happening (its running or waiting job, else its latest run's state,
-  reasons, cost and PR, else its PR); its next step as a button that opens
-  the step's form in the panel ("Draft…" on an idea, "Post…" on a draft,
-  "Build…" on a posted part or one whose run ended with no merged PR, none
-  on a merged part), or "Answer", opening the job, while a job waits; and
-  its jobs, each linking to its view. A blocked part's button is disabled
-  and the panel says "blocked by #n (still open)". A part's PR is the newest one (highest number)
+  reasons, cost and PR, else its PR); its next step as a button ("Draft…"
+  on an idea, "Post…" on a draft, "Build…" on a posted part or one whose
+  run ended with no merged PR, none on a merged part), or "Answer", opening
+  the job, while a job waits; and its jobs, each linking to its view. A
+  blocked part's panel says "blocked by #n (still open)".
+
+  The step button opens a confirm dialog before anything runs. It says what
+  the step will do (draft reads the idea and the repository, writes a task
+  packet or a split to `.factory/packets/` and may ask questions; post
+  writes the draft to its issue or opens a new issue labelled factory,
+  which others with access see; build works in a separate worktree, runs
+  the checks and opens a draft PR, or comments on the issue when post is
+  off) and roughly how long it takes and what it costs: the median time
+  taken and median cost of the 10 most recent jobs of the same command in
+  the job list that ended well (exit 0, not stopped), with how many runs
+  that is, or "No earlier <command> runs to go by" when there are none;
+  where the step has a budget, it adds "Up to $<budget>". It offers the
+  step's options as the bundle view's forms do (post's "post every part"
+  on a part of a split; build's force only after an earlier run or when
+  one left a worktree or branch). Its buttons are Start, which starts the
+  job and closes it (a failed start shows the error and keeps it open), and
+  "Cancel, put it back"; Escape closes it too, and focus returns to the
+  button. A blocked part's button stays enabled, and its dialog refuses to
+  build: it says the part is "blocked by #n, which isn't merged yet, so
+  build would stop without doing anything" (the first open issue its
+  Blocked by names) and offers "Build #n instead" in place of Start, which
+  shows the build of #n, through its card when #n is on the board, so a
+  blocker blocked in turn by an open issue is refused in turn, with its own
+  "Build #m instead". A part's PR is the newest one (highest number)
   from its run's branch; else, in a bundle with an ID, one the ID joins (the
   part's issue's first, and any for a bundle of one part); else the newest
   from a `factory/<issue>-` branch,
