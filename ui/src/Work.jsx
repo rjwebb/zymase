@@ -32,7 +32,7 @@ import { blockedWarnings, draftSummary, partNote, postSpec, reviewing } from "./
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
-import { bundles, findBundle, imagesFromIssue } from "./work.mjs";
+import { bundles, draftLabel, findBundle, imagesFromIssue } from "./work.mjs";
 
 /** The image types an upload takes, as the server checks them. */
 const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
@@ -305,9 +305,10 @@ function OptionFields({ fields, values, setValues, extra = {} }) {
 
 /**
  * Draft's options, under the bundle. Draft again (`again`) sends force, so it
- * says first what it overwrites, and that unsaved edits here are lost.
+ * says first what it overwrites, and that unsaved edits here are lost. While
+ * the idea has unsaved edits (`ideaDirty`), its button says it saves them first.
  */
-function DraftForm({ bundleKey, again, dirty, onStart, onCancel }) {
+function DraftForm({ bundleKey, again, dirty, ideaDirty, onStart, onCancel }) {
   const fields = workFields("draft", { again });
   const [values, setValues] = useState(() => initialValues(fields));
   return (
@@ -328,7 +329,7 @@ function DraftForm({ bundleKey, again, dirty, onStart, onCancel }) {
       <OptionFields fields={fields} values={values} setValues={setValues} />
       <div className="buttons">
         <button type="submit" className="primary">
-          {again ? "Overwrite and draft again" : "Draft"}
+          {draftLabel({ again, ideaDirty })}
         </button>
         <button type="button" onClick={onCancel}>
           Cancel
@@ -480,7 +481,12 @@ function draftKeyOf(bundle) {
   return bundle.key;
 }
 
-function BundleActions({ bundle, start, dirty }) {
+/**
+ * `dirty` is whether the drafts have unsaved edits, for Draft again's warning;
+ * `ideaDirty` whether the idea has, which Draft and Draft again save first with
+ * `saveIdea`, starting no job when that fails.
+ */
+function BundleActions({ bundle, start, dirty, ideaDirty = false, saveIdea }) {
   const [action, setAction] = useState(null);
   const idea = bundle.idea;
   const source =
@@ -532,9 +538,12 @@ function BundleActions({ bundle, start, dirty }) {
           bundleKey={draftKeyOf(bundle)}
           again={action === "again"}
           dirty={dirty}
-          onStart={(opts) =>
-            start({ command: "draft", target: source, opts }).then((job) => job && setAction(null))
-          }
+          ideaDirty={ideaDirty}
+          onStart={async (opts) => {
+            if (ideaDirty && saveIdea && !(await saveIdea())) return;
+            const job = await start({ command: "draft", target: source, opts });
+            if (job) setAction(null);
+          }}
           onCancel={() => setAction(null)}
         />
       )}
@@ -1888,6 +1897,61 @@ function Review({ bundle, start, onDirty, onSaved, setError, version }) {
  * `onTitle` is called with the bundle's title once it is loaded (the key if
  * no bundle has it), for the page title.
  */
+/**
+ * The editor of a bundle's local idea (`idea`, or null for none): its text,
+ * whether it has unsaved edits, and `save`, which writes them with
+ * PUT /api/ideas/:file and then calls `onSaved`, and resolves whether the file
+ * holds the editor's text. An unedited editor takes the idea's text each time
+ * it is read again; an edited one keeps its edits. It is registered with
+ * setDirty as `idea:<file>`, so leaving the screen or the page asks first.
+ */
+function useIdeaEditor(idea, setError, onSaved) {
+  const file = idea?.kind === "local" ? idea.file : null;
+  const fromDisk = idea?.kind === "local" ? idea.text : null;
+  const [text, setText] = useState(fromDisk);
+  const [saved, setSaved] = useState(fromDisk);
+  const [editing, setEditing] = useState(false);
+  const dirty = text !== null && text !== saved;
+  const latest = useRef({ text, saved });
+  latest.current = { text, saved };
+  const shown = useRef(file);
+
+  useEffect(() => {
+    const { text: current, saved: last } = latest.current;
+    const other = shown.current !== file;
+    shown.current = file;
+    if (other || current === null || current === last) {
+      setText(fromDisk);
+      setSaved(fromDisk);
+    }
+  }, [file, fromDisk]);
+
+  const id = file ? `idea:${file}` : "";
+  useEffect(() => {
+    if (!id) return;
+    setDirty(id, dirty);
+    return () => setDirty(id, false);
+  }, [id, dirty]);
+
+  const save = async () => {
+    if (!dirty || !file) return true;
+    try {
+      const written = await api(`/api/ideas/${encodeURIComponent(file)}`, {
+        method: "PUT",
+        body: { text },
+      });
+      setText(written.text);
+      setSaved(written.text);
+      onSaved();
+      return true;
+    } catch (e) {
+      setError(e.message);
+      return false;
+    }
+  };
+  return { text, setText, saved, dirty, save, editing, setEditing };
+}
+
 export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
   const { sources, error, setError, load, refresh } = useSources(jobsVersion);
   // The bundle's parts with unsaved edits, for Draft again's warning.
@@ -1907,6 +1971,7 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
   const start = (spec) => onStart(spec).catch((e) => setError(e.message));
   const current = sources ? findBundle(bundles(sources), bundleKey) : undefined;
   const title = current ? bundleTitle(current) : bundleKey;
+  const ideaEditor = useIdeaEditor(current?.idea ?? null, setError, load);
   useEffect(() => {
     if (sources) onTitle?.(title);
   }, [sources, title, onTitle]);
@@ -1955,7 +2020,38 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
           {current.idea?.kind === "local" && (
             <>
               <p className="muted">{current.idea.path}</p>
-              <pre className="prose">{current.idea.text}</pre>
+              {current.stage === "archived" ? (
+                <pre className="prose">{current.idea.text}</pre>
+              ) : (
+                <>
+                  <pre className="prose">{ideaEditor.text ?? current.idea.text}</pre>
+                  <div className="buttons">
+                    <button type="button" onClick={() => ideaEditor.setEditing(true)}>
+                      Edit…
+                    </button>
+                    {ideaEditor.dirty && (
+                      <>
+                        <span className="badge unsaved">unsaved</span>
+                        <button type="button" className="primary" onClick={ideaEditor.save}>
+                          Save
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <EditDialog
+                    open={ideaEditor.editing}
+                    title={`Idea: ${current.idea.title || current.idea.file}`}
+                    text={ideaEditor.text ?? ""}
+                    setText={ideaEditor.setText}
+                    dirty={ideaEditor.dirty}
+                    onSave={async () => {
+                      if (await ideaEditor.save()) ideaEditor.setEditing(false);
+                    }}
+                    onRevert={() => ideaEditor.setText(ideaEditor.saved)}
+                    onClose={() => ideaEditor.setEditing(false)}
+                  />
+                </>
+              )}
               <Images
                 path={imagesPath("ideas", current.idea.file)}
                 readOnly={current.stage === "archived"}
@@ -1977,6 +2073,8 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
               bundle={current}
               start={start}
               dirty={dirtyParts.size > 0}
+              ideaDirty={ideaEditor.dirty}
+              saveIdea={ideaEditor.save}
             />
           )}
           {reviewing(current) ? (

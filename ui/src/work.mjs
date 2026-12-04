@@ -208,6 +208,17 @@ export function imagesFromIssue(file) {
 }
 
 /**
+ * The submit label of the bundle's Draft form: "Draft…" or "Draft again…"
+ * (`again`) act on the idea's file, so while the idea has unsaved edits
+ * (`ideaDirty`) they save them first, and say so.
+ * @param {{ again: boolean, ideaDirty: boolean }} state
+ */
+export function draftLabel({ again, ideaDirty }) {
+  if (ideaDirty) return "Save and draft";
+  return again ? "Overwrite and draft again" : "Draft";
+}
+
+/**
  * The pull requests from a run's branch, on GitHub: a search for `is:pr head:<branch>`.
  * @param {Pick<Run, "issue" | "branch">} run
  * @returns {string | null}
