@@ -225,6 +225,17 @@ export function board(list, jobs, openIssues) {
 export const waitingCount = (jobs) => jobs.filter((j) => j.state === "waiting").length;
 
 /**
+ * A bundle's heading: its idea's title, else its issue's number, else its key.
+ * @param {Bundle} bundle
+ */
+export function bundleTitle(bundle) {
+  const idea = bundle.idea;
+  if (idea?.title) return idea.title;
+  if (idea?.kind === "issue") return `#${idea.number}`;
+  return bundle.key;
+}
+
+/**
  * Where a card is, for the side panel: "idea", "draft", "part 3 of 4 · draft"
  * or "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of one part).
  * @param {Card} card

@@ -770,6 +770,28 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   question (keep a split, or post every part of one) has yes and no buttons
   with the default picked out and focused. `--no-ask` (the "ask" box) prints
   the questions instead, as at the terminal.
+- **Answer drawer**: on the Bundles board, a waiting job's questions open in
+  a drawer fixed to the right edge, over the board, which stays where it was
+  underneath; the address does not change. Its header names the job (its
+  command and part, "Revise part 3", when its bundle has two or more parts,
+  else its command and the bundle's title), the bundle, the card's place
+  (part and issue), how long it has been waiting (`waitingSince`) and its
+  cost so far. Each question has a text box and, when it offers choices, a
+  button per choice: lettered `(a) …, (b) …` or numbered `1. …, 2. …`
+  choices, else yes and no for a question ending "(the draft assumes yes)"
+  or "(… no)" ("(the draft assumes (a))" is not a choice). A choice's button
+  puts its label at the start of the text box, in place of a label already
+  there, and keeps any comment after it (`a, but keep the flag` becomes
+  `b, but keep the flag`), so the box stays free text. A yes-or-no question
+  (keep a split, post every part) has Yes and No, the default picked out and
+  focused, and either one answers at once. "What Claude has done so far",
+  collapsed at first, lists the job's last 10 prose and tool steps from its
+  event stream. "Send answers and continue" sends the answers (an empty box
+  keeps the draft's guess, Cmd-Enter or Ctrl-Enter sends), closes the drawer
+  and refreshes the job list, so the card's amber border goes at once;
+  "Later" (or Escape) closes it and the job keeps waiting; "Stop job" asks
+  for a second click ("Stop it" / "Keep it running") before it stops the job
+  and closes. An error shows in the drawer, which stays open.
 - **Bundles**: a board of the bundles, each joining an idea to its draft,
   its runs and its PRs. A bundle with an ID (from `GET /api/bundles`) is keyed by it
   and holds the artifacts its record lists and every draft, run and local
@@ -784,7 +806,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
   rest still listed); and each run whose issue has no draft here, keyed by the
   issue. The page header has "Bundles", "n waiting on you" (the jobs
-  waiting for answers, when there are any), "Refresh from GitHub" and
+  waiting for answers, when there are any; clicking it opens the answer
+  drawer on the job that has waited longest), "Refresh from GitHub" and
   "+ New idea", which opens a box that adds a local idea to `.factory/ideas/`,
   as `zymase idea "..."` does, and opens its view; images picked in its
   file input (PNG, JPEG, GIF or WebP) are uploaded to the idea's
@@ -812,7 +835,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   belongs to a card when its target names the card's part (its issue number
   or its draft's path or file), and, on a card of the top row, when its
   bundle is the card's; a card with a job waiting for answers has an amber
-  border. A draft or revise names a whole bundle, not one part, so in a
+  border and, beside it, "Answer n questions" (a yes-or-no question counts
+  as one), which opens the answer drawer rather than the side panel. A draft or revise names a whole bundle, not one part, so in a
   bundle's row a waiting one marks only the row's header, while on a card of
   the top row it marks the card. A part whose Blocked by (`blockedBy` on
   `GET /api/packets`) names an issue that is still open (one in the
@@ -826,8 +850,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   happening (its running or waiting job, else its latest run's state,
   reasons, cost and PR, else its PR); its next step as a button ("Draft…"
   on an idea, "Post…" on a draft, "Build…" on a posted part or one whose
-  run ended with no merged PR, none on a merged part), or "Answer", opening
-  the job, while a job waits; and its jobs, each linking to its view. A
+  run ended with no merged PR, none on a merged part), or "Answer n
+  questions", opening the answer drawer over the board, while a job waits;
+  and its jobs, each linking to its view. Its status link ("… is waiting for
+  you") and its job list still open the job screen. A
   blocked part's panel says "blocked by #n (still open)".
 
   The step button opens a confirm dialog before anything runs. It says what

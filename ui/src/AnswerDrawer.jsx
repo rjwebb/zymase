@@ -1,0 +1,229 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { postAnswers, questionOptions, recentSteps, stopJob, withOption } from "./answer.mjs";
+import { eventsUrl } from "./api.mjs";
+import { bundleTitle } from "./board.mjs";
+import { ErrorNote } from "./ErrorNote.jsx";
+import { displayItems } from "./events.mjs";
+import { Confirm } from "./JobView.jsx";
+import { duration } from "./jobs.mjs";
+
+/** How many of the job's prose and tool items "What Claude has done so far" shows. */
+const RECENT = 10;
+
+/**
+ * The job's display items (events.mjs), read from its event stream while the
+ * drawer is open, as the job view reads them; the stream closes with the drawer.
+ */
+function useItems(id) {
+  const [events, setEvents] = useState([]);
+  useEffect(() => {
+    const source = new EventSource(eventsUrl(id));
+    source.onmessage = (message) => {
+      const event = JSON.parse(message.data);
+      const index = Number(message.lastEventId);
+      setEvents((prev) => {
+        if (index < prev.length) return prev;
+        const next = [...prev];
+        next[index] = event;
+        return next;
+      });
+      if (event.type === "exit") source.close();
+    };
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) source.close();
+    };
+    return () => source.close();
+  }, [id]);
+  return useMemo(() => displayItems(events.filter(Boolean)), [events]);
+}
+
+/**
+ * Draft's or revise's questions: a text box each, with a button per choice
+ * the question offers (questionOptions), which puts its label at the start of
+ * the box and keeps any comment after it. An empty box keeps the draft's guess.
+ */
+function DrawerQuestions({ id, questions, onAnswered, setError }) {
+  const [answers, setAnswers] = useState(() => questions.map(() => ""));
+  const [busy, setBusy] = useState(false);
+  const first = useRef(null);
+  useEffect(() => first.current?.focus({ preventScroll: true }), []);
+  const set = (i, value) => setAnswers(answers.map((a, j) => (j === i ? value : a)));
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await postAnswers(id, { answers });
+      onAnswered();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  // Cmd-Enter or Ctrl-Enter sends the answers from any field, as on the job screen.
+  const onKeyDown = (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      e.currentTarget.form?.requestSubmit();
+    }
+  };
+  return (
+    <form className="drawer-questions" onSubmit={submit}>
+      <p className="muted small drawer-note">An empty answer keeps the draft's guess.</p>
+      {questions.map((q, i) => {
+        const options = questionOptions(q);
+        return (
+          <div key={q} className="drawer-question">
+            <label htmlFor={`answer-${i}`}>
+              {i + 1}/{questions.length} {q}
+            </label>
+            {options.length > 0 && (
+              <div className="answer-options">
+                {options.map((o) => (
+                  <button
+                    key={o.label}
+                    type="button"
+                    className="answer-option"
+                    title={o.text}
+                    onClick={() => set(i, withOption(answers[i], o.label))}
+                  >
+                    {o.text === o.label ? o.label : `(${o.label}) ${o.text}`}
+                  </button>
+                ))}
+              </div>
+            )}
+            <textarea
+              id={`answer-${i}`}
+              className="drawer-answer"
+              rows={2}
+              ref={i === 0 ? first : undefined}
+              value={answers[i]}
+              onKeyDown={onKeyDown}
+              onChange={(e) => set(i, e.target.value)}
+            />
+          </div>
+        );
+      })}
+      <button type="submit" className="primary drawer-send" disabled={busy}>
+        Send answers and continue
+      </button>
+    </form>
+  );
+}
+
+/** One of the job's recent steps: its prose, or a tool call's line. */
+function Step({ item }) {
+  if (item.kind === "text") return <p className="prose step-prose">{item.text}</p>;
+  return (
+    <p className={`step-tool ${item.isError ? "failed" : ""}`}>
+      {item.line}
+      {item.result === null ? " …" : ""}
+    </p>
+  );
+}
+
+/**
+ * A waiting job's questions in a drawer fixed to the right, over the Bundles
+ * board, which stays where it was underneath. `title` and `card` say which
+ * job it is (answer.mjs's drawerTitle; `card` is its card, or a stand-in with
+ * its bundle and no part, or null), and `place` is the card's cardPlace().
+ * Send answers and continue, a confirm's Yes or No, and Stop job (after a
+ * second click) post, then call `onChanged` and close; Later and Escape close
+ * and post nothing. An error shows in the drawer, which stays open.
+ */
+export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }) {
+  const items = useItems(id);
+  const [error, setError] = useState("");
+  const [confirmStop, setConfirmStop] = useState(false);
+  const steps = recentSteps(items, RECENT);
+  const done = () => {
+    onChanged();
+    onClose();
+  };
+  const stop = () =>
+    stopJob(id)
+      .then(done)
+      .catch((e) => {
+        setError(e.message);
+        setConfirmStop(false);
+      });
+  const pending = job?.state === "waiting" ? job.pending : null;
+  return (
+    <aside
+      className="answer-drawer"
+      role="dialog"
+      aria-label={title}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+    >
+      <header>
+        <div className="heading">
+          <h3>{title}</h3>
+          <button type="button" className="link small" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <p className="muted small drawer-meta">
+          {[
+            card && bundleTitle(card.bundle),
+            place,
+            job?.waitingSince != null && `waiting ${duration(Date.now() - job.waitingSince)}`,
+            job && `$${(job.cost ?? 0).toFixed(2)}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      </header>
+      {!pending && <p className="muted">This job is no longer waiting for you.</p>}
+      {pending?.kind === "questions" && (
+        <DrawerQuestions
+          key={pending.questions.join("\n")}
+          id={id}
+          questions={pending.questions}
+          onAnswered={done}
+          setError={setError}
+        />
+      )}
+      {pending?.kind === "confirm" && (
+        <Confirm
+          key={pending.question}
+          item={{ question: pending.question, fallback: pending.fallback }}
+          id={id}
+          onAnswered={done}
+        />
+      )}
+      <ErrorNote message={error} onDismiss={() => setError("")} />
+      <details className="recent-steps">
+        <summary>What Claude has done so far</summary>
+        {steps.length ? (
+          // Items only append, so an item's place among them keys it.
+          steps.map((item) => <Step key={items.indexOf(item)} item={item} />)
+        ) : (
+          <p className="muted small">Nothing yet.</p>
+        )}
+      </details>
+      <div className="buttons">
+        <button type="button" onClick={onClose}>
+          Later
+        </button>
+        {job &&
+          job.state !== "done" &&
+          (confirmStop ? (
+            <>
+              <button type="button" className="danger" onClick={stop}>
+                Stop it{job.command === "build" ? " (the worktree stays)" : ""}
+              </button>
+              <button type="button" onClick={() => setConfirmStop(false)}>
+                Keep it running
+              </button>
+            </>
+          ) : (
+            <button type="button" className="danger" onClick={() => setConfirmStop(true)}>
+              Stop job
+            </button>
+          ))}
+      </div>
+    </aside>
+  );
+}

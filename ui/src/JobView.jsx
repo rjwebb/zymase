@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, eventsUrl } from "./api.mjs";
+import { postAnswers, stopJob } from "./answer.mjs";
+import { eventsUrl } from "./api.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { displayItems, isAtBottom, jumpLabel } from "./events.mjs";
 import { duration, startedLabel } from "./jobs.mjs";
@@ -14,7 +15,7 @@ function JobActions({ job, onChanged, onStart }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const stop = () =>
-    api(`/api/jobs/${encodeURIComponent(job.id)}/stop`, { method: "POST" })
+    stopJob(job.id)
       .then(onChanged)
       .catch((e) => setError(e.message))
       .finally(() => setConfirmStop(false));
@@ -255,7 +256,7 @@ function Questions({ questions, id, onAnswered }) {
   };
   const send = async (given) => {
     try {
-      await api(`/api/jobs/${id}/answers`, { method: "POST", body: { answers: given } });
+      await postAnswers(id, { answers: given });
       onAnswered();
     } catch (e) {
       setError(e.message);
@@ -305,14 +306,17 @@ function Questions({ questions, id, onAnswered }) {
   );
 }
 
-/** A yes-or-no question, with its default picked out. */
-function Confirm({ item, id, onAnswered }) {
+/**
+ * A yes-or-no question (`item`: { question, fallback }), with its default
+ * picked out and focused; also the answer drawer's (AnswerDrawer.jsx).
+ */
+export function Confirm({ item, id, onAnswered }) {
   const [error, setError] = useState("");
   const fallback = useRef(null);
   useEffect(() => fallback.current?.focus({ preventScroll: true }), []);
   const send = async (yes) => {
     try {
-      await api(`/api/jobs/${id}/answers`, { method: "POST", body: { confirm: yes } });
+      await postAnswers(id, { confirm: yes });
       onAnswered();
     } catch (e) {
       setError(e.message);

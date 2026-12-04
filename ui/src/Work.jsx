@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnswerDrawer } from "./AnswerDrawer.jsx";
+import { answerLabel, drawerTitle, firstWaiting } from "./answer.mjs";
 import {
   api,
   archiveBundle,
@@ -12,6 +14,7 @@ import {
 import {
   blockerPlan,
   board,
+  bundleTitle,
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
@@ -257,14 +260,6 @@ function IdeaCell({ idea, href }) {
       {idea.title ? <> {title(idea.title)}</> : href ? <> {title(`#${idea.number}`)}</> : ""}
     </span>
   );
-}
-
-/** A bundle's heading: its idea's title, else its issue's number, else its key. */
-function bundleTitle(bundle) {
-  const idea = bundle.idea;
-  if (idea?.title) return idea.title;
-  if (idea?.kind === "issue") return `#${idea.number}`;
-  return bundle.key;
 }
 
 /**
@@ -1103,8 +1098,12 @@ function SourceErrors({ sources, error, setError }) {
  * dragging an idea to Drafting or a posted part to Building, within its own
  * row, opens that step's confirm dialog (any other drop snaps back);
  * jobs start through `onStart`. A new idea opens in its view (`onAdded`).
+ * A waiting job's "Answer n questions" (on its card or in the side panel),
+ * and the header's "n waiting on you" (the job that has waited longest),
+ * open the answer drawer over the board; `onJobsChanged` refreshes the job
+ * list once it has answered or stopped a job.
  */
-export function Work({ onAdded, jobsVersion, jobs, onStart }) {
+export function Work({ onAdded, jobsVersion, jobs, onStart, onJobsChanged }) {
   const { sources, error, setError, refresh } = useSources(jobsVersion);
   const [collapsed, setCollapsed] = useState(savedCollapsed);
   useEffect(() => {
@@ -1114,6 +1113,8 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
   // The key of the card being dragged, and of the card dropped whose step's dialog is open.
   const [dragged, setDragged] = useState(null);
   const [dropped, setDropped] = useState(null);
+  // The id of the job whose questions the answer drawer shows.
+  const [answering, setAnswering] = useState(null);
 
   const all = sources ? bundles(sources) : [];
   const open = Object.keys(sources?.ideas.issueTimes ?? {}).map(Number);
@@ -1131,13 +1132,28 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
     );
   const select = (key) => setSelected(selected === key ? null : key);
   const topCount = COLUMNS.reduce((n, c) => n + top[c].cards.length + top[c].more, 0);
+  const longest = firstWaiting(jobs ?? []);
+  const answerJob = (jobs ?? []).find((j) => j.id === answering);
+  const answerCard = cards.find((c) => c.jobs.some((j) => j.id === answering)) ?? null;
+  // A draft or revise of a bundle's row is on none of its cards: its bundle stands in.
+  const answerBundle = answerCard?.bundle ?? (answerJob ? findBundle(all, answerJob.ref) : null);
+  const answerPlace = answerCard ?? (answerBundle ? { bundle: answerBundle, part: null } : null);
 
   return (
     <section className="board-screen">
       <div className="heading">
         <h2>
           Bundles
-          {waiting > 0 && <span className="waiting-tag">{waiting} waiting on you</span>}
+          {waiting > 0 && longest && (
+            <button
+              type="button"
+              className="waiting-tag"
+              title="Answer the job that has waited longest"
+              onClick={() => setAnswering(longest.id)}
+            >
+              {waiting} waiting on you
+            </button>
+          )}
         </h2>
         <button type="button" onClick={refresh}>
           Refresh from GitHub
@@ -1157,7 +1173,13 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
             ))}
           </div>
           {topCount > 0 && (
-            <BoardCells cells={top} selected={selected} onSelect={select} {...drag} />
+            <BoardCells
+              cells={top}
+              selected={selected}
+              onSelect={select}
+              onAnswer={setAnswering}
+              {...drag}
+            />
           )}
           {rows.map((row) => {
             const shut = collapsed.includes(row.key);
@@ -1182,7 +1204,13 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
                   </a>
                 </div>
                 {!shut && (
-                  <BoardCells cells={row.cells} selected={selected} onSelect={select} {...drag} />
+                  <BoardCells
+                    cells={row.cells}
+                    selected={selected}
+                    onSelect={select}
+                    onAnswer={setAnswering}
+                    {...drag}
+                  />
                 )}
               </div>
             );
@@ -1195,6 +1223,7 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
             cards={cards}
             jobs={jobs ?? []}
             onStart={onStart}
+            onAnswer={setAnswering}
             onClose={() => setSelected(null)}
           />
         )}
@@ -1209,6 +1238,18 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
           onClose={() => setDropped(null)}
         />
       )}
+      {answering && (
+        <AnswerDrawer
+          key={answering}
+          id={answering}
+          job={answerJob}
+          title={answerJob ? drawerTitle(answerJob, answerPlace) : "Answer"}
+          card={answerPlace}
+          place={answerCard ? cardPlace(answerCard) : null}
+          onClose={() => setAnswering(null)}
+          onChanged={onJobsChanged}
+        />
+      )}
     </section>
   );
 }
@@ -1221,7 +1262,7 @@ export function Work({ onAdded, jobsVersion, jobs, onStart }) {
  * with the card's key and moves nothing: the card's column follows from the
  * board's data.
  */
-function BoardCells({ cells, selected, onSelect, dragged, onDrag, onDrop }) {
+function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDrop }) {
   const [over, setOver] = useState(null);
   const moving =
     dragged == null
@@ -1258,6 +1299,7 @@ function BoardCells({ cells, selected, onSelect, dragged, onDrag, onDrop }) {
               card={card}
               selected={selected === card.key}
               onSelect={() => onSelect(card.key)}
+              onAnswer={onAnswer}
               onDrag={onDrag}
             />
           ))}
@@ -1279,16 +1321,18 @@ const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).j
 /**
  * A card: its title and #n once posted; amber while a job waits, dashed and
  * grey while blocked. Draggable: `onDrag` gets its key when a drag starts and
- * null when it ends.
+ * null when it ends. A card with a waiting job has "Answer n questions" beside
+ * it (not inside: the card is a button), which calls `onAnswer` with the job's id.
  */
-function BoardCard({ card, selected, onSelect, onDrag }) {
+function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
+  const waiting = card.jobs.find((j) => j.state === "waiting");
   const classes = [
     "card",
     card.waiting && "waiting",
     card.blockedBy.length > 0 && "blocked",
     selected && "selected",
   ].filter(Boolean);
-  return (
+  const button = (
     <button
       type="button"
       className={classes.join(" ")}
@@ -1306,6 +1350,15 @@ function BoardCard({ card, selected, onSelect, onDrag }) {
       {card.part?.issue != null && <span className="muted small"> #{card.part.issue}</span>}
       {card.blockedBy.length > 0 && <span className="small blocked-note">{blockedText(card)}</span>}
     </button>
+  );
+  if (!waiting) return button;
+  return (
+    <div className="card-wrap">
+      {button}
+      <button type="button" className="card-answer small" onClick={() => onAnswer(waiting.id)}>
+        {answerLabel(waiting)}
+      </button>
+    </div>
   );
 }
 
@@ -1493,11 +1546,11 @@ function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
 
 /**
  * The side panel for the selected card: where it is, what is happening, its
- * next step as a button opening the step's confirm dialog (or Answer, opening
- * the waiting job), and its jobs. A blocked part's button stays enabled, so
+ * next step as a button opening the step's confirm dialog (or "Answer n
+ * questions", opening the answer drawer on the waiting job), and its jobs. A blocked part's button stays enabled, so
  * its dialog's refusal can be reached.
  */
-function CardPanel({ card, cards, jobs, onStart, onClose }) {
+function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
   const [open, setOpen] = useState(false);
   const button = useRef(null);
   const next = nextAction(card);
@@ -1525,9 +1578,11 @@ function CardPanel({ card, cards, jobs, onStart, onClose }) {
       )}
       <CardStatus card={card} />
       {next?.action === "answer" && (
-        <a className="button primary" href={routeHash({ screen: "job", id: next.job.id })}>
-          Answer
-        </a>
+        <div className="buttons">
+          <button type="button" className="primary" onClick={() => onAnswer(next.job.id)}>
+            {answerLabel(next.job)}
+          </button>
+        </div>
       )}
       {label && (
         <div className="buttons">
