@@ -109,3 +109,65 @@ describe("runSession with a signal", () => {
     await expect(turn).rejects.toMatchObject({ code: 130 });
   });
 });
+
+describe("runSession after the result event", () => {
+  const savedPath = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = savedPath;
+  });
+
+  /**
+   * A fake `claude` on PATH running `script` after its shebang line.
+   * @param {string} script
+   */
+  function fakeClaude(script) {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-session-"));
+    const bin = path.join(dir, "claude");
+    writeFileSync(bin, `#!/bin/sh\n${script}\n`);
+    chmodSync(bin, 0o755);
+    process.env.PATH = `${dir}:${savedPath}`;
+    return { dir, log: path.join(dir, "session.jsonl") };
+  }
+
+  it("stops a claude that keeps running after its result, as a pending background task makes it, and resolves with the last result", async () => {
+    const { dir, log } = fakeClaude(
+      [
+        `echo '{"type":"result","subtype":"success","result":"first"}'`,
+        `echo '{"type":"result","subtype":"success","result":"second"}'`,
+        "exec sleep 30",
+      ].join("\n"),
+    );
+    /** @type {string[]} */
+    const errs = [];
+    const started = Date.now();
+    const result = await runSession({
+      args: [],
+      prompt: "hi",
+      cwd: dir,
+      log,
+      resultGraceMs: 50,
+      err: (t) => errs.push(t),
+    });
+    expect(result).toEqual({ type: "result", subtype: "success", result: "second" });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(errs).toContain("the session wrote its result but has not exited; stopping it");
+    expect(readFileSync(log, "utf8")).toContain('"second"');
+  });
+
+  it("leaves a claude that exits after its result alone", async () => {
+    const { dir, log } = fakeClaude(`echo '{"type":"result","subtype":"success","result":"done"}'`);
+    /** @type {string[]} */
+    const errs = [];
+    const result = await runSession({
+      args: [],
+      prompt: "hi",
+      cwd: dir,
+      log,
+      resultGraceMs: 50,
+      err: (t) => errs.push(t),
+    });
+    expect(result).toEqual({ type: "result", subtype: "success", result: "done" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(errs).toEqual([]);
+  });
+});
