@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- A `zymase build`, `draft` or `revise` session that has written its result
+  no longer holds the run open while a background task it started is still
+  running (a headless `claude` waits for those before exiting, so a session
+  that ran `sleep 540` in the background kept its build job going for minutes
+  after it escalated). Ten seconds after the first result event, a `claude`
+  still running is stopped, with "the session wrote its result but has not
+  exited; stopping it", and the run goes on with the last result it wrote.
+
 - `zymase draft`, `revise` and `build` take `--effort <level>` (low, medium,
   high, xhigh or max), passed through to claude's `--effort`; any other level
   is refused with exit 2, and without it claude's default applies. In
