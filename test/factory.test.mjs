@@ -797,6 +797,14 @@ describe("scope", () => {
     expect(scopePaths("The sign-in page.")).toEqual([]);
   });
 
+  it("takes a bare name, with no `/` or known extension, only when it is in the repository", () => {
+    const text = "- `lib`, `Makefile`, `.nvmrc` and `disabledPaths`; `.`, `..` and `*`";
+    expect(scopePaths(text)).toEqual([]);
+    const inRepo = new Set(["lib", "Makefile", ".nvmrc", ".", "..", "*"]);
+    expect(scopePaths(text, (p) => inRepo.has(p))).toEqual(["lib", "Makefile", ".nvmrc"]);
+    expect(scopePaths("`./Makefile`, `./bin`")).toEqual(["Makefile", "bin"]);
+  });
+
   it("holds a file, the files under a directory, and a glob's matches", () => {
     const scope = [
       "README.md",
@@ -1069,6 +1077,24 @@ describe("terminal state", () => {
     expect(decide({ ...base, checks: [pass, fail], escalating })).toEqual({
       state: "ESCALATE",
       reasons: ["changes migration: accounts/migrations/0009_x.sql", "`pnpm run test` failed"],
+    });
+  });
+
+  it("escalates an escalating change whatever the session claims", () => {
+    const escalating = [{ kind: "CI or agent settings", files: [".github/workflows/ci.yml"] }];
+    for (const state of ["NO_OP", "RETRYABLE_FAILURE"])
+      expect(
+        decide({ ...base, claim: { ...ready, state, reason: "Gave up." }, escalating }),
+      ).toEqual({
+        state: "ESCALATE",
+        reasons: ["changes CI or agent settings: .github/workflows/ci.yml", "Gave up."],
+      });
+    expect(decide({ ...base, claim: null, escalating })).toEqual({
+      state: "ESCALATE",
+      reasons: [
+        "changes CI or agent settings: .github/workflows/ci.yml",
+        "the session ended without a valid final answer",
+      ],
     });
   });
 });

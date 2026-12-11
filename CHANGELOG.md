@@ -2,6 +2,35 @@
 
 ## 0.3.0 (unreleased)
 
+- `zymase build` escalates a run that changes an escalating path (the
+  config's `escalate` paths, `.github/`, `.claude/`, the station config and
+  the rest) whatever the session claims: a `NO_OP` or `RETRYABLE_FAILURE`
+  claim, or no valid claim, no longer hides such a change (README.md
+  "Factory runs", step 5).
+
+- A Scope path may be a bare name with no `/` or file extension, such as
+  `lib` or `Makefile`, when it exists in the checkout, or any name written
+  with a leading `./`. Before, such a name was dropped, so changes under it
+  escalated as outside Scope (README.md "Factory runs", step 5).
+
+- `zymase build --force` treats only `factory/` branches as an earlier run's
+  leftovers: a branch of another name checked out in a station worktree is
+  no longer named, or deleted (README.md "Factory runs", step 2).
+
+- `zymase init` adds `.factory/packets/`, `.factory/ideas/`,
+  `.factory/runs/` and `.factory/bundles/` to the root `.gitignore`, each
+  that it does not already ignore (README.md "Installing").
+
+- `zymase post` exits 1 when it cannot read a new issue's number from gh,
+  as the draft is then left with no issue (README.md "Writing task
+  packets").
+
+- `zymase ui` lists the `factory/` PRs with `gh pr list --search
+  head:factory/`, so up to 200 of them are kept however many other PRs the
+  repository has, and refetches GitHub when its webhook forwarder has stayed
+  up for 10 seconds rather than each time it starts, so a forwarder that
+  keeps failing does not poll GitHub (README.md "Web UI").
+
 - `zymase draft`, `revise` and `build` take `--effort <level>` (low, medium,
   high, xhigh or max), passed through to claude's `--effort`; any other level
   is refused with exit 2, and without it claude's default applies. In

@@ -462,7 +462,13 @@ describe("zymase init", () => {
       operatorSteps: null,
       rules: null,
     });
-    expect(r.stdout).toBe(`wrote ${TEMPLATE}\nwrote ${CONFIG}\n`);
+    expect(r.stdout).toBe(
+      `wrote ${TEMPLATE}\nwrote ${CONFIG}\n` +
+        "added .factory/packets/, .factory/ideas/, .factory/runs/, .factory/bundles/ to .gitignore\n",
+    );
+    expect(c.read(".gitignore")).toBe(
+      "# zymase's local files\n.factory/packets/\n.factory/ideas/\n.factory/runs/\n.factory/bundles/\n",
+    );
   });
 
   it("leaves files that exist without --force, and rewrites them with it", () => {
@@ -477,13 +483,16 @@ describe("zymase init", () => {
     expect(c.read(TEMPLATE)).toBe(template);
     expect(again.stdout).toBe(
       `left ${TEMPLATE}: it exists; --force overwrites it\n` +
-        `left ${CONFIG}: it exists; --force overwrites it\n`,
+        `left ${CONFIG}: it exists; --force overwrites it\n` +
+        "left .gitignore: it ignores zymase's local files\n",
     );
     const forced = c.run("--force");
     expect(forced.status, forced.stderr).toBe(0);
     expect(c.read(CONFIG)).not.toBe(edited);
     expect(JSON.parse(c.read(CONFIG)).rules).toBeNull();
-    expect(forced.stdout).toBe(`wrote ${TEMPLATE}\nwrote ${CONFIG}\n`);
+    expect(forced.stdout).toBe(
+      `wrote ${TEMPLATE}\nwrote ${CONFIG}\nleft .gitignore: it ignores zymase's local files\n`,
+    );
   });
 
   it("exits 1 outside a checkout and writes nothing", () => {

@@ -36,8 +36,13 @@ which writes the factory issue template, `.github/ISSUE_TEMPLATE/factory.yml`,
 and a starter station config, `.factory/config.json`, with every field at its
 default (see "Station config"). It leaves a file that exists as it is, saying
 so (`left .factory/config.json: it exists; --force overwrites it`), and
-`--force` writes over it. It needs no package manager, calls no git or gh,
-and exits 1 outside a git checkout.
+`--force` writes over it. It also adds zymase's local directories,
+`.factory/packets/`, `.factory/ideas/`, `.factory/runs/` and
+`.factory/bundles/`, to the root `.gitignore` (making it if needed), each
+that it does not already ignore, under a `# zymase's local files` line, and
+says so (`added … to .gitignore`, or `left .gitignore: it ignores zymase's
+local files`). It needs no package manager, calls no git or gh, and exits 1
+outside a git checkout.
 
 Then check that the repository and this machine are ready for the station
 with
@@ -146,8 +151,9 @@ Every run starts with `zymase doctor`'s checks (`doctorChecks()` in
 `lib/doctor.mjs`; see "Installing"), all of them, the sandbox start
 included. When any fails, `zymase build` writes each failed check to stderr
 as `zymase build: <name>: <detail>` with what to do, writes nothing to
-stdout, and exits 1 before any `gh repo view`, worktree, run directory or
-file written in the repository. Step 2's sandbox start still runs, and a
+stdout, and exits 1 before any worktree, run directory, file written in the
+repository or write to GitHub (doctor's own checks only read: `gh auth
+status` and `gh repo view`). Step 2's sandbox start still runs, and a
 machine that cannot sandbox there still ends the run as `RETRYABLE_FAILURE`.
 
 The station also detects the repository's package manager
@@ -159,8 +165,8 @@ lockfile. Every command, file and directory below that names pnpm comes from
 the manager's entry in `PACKAGE_MANAGERS` there, and pnpm is the only entry.
 When the field and the lockfile name different managers, when there is more
 than one lockfile, when there is neither, or when the manager has no entry,
-`zymase build` exits 1 with a message naming what it found, before any `gh` call,
-worktree or session.
+`zymase build` exits 1 with a message naming what it found (doctor's
+"package manager" check), before any worktree or session.
 
 1. It reads the issue and its comments. A closed issue, or one whose "Blocked
    by" names an open issue, is `NO_OP`. An empty required section, a section
@@ -181,10 +187,11 @@ worktree or session.
    dependencies. `<id8>` is the first 8 hex characters of the bundle ID; the
    bundle's record lists the branch in `branches` and the worktree in
    `worktrees`. The `factory/` prefix is the station's alone, so it never touches a branch
-   you made. An earlier run's worktree (`.claude/worktrees/factory-<n>` or
+   you made, even one checked out in a station worktree. An earlier run's worktree (`.claude/worktrees/factory-<n>` or
    `factory-<n>-…`, so one from before the names carried the ID is found
    too), or a local `factory/<n>-…` branch for
-   the same issue number, stops the run with exit 1 and a message naming them.
+   the same issue number (or the `factory/` branch checked out in such a
+   worktree), stops the run with exit 1 and a message naming them.
    `--force` removes them first: the worktree with `git worktree remove
    --force` (discarding any uncommitted work in it) and each branch with `git
    branch -D`, and notes the earlier run's open PRs. It does this only on a
@@ -291,7 +298,8 @@ worktree or session.
    `git` calls in the worktree run with no hooks and no filesystem monitor.
 5. The state is decided from facts, not the claim: `PR_READY` needs commits, a
    clean tree and every check passing. Any change to the following makes it
-   `ESCALATE`, for a human to look at, even when a check also failed:
+   `ESCALATE`, for a human to look at, whatever the session claims (or when
+   it gives no valid claim), and even when a check also failed:
    - the config's `escalate` paths;
    - `.github/`, any `.claude/` directory, `CLAUDE.md` or `.mcp.json`;
    - the station config, `.factory/config.json`, and its rules file;
@@ -319,7 +327,10 @@ worktree or session.
    So does a changed file outside the packet's Scope: the paths in backticks
    under Scope, from the repository root, where a path is a file, a directory
    (with or without a trailing `/`) whose files it holds, or a glob with `*`
-   and `**`. A renamed file counts at its old path and its new one. A spec or
+   and `**`. A span in backticks counts as a path when it has a `/` or a
+   known file extension (`.md`, `.mjs`, `.json` and the like), or when it
+   names a file or directory in the checkout, such as `lib` or `Makefile`; a
+   new root file with no extension is named as `./Makefile`. A renamed file counts at its old path and its new one. A spec or
    a test changed alongside the code does not escalate by itself.
 6. The issue, the session's events, each check's output, `evidence.md` and
    `result.json` go to `.factory/runs/<n>-<time>/`, with the issue's images in
@@ -667,7 +678,7 @@ split again updates its issues rather than opening more. Every `#part-<n>`
 is replaced by that part's issue number, so `zymase build`'s Blocked-by check sees real issues. A part that
 names a later part is edited again once every part is posted, so that
 reference is filled in too. A part whose issue number `post` cannot read is
-named in a warning, and `post` exits 1. A draft that is not split is posted
+named in a warning, its draft is left with no issue, and `post` exits 1. A draft that is not split is posted
 without a question.
 
 `--parts <list>` (such as `--parts 1,3`) posts only those parts of a split and
@@ -1046,8 +1057,9 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   draft, `merged` once every part has a merged PR, `built` once a part has a
   run, `draft` while a part has no issue, else `posted` (every part is posted
   and none has a run); and `archived`, over every other stage (`merged`
-  included), while the bundle's record has `archived` set. If `gh` fails to list the PRs, its error is shown and no bundle is
-  `merged`. A row's Open link, and the bundle's title in a card's panel, open the bundle's view at
+  included), while the bundle's record has `archived` set. If `gh` fails to list the PRs, its error is shown and the PRs it last
+  listed are kept, so a bundle stays `merged` (none is, if none were ever
+  listed). A row's Open link, and the bundle's title in a card's panel, open the bundle's view at
   `#/bundle/<id>` (`#/bundle/<key>` for a bundle with no ID; a job's "Open
   its bundle" opens the same view, finding the bundle by ID, key, draft file
   or issue number, whatever its stage). The view shows just that bundle: its
@@ -1159,8 +1171,8 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   title, linking to its view), Parts (the number of parts), PRs (each part's
   PR as a `#n` link to it on GitHub), Cost (the sum of its parts' latest
   runs' costs) and Updated (`<date time>`, empty when not known). With none it says "No merged bundles.", and while loading
-  "Loading…". If `gh` failed to list the PRs, that error shows, and no
-  bundle is merged.
+  "Loading…". If `gh` failed to list the PRs, that error shows, and the
+  PRs it last listed are kept.
 
 - **Archived** (`#/archived`, opened by the "Archived" link in the Bundles
   board's header, beside "Merged"; the top bar has no Archived link, and its
@@ -1196,7 +1208,8 @@ Between those fetches the copy is kept in sync with GitHub by a webhook. Once
 listening, `zymase ui` runs
 `gh webhook forward --repo=<owner/name> --events=issues,pull_request --url=http://127.0.0.1:<port>/webhook/github --secret=<random>`,
 which creates a repository webhook and forwards its deliveries to the server,
-and fetches the copy again once it has started. An issue opened, edited,
+and fetches the copy again once it has stayed up for 10 seconds (each time
+it is started again, too). An issue opened, edited,
 relabelled, reopened, closed or deleted on GitHub, or a `factory/` PR opened,
 merged or closed, then shows on open pages without a reload. This needs:
 
@@ -1206,7 +1219,8 @@ merged or closed, then shows on open pages without a reload. This needs:
   only one at a time.
 
 Without them the server works as above, fetching only at the first request,
-after `post` and `build` jobs and on "Refresh from GitHub", and the Bundles
+after `post` and `build` jobs and on "Refresh from GitHub" (a forwarder that
+fails at once, retried, fetches nothing), and the Bundles
 screens show a notice saying why it is not syncing (`syncError`).
 
 GitHub drops the forwarder's connection now and then (`websocket: close 1006
@@ -1242,7 +1256,7 @@ The API:
 | `GET /api/ideas/:file/images/:name` | the image's bytes, with its content type and `x-content-type-options: nosniff`; 400 for a name with a path separator or `..`, 404 for no such image |
 | `DELETE /api/ideas/:file/images/:name` | remove the image and give the list |
 | `GET`, `POST /api/packets/:file/images`, `GET`, `DELETE /api/packets/:file/images/:name` | the same for a draft's images in `.factory/packets/<key>.images/`, a later part of a split (`<key>-<n>.md`) using its first part's; for a draft of an issue (`<n>.md`, `<n>-<m>.md`) `POST`, and `DELETE` of an image it has, give 400 (`a draft of issue #<n> takes its images from the issue; add them there`; a `DELETE` of an image it does not have gives 404), while `GET` still lists and serves its images |
-| `GET /api/prs`                | `{ prs, prsError?, syncError? }` (`syncError`: why `gh webhook forward` is not running, so the copy is not kept in sync): the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`, `createdAt`, `updatedAt`: when GitHub says it was opened and last updated, ISO 8601), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
+| `GET /api/prs`                | `{ prs, prsError?, syncError? }` (`syncError`: why `gh webhook forward` is not running, so the copy is not kept in sync): the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`, `createdAt`, `updatedAt`: when GitHub says it was opened and last updated, ISO 8601), from the server's copy of the PRs (one `gh pr list --search head:factory/`, up to 200 `factory/` PRs); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events: a `changed` event each time the server's copy of the issues and PRs changes |
 | `GET /api/server/events`      | server-sent events: a `server` event with `{ id, repo, update }` at once and each time `update` changes; `id` is new each time the server starts, so a page that sees it change reloads |

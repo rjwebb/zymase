@@ -763,6 +763,7 @@ describe("packet's arguments", () => {
         `if [ "$1" = label ]; then exit 0; fi`,
         `if [ "$1 $2" = "issue edit" ]; then exit 0; fi`,
         `if [ "$1 $2" = "issue create" ]; then`,
+        `  if [ -f "${dir}/garble" ]; then echo "created"; exit 0; fi`,
         `  n=$(cat "${counter}" 2>/dev/null || echo 100); n=$((n+1)); echo $n > "${counter}"`,
         `  echo "https://github.com/o/r/issues/$n"; exit 0`,
         "fi",
@@ -823,6 +824,21 @@ describe("packet's arguments", () => {
       const body = readFileSync(path.join(packets, "chosen-2.body.md"), "utf8");
       expect(body).toContain(`#${one}`);
       expect(body).not.toContain("#part-1");
+    });
+
+    it("exits 1 when it cannot read a new issue's number, leaving the draft with no issue", () => {
+      const file = path.join(packets, "garbled.md");
+      const text = renderDraft({ title: "Garbled", sections: good });
+      writeFileSync(file, text);
+      writeFileSync(path.join(dir, "garble"), "");
+      try {
+        const r = run("post", file, "--yes");
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("could not read the new issue's number");
+        expect(issueOf(file)).toBe(null);
+      } finally {
+        rmSync(path.join(dir, "garble"));
+      }
     });
 
     it("posts part 2 even when part 1 has an empty required section", () => {
