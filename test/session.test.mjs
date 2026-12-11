@@ -109,3 +109,71 @@ describe("runSession with a signal", () => {
     await expect(turn).rejects.toMatchObject({ code: 130 });
   });
 });
+
+describe("runSession after the result", () => {
+  const savedPath = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = savedPath;
+  });
+
+  /**
+   * A fake `claude` on PATH that starts a background task of `taskType`,
+   * writes its result and then waits, as print mode does for a task still running.
+   * @param {string} taskType
+   */
+  function fakeClaude(taskType) {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-session-"));
+    const bin = path.join(dir, "claude");
+    const started = JSON.stringify({
+      type: "system",
+      subtype: "task_started",
+      task_id: "t1",
+      task_type: taskType,
+    });
+    const result = JSON.stringify({ type: "result", structured_output: { state: "ESCALATE" } });
+    writeFileSync(bin, `#!/bin/sh\necho '${started}'\necho '${result}'\nexec sleep 30\n`);
+    chmodSync(bin, 0o755);
+    process.env.PATH = `${dir}:${savedPath}`;
+    return { dir, log: path.join(dir, "session.jsonl") };
+  }
+
+  it("stops claude and keeps the result when only a background command is left", async () => {
+    const { dir, log } = fakeClaude("local_bash");
+    /** @type {string[]} */
+    const errs = [];
+    const result = await runSession({
+      args: [],
+      prompt: "hi",
+      cwd: dir,
+      log,
+      settleMs: 50,
+      err: (t) => errs.push(t),
+    });
+    expect(result.structured_output).toEqual({ state: "ESCALATE" });
+    expect(errs.join("\n")).toContain("only waiting on background commands");
+  });
+
+  it("keeps waiting while a subagent is still running", async () => {
+    const { dir, log } = fakeClaude("local_agent");
+    const controller = new AbortController();
+    const turn = runSession({
+      args: [],
+      prompt: "hi",
+      cwd: dir,
+      log,
+      settleMs: 50,
+      signal: controller.signal,
+      err: () => {},
+    });
+    const early = await Promise.race([
+      turn.then(
+        () => "settled",
+        () => "settled",
+      ),
+      new Promise((r) => setTimeout(() => r("waiting"), 500)),
+    ]);
+    controller.abort();
+    await expect(turn).rejects.toMatchObject({ code: 130 });
+    expect(early).toBe("waiting");
+  });
+});
