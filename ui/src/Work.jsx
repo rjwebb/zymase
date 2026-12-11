@@ -1838,7 +1838,7 @@ function Review({ bundle, start, onDirty, onSaved, setError, version }) {
       </h3>
       <p className="muted">
         Nothing is on GitHub yet. Each part you post becomes an issue, and a card of its own in
-        Posted.
+        Ready to Build.
       </p>
       <div className="review-body">
         <ul className="review-parts">
