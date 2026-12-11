@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   blockerPlan,
   board,
+  buildLabel,
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
   dropStep,
   nextAction,
+  prUrl,
   splitParts,
   stepEstimate,
+  stepLabel,
   stepPlan,
   waitingCount,
 } from "../ui/src/board.mjs";
@@ -362,7 +365,7 @@ describe("board: blocked parts", () => {
 });
 
 describe("board: Ready to Merge", () => {
-  it("puts a part with a run and an open PR in Ready to Merge, with Build… as its step", () => {
+  it("puts a part with a run and an open PR in Ready to Merge, with Build again… as its step", () => {
     const list = all({
       packets: [packet({ file: "one.md", issue: 7 })],
       runs: [run(7, 100)],
@@ -404,6 +407,66 @@ describe("board: Ready to Merge", () => {
     const { top } = board(list, [job("j1", "build", "7", "running", "7")], []);
     expect(keys(top.building)).toEqual(["one"]);
     expect(top.toMerge.cards).toEqual([]);
+  });
+
+  it("labels a Ready to Merge card's step Build again… and links its PR", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "OPEN")],
+    });
+    const card = board(list, [], []).top.toMerge.cards[0];
+    expect(stepLabel(card, "build")).toBe("Build again…");
+    expect(prUrl(card)).toBe("https://github.com/o/r/pull/1007");
+  });
+
+  it("labels a Ready to Merge card with an open PR and no run Build again…", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      prs: [pr(7, "OPEN")],
+    });
+    const card = board(list, [], []).top.toMerge.cards[0];
+    expect(card.part?.run).toBeFalsy();
+    expect(stepLabel(card, "build")).toBe("Build again…");
+    expect(prUrl(card)).toBe("https://github.com/o/r/pull/1007");
+  });
+
+  it("labels a Building card whose run ended Build again…, with no PR link", () => {
+    for (const prs of [[], [pr(7, "CLOSED")]]) {
+      const list = all({
+        packets: [packet({ file: "one.md", issue: 7 })],
+        runs: [run(7, 100)],
+        prs,
+      });
+      const card = board(list, [], []).top.building.cards[0];
+      expect(card.column).toBe("building");
+      expect(stepLabel(card, "build")).toBe("Build again…");
+      expect(prUrl(card)).toBeNull();
+    }
+  });
+
+  it("labels a part Build again… once it has a run, whatever its state or PR", () => {
+    const escalated = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [{ ...run(7, 100), state: "ESCALATE" }],
+    });
+    const closed = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "CLOSED")],
+    });
+    for (const list of [escalated, closed])
+      expect(buildLabel(list[0].parts[0])).toBe("Build again…");
+  });
+
+  it("labels a part with no run and no PR Build…, with no PR link", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7 })] });
+    const card = board(list, [], []).top.toBuild.cards[0];
+    expect(stepLabel(card, "build")).toBe("Build…");
+    expect(prUrl(card)).toBeNull();
+    expect(buildLabel(list[0].parts[0])).toBe("Build…");
+    expect(stepLabel(card, "draft")).toBe("Draft…");
+    expect(stepLabel(card, "post")).toBe("Post…");
   });
 
   it("keeps a part with a run and a closed PR in Building", () => {

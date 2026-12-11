@@ -2,6 +2,13 @@
 
 ## 0.3.0 (unreleased)
 
+- In `zymase ui`, a part that has already been built (it has a run, whatever
+  its state and with or without a PR, or an open PR) labels its build button
+  "Build again…": on the board's side panel of a Ready to Merge card or of a
+  Building card whose run ended, and on the bundle view's per-part button.
+  A Ready to Merge card's side panel also has a "View PR" button that opens
+  the part's PR on GitHub.
+
 - A root CLAUDE.md, read by `zymase draft` and `zymase build` sessions in this
   repository, says where each behaviour is documented next to the code, and
   to keep README.md out of a packet's Scope unless the change alters what
