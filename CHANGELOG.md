@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- A station session no longer hangs after giving its result while a
+  background Bash command it started (such as a long `sleep` meant as a
+  heartbeat) is still running: once only such commands are left, the
+  station waits a minute and then stops `claude`, keeping the result.
+  Subagents still running are waited for as before.
+
 - `zymase build` escalates a run that changes an escalating path (the
   config's `escalate` paths, `.github/`, `.claude/`, the station config and
   the rest) whatever the session claims: a `NO_OP` or `RETRYABLE_FAILURE`
