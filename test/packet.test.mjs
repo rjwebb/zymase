@@ -560,6 +560,26 @@ describe("packet's arguments", () => {
     if (sub === "post") expect(r.stdout).toContain("--yes");
   });
 
+  it.each([
+    ["init", ["--force", ".gitignore", "Exit status"]],
+    ["doctor", ["✓ <name>", "✗ <name>", "looked up, not run"]],
+    ["idea", ["--force", "zymase-bundle", "packageManager"]],
+    ["draft", ["--no-ask", "--budget", "--effort", "#part-<n>", "packageManager"]],
+    ["revise", ["--no-ask", "--budget", "images", "packageManager"]],
+    ["check", ["Exit status", "ISSUE_TEMPLATE"]],
+    ["post", ["--parts", "--yes", "Drafted with zymase", "Exit status"]],
+    ["build", ["--model", "--effort", "--force-with-lease", "lib/build.mjs"]],
+    ["archive", ["closed #<n> (not planned)", "Exit status"]],
+    ["unarchive", ["unarchived bundle <id>"]],
+    ["backfill", ["--dry-run", "nothing written"]],
+    ["ui", ["--port", "--watch"]],
+  ])("documents %s's options and behaviour in its help", (sub, words) => {
+    const r = cli(sub, "--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`Usage: zymase ${sub}`);
+    for (const w of words) expect(r.stdout).toContain(w);
+  });
+
   it("mentions split drafts and --yes in the overview", () => {
     const r = cli("--help");
     expect(r.stdout).toMatch(/split/);

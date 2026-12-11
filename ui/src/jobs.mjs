@@ -44,7 +44,8 @@ export function duration(ms) {
 
 /**
  * Whether a job ended badly: a non-zero exit (other than a stop), or a build
- * that escalated or failed.
+ * that escalated or failed (`ESCALATE` or `RETRYABLE_FAILURE`). Such a job has
+ * a red edge in the Jobs dropdown, and a red status chip in the job view.
  * @param {Job} job
  */
 export function failed(job) {
@@ -53,7 +54,9 @@ export function failed(job) {
 }
 
 /**
- * The Jobs dropdown's line for a job's state and time.
+ * The Jobs dropdown's line for a job's state and time, also the job view's
+ * status chip: `waiting for you`, `running 3m`, `exit 0 · took 5m · 2m ago`
+ * or `stopped · took 5m · 2m ago`.
  * @param {Job} job
  * @param {number} now
  */
@@ -112,7 +115,11 @@ export function jobName(job, bundle, part) {
   return `${verb} ${t.split("/").pop() || t}`;
 }
 
-/** What each command does and what it changes, from README.md's commands. */
+/**
+ * What each command does and what it changes, shown as one muted line under
+ * the job view's name; kept in step with the commander descriptions of the
+ * subcommands in bin/zymase.mjs.
+ */
 const PURPOSES = {
   draft:
     "Reads the issue or idea and the code and writes a draft under .factory/packets/; it doesn't edit the issue.",
@@ -133,7 +140,8 @@ export const jobPurpose = (command) =>
 /**
  * The model a job uses: the one given in its options, else the one the
  * session's system init event reports; null when neither is known (claude's
- * default model, before its session starts, or a job that runs none).
+ * default model, before its session starts, or a job that runs none), which
+ * the job view shows as "default model".
  * @param {{ opts?: Record<string, any> }} job
  * @param {any[]} events the job's events
  * @returns {string | null}

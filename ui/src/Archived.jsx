@@ -7,13 +7,25 @@ import { SourceErrors, useSources } from "./Work.jsx";
 import { archivedBundles, archiveTargetOf, bundles } from "./work.mjs";
 
 /**
- * The Archived screen: every archived bundle (archivedBundles), newest
- * archived first, as a table with a row each: its title (a link to its view),
- * its number of parts, when it was archived and an Unarchive button. Unarchiving does not
- * ask first and does not reopen the bundle's issues on GitHub; the bundle
- * leaves the list and goes back to the board at the stage its parts give it.
+ * The Archived screen (`#/archived`, opened by the "Archived" link in the
+ * Bundles board's header, beside "Merged"; the top bar has none): every
+ * archived bundle (archivedBundles; one whose PRs are all merged included),
+ * newest archived first (ties, and those with no archived time, by updated
+ * time). Its heading is "Archived" with the count, under "← Bundles", and it
+ * says once that unarchiving does not reopen a bundle's issues on GitHub. A
+ * table with a row each: Bundle (its title, a link to its view), Parts,
+ * Archived (empty when not known) and a last column, with no header, holding
+ * Unarchive; there are no other actions. "No archived bundles." with none,
+ * "Loading…" while loading.
+ *
+ * Unarchive works as in the bundle's view (POST /api/bundles/archive, by ID,
+ * or by issue for an issue bundle with no ID) but does not ask first; while
+ * it runs that row's button is disabled, an error shows in the screen's error
+ * note, and on success the screen reloads and the bundle leaves the list,
+ * back on the board at the stage its parts give it.
  * It loads from the same sources as the Bundles board, again as jobs wait or
- * end and as the server's copy of GitHub changes.
+ * end and as the server's copy of GitHub changes, with the same load errors
+ * and "Refresh from GitHub".
  */
 export function Archived({ jobsVersion }) {
   const { sources, error, setError, refresh } = useSources(jobsVersion);

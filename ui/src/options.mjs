@@ -1,6 +1,7 @@
 // @ts-check
 /**
- * Each subcommand's options as the Work screen offers them, matching the
+ * Each subcommand's options as the Bundles board's confirm dialog and a
+ * bundle's view offer them, matching the
  * options and defaults lib/ui-jobs.mjs accepts (and `zymase <subcommand>
  * --help` lists). A field's `more` puts it under the form's "Options", so the
  * common case stays one click.
@@ -56,7 +57,12 @@ const effortField = {
   more: true,
 };
 
-/** @type {Record<Command, Field[]>} */
+/**
+ * Each command's fields, with the CLI's defaults. Draft's and revise's "ask
+ * the questions here" off sends `--no-ask`: the questions are printed instead,
+ * as at the terminal.
+ * @type {Record<Command, Field[]>}
+ */
 export const FIELDS = {
   draft: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
@@ -103,8 +109,9 @@ export const FIELDS = {
 
 /**
  * The fields Work shows for `command` here: draft's force never (Draft again
- * sends it), build's force only on a part with a run, and post's yes only on a
- * part of a split.
+ * sends it), build's force only on a part with a run (or a worktree or branch
+ * one left), and post's yes only on a part of a split (`of` > 1; a card's
+ * post of one part of a split passes `of: 1`, as it posts that part alone).
  * @param {Command} command
  * @param {Context} [context]
  * @returns {Field[]}
