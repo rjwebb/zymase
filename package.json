@@ -1,6 +1,6 @@
 {
   "name": "@rjwebb/zymase",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A factory station: Claude Code sessions that work GitHub issues from task packets (zymase build) and help write those packets (zymase draft/revise/check/post).",
   "type": "module",
   "repository": {
