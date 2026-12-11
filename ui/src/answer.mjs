@@ -107,8 +107,9 @@ export function withOption(answer, label) {
 }
 
 /**
- * The answer button's text: "Answer 3 questions", "Answer 1 question" (a
- * confirm counts as one), or "Answer" when the job's questions are not known.
+ * The answer button's text, beside a card and in its side panel: "Answer 3
+ * questions", "Answer 1 question" (a yes-or-no confirm counts as one), or
+ * "Answer" when the job's questions are not known.
  * @param {{ pending?: Pending | null }} job
  */
 export function answerLabel(job) {
@@ -119,9 +120,11 @@ export function answerLabel(job) {
 }
 
 /**
- * The drawer's title: the job's command, capitalised, and its part ("Revise
- * part 3") when the card's bundle has two or more parts, else its bundle's
- * title; the job's target when it has no card.
+ * The drawer's title: the job's command, capitalised, and its part ("Check
+ * part 3") when the card has a part and its bundle has two or more parts (a
+ * check, post or build of one part), else its bundle's title (as for every
+ * draft and revise, whose card has no part of a split, or is a stand-in for
+ * the bundle); the job's target when it has no card.
  * @param {{ command: string, target?: string }} job
  * @param {{ bundle: import("./work.mjs").Bundle, part: import("./work.mjs").Part | null } | null} card
  */
@@ -133,7 +136,8 @@ export function drawerTitle(job, card) {
 }
 
 /**
- * The waiting job that has waited longest: the smallest `waitingSince` (a
+ * The waiting job that has waited longest, which the Bundles header's "n
+ * waiting on you" opens in the drawer: the smallest `waitingSince` (a
  * job with none comes last), ties broken by the earliest start. Null when no
  * job waits.
  * @template {{ state: string, startedAt: number, waitingSince?: number | null }} J

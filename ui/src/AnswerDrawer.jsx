@@ -40,7 +40,8 @@ function useItems(id) {
 /**
  * Draft's or revise's questions: a text box each, with a button per choice
  * the question offers (questionOptions), which puts its label at the start of
- * the box and keeps any comment after it. An empty box keeps the draft's guess.
+ * the box and keeps any comment after it, so the box stays free text. An
+ * empty box keeps the draft's guess; Cmd-Enter or Ctrl-Enter sends.
  */
 function DrawerQuestions({ id, questions, onAnswered, setError }) {
   const [answers, setAnswers] = useState(() => questions.map(() => ""));
@@ -124,12 +125,18 @@ function Step({ item }) {
 
 /**
  * A waiting job's questions in a drawer fixed to the right, over the Bundles
- * board, which stays where it was underneath. `title` and `card` say which
- * job it is (answer.mjs's drawerTitle; `card` is its card, or a stand-in with
- * its bundle and no part, or null), and `place` is the card's cardPlace().
- * Send answers and continue, a confirm's Yes or No, and Stop job (after a
- * second click) post, then call `onChanged` and close; Later and Escape close
- * and post nothing. An error shows in the drawer, which stays open.
+ * board, which stays where it was underneath; the address does not change.
+ * `title` and `card` say which job it is (answer.mjs's drawerTitle; `card` is
+ * its card, or a stand-in with its bundle and no part, or null), and `place`
+ * is the card's cardPlace() (part and issue); the header also has the bundle,
+ * how long it has waited (`waitingSince`) and its cost so far. "What Claude
+ * has done so far", collapsed at first, lists the job's last RECENT prose and
+ * tool steps. Send answers and continue, a confirm's Yes or No, and Stop job
+ * (after a second click: "Stop it", or "Stop it (the worktree stays)" for a
+ * build, / "Keep it running") post, then call `onChanged` (refreshing the job
+ * list, so the card's amber border goes at once) and close; Later and Escape
+ * close and post nothing, and the job keeps waiting. An error shows in the
+ * drawer, which stays open.
  */
 export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }) {
   const items = useItems(id);

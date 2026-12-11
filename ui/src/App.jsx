@@ -21,7 +21,8 @@ const notifications = () => (typeof Notification === "undefined" ? null : Notifi
 
 /**
  * Shows a desktop notification for each job that began waiting or ended,
- * while the tab is hidden or out of focus; clicking one opens the job.
+ * while the tab is hidden or out of focus; clicking one opens the job. Only
+ * once "Notify me when a job waits or ends" has been granted.
  * @param {ReturnType<typeof jobChanges>} changes
  */
 function notify(changes) {
@@ -40,9 +41,12 @@ function notify(changes) {
 }
 
 /**
- * The app: a bar across the top, with Bundles and the Jobs dropdown, and one
- * screen under it. The screen is the address bar's hash (route.mjs), so
- * reloads, Back and links keep it.
+ * The app: a bar across the top, with `zymase`, the Bundles link, the Jobs
+ * dropdown and, while the browser has not been asked, "Notify me when a job
+ * waits or ends"; the `--watch` update notice and any error on lines under
+ * it. There is no side column: the one screen under the bar takes the page's
+ * full width. The screen is the address bar's hash (route.mjs), so reloads,
+ * Back and links keep it.
  */
 export function App() {
   /** null until the first load */
@@ -109,6 +113,7 @@ export function App() {
     } else if (hash !== window.location.hash) window.location.hash = hash;
   }, []);
 
+  // Leaving the screen, or the page, while a draft or idea has unsaved edits asks first.
   useEffect(() => {
     const onHash = () => {
       if (window.location.hash === shown.current) return;
@@ -172,6 +177,8 @@ export function App() {
     [bundleKey],
   );
   const shownJob = view?.screen === "job" ? list.find((j) => j.id === view.id) : undefined;
+  // The page title's screen name (title.mjs): a job's command line while it is
+  // in the list, a bundle's title once BundleView has it (its key until then).
   let screen = "";
   if (view?.screen === "bundles") screen = "Bundles";
   else if (view?.screen === "merged") screen = "Merged";
@@ -192,6 +199,7 @@ export function App() {
     refresh();
     return job;
   };
+  // "Clear finished" removes the ended jobs from the list.
   const clearFinished = () =>
     api("/api/jobs", { method: "DELETE" })
       .then(refresh)
@@ -212,6 +220,8 @@ export function App() {
       <header className="topbar">
         <div className="topbar-row">
           <h1>zymase</h1>
+          {/* The only link: Bundles, active on the board, a bundle's view, Merged and
+              Archived (those two are linked from the board's header, not here). */}
           <nav className="nav">
             <a
               className={`button ${
@@ -224,6 +234,13 @@ export function App() {
               Bundles
             </a>
           </nav>
+          {/* The Jobs button (jobsHeading: "Jobs (2 waiting) · $1.50"), amber while any
+              job waits. Its list: waiting jobs first and highlighted, then running, then
+              finished (sortJobs), each with its command line, state and time, a build's
+              terminal state and any cost; a failed() job has a red edge and the open job
+              is highlighted. "Clear finished" shows once any job has ended. The list
+              scrolls when longer than the window, and closes when you choose a job
+              (which opens it), press Escape or click outside it. */}
           <div className="jobs-menu" ref={menuRef}>
             <button
               type="button"

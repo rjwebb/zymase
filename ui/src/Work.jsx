@@ -35,10 +35,19 @@ import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
 import { archiveTargetOf, bundles, draftLabel, findBundle, imagesFromIssue } from "./work.mjs";
 
-/** The image types an upload takes, as the server checks them. */
+/**
+ * The image types an upload takes (PNG, JPEG, GIF or WebP), as the server
+ * checks them; it also takes at most 10 MB each and 10 per idea or draft.
+ */
 const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 
-/** What an uploaded image is for, said beside every upload input. */
+/**
+ * What an uploaded image is for, said beside every upload input: references
+ * for draft and revise only (draft copies an idea's images beside its draft,
+ * and draft and revise show a draft's images to their session). They are not
+ * uploaded to GitHub, so they reach neither the posted issue nor the build
+ * session.
+ */
 const IMAGE_NOTE =
   "Images are references for drafting and revising only; they are not uploaded to GitHub.";
 
@@ -47,7 +56,11 @@ const IMAGE_NOTE =
  * each opening at full size. Unless `readOnly`, each has Remove, and "Add
  * images" uploads more, with IMAGE_NOTE beside it; `note` is said instead
  * when read-only. `version` reads the list again; `onChanged` is called after
- * an upload or a removal. Errors go to `setError`.
+ * an upload or a removal. Errors go to `setError`: a refused file adds none of
+ * the files picked with it. Shown under a local idea's text and in each open
+ * part with a draft; a later part of a split shows its first part's images,
+ * which every part shares (the server's images route). Read-only for an
+ * archived bundle, and for a draft of a GitHub issue (imagesFromIssue).
  */
 function Images({ path, readOnly = false, note = "", version, onChanged, setError }) {
   const [images, setImages] = useState(null);
@@ -266,9 +279,10 @@ function IdeaCell({ idea, href }) {
 }
 
 /**
- * A form's option fields (ui/src/options.mjs): ticks first, then model and
- * effort (dropdowns of the field's choices), budget and repairs under "Options".
- * `extra` adds to a tick's label.
+ * A form's option fields (ui/src/options.mjs), the options `zymase
+ * <subcommand>` takes with the CLI's defaults: ticks first, then model and
+ * effort (dropdowns of the claude CLI's aliases and effort levels), budget and
+ * repairs under an "Options" that opens. `extra` adds to a tick's label.
  */
 function OptionFields({ fields, values, setValues, extra = {} }) {
   const set = (name, value) => setValues({ ...values, [name]: value });
@@ -317,9 +331,11 @@ function OptionFields({ fields, values, setValues, extra = {} }) {
 }
 
 /**
- * Draft's options, under the bundle. Draft again (`again`) sends force, so it
- * says first what it overwrites, and that unsaved edits here are lost. While
- * the idea has unsaved edits (`ideaDirty`), its button says it saves them first.
+ * Draft's options (ask, model, effort, budget), under the bundle. Draft again
+ * (`again`) sends force, so it says first what it overwrites (the bundle's
+ * drafts in .factory/packets/, `<key>.md` and any split parts), and that
+ * unsaved edits here are lost. While the idea has unsaved edits
+ * (`ideaDirty`), its button says it saves them first ("Save and draft").
  */
 function DraftForm({ bundleKey, again, dirty, ideaDirty, onStart, onCancel }) {
   const fields = workFields("draft", { again });
@@ -352,7 +368,11 @@ function DraftForm({ bundleKey, again, dirty, ideaDirty, onStart, onCancel }) {
   );
 }
 
-/** Revise's comment and its options, under the part it revises. */
+/**
+ * Revise's comment box and its options (ask, model, effort, budget), under
+ * the part it revises; it starts a `revise` job on the first part's issue
+ * number or key (reviseTarget).
+ */
 function ReviseForm({ dirty, onStart, onCancel }) {
   const fields = workFields("revise");
   const [comment, setComment] = useState("");
@@ -391,8 +411,11 @@ function ReviseForm({ dirty, onStart, onCancel }) {
 }
 
 /**
- * Asks before posting: posting writes to GitHub, where others see it. On a
- * split it offers to post every part without asking.
+ * Asks before starting a `post` job: posting writes to GitHub, where others
+ * see it; it says whether it writes to the part's issue or opens a new one.
+ * On any part of a split it offers to post every part without asking (yes);
+ * a split with no part posted shows the review screen instead, which has no
+ * Post… of its own, so in practice that is a split with a part posted.
  */
 function PostConfirm({ part, dirty, onPost, onCancel }) {
   const context = { of: part.of };
@@ -425,11 +448,12 @@ function PostConfirm({ part, dirty, onPost, onCancel }) {
 }
 
 /**
- * Build's options: post, force (after an earlier run), and model,
- * effort, budget and repairs under "Options". An earlier run is the part's `run`, or
- * a worktree or branch the server says a run of `issue` left: a run that
- * stopped before writing its result leaves those but no `run`, and build
- * will not start over them without force.
+ * Build's options, under the part: post (ticked: push and open the draft
+ * PR), force (after an earlier run), and model, effort, budget and repairs
+ * under "Options"; the button says "Build and open a PR" or "Build locally".
+ * An earlier run is the part's `run`, or a worktree or branch the server says
+ * a run of `issue` left: a run that stopped before writing its result.json
+ * leaves those but no `run`, and build will not start over them without force.
  */
 function BuildForm({ issue, run, dirty, onStart, onCancel }) {
   const [left, setLeft] = useState(false);
@@ -478,12 +502,6 @@ function BuildForm({ issue, run, dirty, onStart, onCancel }) {
 }
 
 /**
- * The bundle's own actions, above its parts. At `idea`: "Draft…" on the
- * idea's file or issue number and, for an issue, "Check" and "Build…" on it
- * (an issue written by hand needs no draft here). With a draft and an idea to
- * draft from: "Draft again…", which overwrites the drafts.
- */
-/**
  * The name a bundle's drafts have in .factory/packets/: its first draft's key,
  * else its local idea's, else its key (a bundle with an ID is keyed by it).
  */
@@ -495,6 +513,16 @@ function draftKeyOf(bundle) {
 }
 
 /**
+ * The bundle's own actions, above its parts; none for an archived bundle. At
+ * `idea`: "Draft…" (a `draft` job on the idea's file or issue number) and, for
+ * an issue with no draft here, "Check" and "Build…" on its number, so an issue
+ * written by hand from the Factory task template can be checked and built
+ * without a draft. With a draft and an idea to draft from (a local idea or an
+ * issue): "Draft again…", the same options sent with force, which overwrites
+ * the drafts. Starting a job leaves you where you are, even a draft that may
+ * ask a question: the form closes, or stays open if the job could not start
+ * (the error shows in the view), and the job is in the Jobs list at once.
+ *
  * `dirty` is whether the drafts have unsaved edits, for Draft again's warning;
  * `ideaDirty` whether the idea has, which Draft and Draft again save first with
  * `saveIdea`, starting no job when that fails.
@@ -576,9 +604,15 @@ function BundleActions({ bundle, start, dirty, ideaDirty = false, saveIdea }) {
 }
 
 /**
- * Archive (not planned) and Unarchive. Archiving asks first: the bundle
- * leaves the Bundles board, and its issues are closed on GitHub as not
- * planned, its PRs left alone. Unarchiving does not reopen them.
+ * Archive (not planned) and Unarchive, for a bundle with an ID or an issue as
+ * its idea (archiveTargetOf; one with no ID whose idea is a local file cannot
+ * be archived). Archiving asks first: the bundle leaves the Bundles board, and
+ * its issues are closed on GitHub as not planned, its PRs left alone. It then
+ * archives it as `zymase archive` does (POST /api/bundles/archive, by ID, or
+ * by issue for an issue bundle with no ID, which mints it a record) and shows
+ * any issue it could not close. An archived bundle shows its archived time;
+ * Unarchive clears `archived`, giving back the stage its parts give it and its
+ * actions, and does not reopen the issues, as the view says.
  */
 function ArchiveControls({ bundle, onDone, setError }) {
   const [asking, setAsking] = useState(false);
@@ -650,8 +684,9 @@ function ArchiveControls({ bundle, onDone, setError }) {
 }
 
 /**
- * A draft's editor, in a modal over the bundle. Save writes the file and
- * closes; Close (or Esc) keeps unsaved edits, which the part marks "unsaved";
+ * A draft's or a local idea's editor ("Edit…"), in a modal over the bundle.
+ * Save writes the file and closes; Close (or Esc) keeps unsaved edits, which
+ * the part's line (or the idea) marks "unsaved", with a Save beside "Edit…";
  * Revert drops them.
  */
 function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClose }) {
@@ -694,10 +729,15 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
 }
 
 /**
- * One part of an opened bundle: its editor (when it has a draft here) and its
- * actions. Check, Revise and Post act on the file, so they save unsaved edits
- * first. After each job waits or ends (`version`) the draft is read again: an
- * unedited editor takes the new text, and an edited one says the file changed.
+ * One part of an opened bundle, in a box that opens from its line (title,
+ * part n of m, issue, lint, run with its finished time, and PR), closed at
+ * first; open, it shows its file path and when the draft was last modified,
+ * its actions, then its draft rendered as Markdown (Markdown.jsx, which makes
+ * no raw HTML). Check, Revise and Post act on the file, so they save unsaved
+ * edits first ("Save and check"). After each job waits or ends (`version`) the
+ * draft is read again: an unedited editor takes the new text, and an edited
+ * one says the file changed and offers to load it. Build… shows at `posted`
+ * and `built` on a part with an issue.
  * An archived bundle's part shows its text read-only, with no actions. On the
  * review screen (`review`) it opens at once, labels Check "Check against code",
  * has no Post of its own, and gives the screen its save through `onSaver`, so
@@ -987,9 +1027,13 @@ function PartButtons({
 
 /**
  * The "+ New idea" form, a modal dialog over the board: writes a new
- * idea into .factory/ideas/, uploads its images once it is written, and, with
- * "Start drafting right away" ticked, starts its draft with draft's default
- * options through `onStart`. `onAdded` is called once the idea is written (to
+ * idea into .factory/ideas/, as `zymase idea "..."` does, uploads its images
+ * (to `.factory/ideas/<key>.images/`) once it is written, and, with "Start
+ * drafting right away" ticked (off each time the form opens; it picks the
+ * button and line, newIdeaCopy), starts its draft with draft's default
+ * options through `onStart`. The new card shows at the top of Ideas (or in
+ * Drafting, with its draft); the board stays open and the idea's view does
+ * not open. `onAdded` is called once the idea is written (to
  * load the board again), with whether the form is done: it is not when the
  * images were refused, and then the form stays open, says why and starts no
  * draft. A draft that does not start is said through `onDraftError`, as the
@@ -1115,7 +1159,10 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
 
 const COLLAPSED_KEY = "zymase-board-collapsed";
 
-/** The keys of the board's rows collapsed last in this tab; none at first. */
+/**
+ * The keys of the board's rows collapsed last in this tab (sessionStorage);
+ * none at first, so rows start expanded.
+ */
 function savedCollapsed() {
   try {
     const keys = JSON.parse(window.sessionStorage.getItem(COLLAPSED_KEY) ?? "null");
@@ -1129,8 +1176,10 @@ function savedCollapsed() {
 /**
  * What the Bundles board and a bundle's view are made from: the ideas, drafts,
  * runs, PRs and bundle records, loaded again as jobs wait or end and as the
- * server's copy of GitHub changes. `refresh` asks the server to read GitHub again.
- * Also the job view's, to name a job's bundle and part.
+ * server's copy of GitHub changes (the issues and PRs come from that copy;
+ * GET /api/prs for the PRs). `refresh` ("Refresh from GitHub") asks the server
+ * to read GitHub again. Also the job view's, to name a job's bundle and part,
+ * and the Merged and Archived screens'.
  */
 export function useSources(jobsVersion) {
   const [sources, setSources] = useState(null);
@@ -1173,8 +1222,10 @@ export function useSources(jobsVersion) {
 }
 
 /**
- * The Refresh from GitHub button and the load's errors, above both screens,
- * and a notice when the server's copy of GitHub is not kept in sync.
+ * The load's errors, above the board, a bundle's view, Merged and Archived,
+ * and a notice when the server's copy of GitHub is not kept in sync. When gh
+ * fails to list the issues or the PRs, its error shows and the rest is still
+ * listed (the server keeps the PRs it last listed).
  */
 export function SourceErrors({ sources, error, setError }) {
   const syncError = sources?.ideas.syncError ?? sources?.prsSyncError;
@@ -1206,7 +1257,9 @@ export function SourceErrors({ sources, error, setError }) {
  * A waiting job's "Answer n questions" (on its card or in the side panel),
  * and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
- * list once it has answered or stopped a job.
+ * list once it has answered or stopped a job. The header has "Bundles", "n
+ * waiting on you" (when any job waits), "+ New idea", "Refresh from GitHub",
+ * and links to the Merged and Archived screens.
  */
 export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
   const { sources, error, setError, load, refresh } = useSources(jobsVersion);
@@ -1312,6 +1365,9 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
             const shut = collapsed.includes(row.key);
             return (
               <div key={row.key} className={`board-lane ${row.waiting ? "waiting" : ""}`}>
+                {/* A row's header: a toggle that collapses it, the bundle's title, "n
+                    parts · n merged · $cost" (rowSummary), "waiting on you" while any
+                    job of its bundle waits, and Open (the bundle's view). */}
                 <div className="board-lane-head">
                   <button
                     type="button"
@@ -1343,6 +1399,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
             );
           })}
         </div>
+        {/* The side panel is always there, so the board's width does not change. */}
         {card ? (
           <CardPanel
             key={card.key}
@@ -1398,9 +1455,12 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
  * One row of the board: a cell per column, each with its cards. A cell is a
  * drop target only for the card being dragged
  * (`dragged`) when it is in this row and dropStep allows the move; any other
- * drop is refused and the browser snaps the card back. A drop calls `onDrop`
- * with the card's key and moves nothing: the card's column follows from the
- * board's data.
+ * drop is refused and the browser snaps the card back. While a card is
+ * dragged only the cell it may be dropped on is highlighted. A drop calls
+ * `onDrop` with the card's key, which opens the step's confirm dialog, and
+ * moves nothing: the card's column follows from the board's data, so it
+ * moves with the board's next reload once the job starts. Dragging is by
+ * mouse only; the side panel's button is the keyboard path.
  */
 function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDrop }) {
   const [over, setOver] = useState(null);
@@ -1459,10 +1519,11 @@ const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).j
 
 /**
  * A card: its title, "· n parts" for a split with nothing posted, and #n once
- * posted; amber while a job waits, dashed and
- * grey while blocked. Draggable: `onDrag` gets its key when a drag starts and
+ * posted; an amber border while a job waits, and "blocked by #n" with a
+ * dashed border, greyed, while blocked. Draggable: `onDrag` gets its key when a drag starts and
  * null when it ends. A card with a waiting job has "Answer n questions" beside
- * it (not inside: the card is a button), which calls `onAnswer` with the job's id.
+ * it (not inside: the card is a button), which calls `onAnswer` with the
+ * job's id, opening the answer drawer rather than selecting the card.
  */
 function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
   const waiting = card.jobs.find((j) => j.state === "waiting");
@@ -1505,8 +1566,9 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
 }
 
 /**
- * What a card is doing: its running or waiting job, else its latest run's
- * state and reasons with its PR, else its PR, else nothing.
+ * What a card is doing: its running or waiting job (a link to the job
+ * screen, "… is waiting for you"), else its latest run's state, reasons and
+ * cost with its PR, else its PR, else nothing.
  */
 function CardStatus({ card }) {
   const live = card.jobs.find((j) => j.state !== "done");
@@ -1561,7 +1623,13 @@ function estimateText(command, estimate) {
 
 /**
  * One step's plan (board.mjs's stepPlan) in the confirm dialog: what it will
- * do, its estimate and its options, with Start and "Cancel, put it back". A
+ * do, its estimate (stepEstimate: the median time and cost of the last
+ * ESTIMATE_RUNS jobs of the command that ended well, with how many runs that
+ * is, or "No earlier <command> runs to go by"), "Up to $<budget>" where the
+ * step has a budget, and its options as the bundle view's forms offer them
+ * (build's force only after an earlier run or when one left a worktree or
+ * branch; a part's post posts that part alone, so it has no "post every part
+ * of a split without asking"), with Start and "Cancel, put it back". A
  * refused build says why and offers "Build #n instead" in place of Start.
  */
 function StepBody({ plan, onStart, onCancel, onInstead }) {
@@ -1658,7 +1726,10 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
  * refused, with "Build #n instead", which shows the build of #n: through its
  * card among `cards` when one is on the board, so it is refused in turn when
  * it is blocked too. Built from the card and the job list alone, so it can
- * open from anywhere a card is.
+ * open from anywhere a card is: the side panel's step button (focus returns
+ * to it on close) or a drop. A drop moves nothing: "Cancel, put it back"
+ * leaves the card where it was, and a blocked part dropped on Building gets
+ * the refusal and stays in Ready to Build.
  */
 function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
   const dialog = useRef(null);
@@ -1702,11 +1773,18 @@ function EmptyPanel() {
 }
 
 /**
- * The side panel for the selected card: where it is, what is happening, its
- * next step as a button opening the step's confirm dialog (or "Answer n
- * questions", opening the answer drawer on the waiting job), and its jobs. A blocked part's button stays enabled, so
- * its dialog's refusal can be reached. Its Close clears the selection, bringing
- * back the empty panel's prompt.
+ * The side panel for the selected card: where it is (cardPlace) with its
+ * bundle's title linking to the bundle's view, "blocked by #n (still open)"
+ * for a blocked part, what is happening (CardStatus), its next step as a
+ * button opening the step's confirm dialog (or "Answer n questions", opening
+ * the answer drawer on the waiting job), and its jobs, each linking to its
+ * view. The step is "Draft…" on an idea, "Post…" on a one-part draft or on one
+ * part of a split in Ready to Review (posting that part alone), "Review…" (a
+ * link to the bundle's view) on a split none of whose parts is posted, and
+ * "Build…" (see nextAction); a card in Drafting has none. A blocked part's
+ * button stays enabled, so its dialog's refusal can be reached. Its Close, or
+ * clicking the selected card again, clears the selection, bringing back the
+ * empty panel's prompt.
  */
 function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
   const [open, setOpen] = useState(false);
@@ -1788,11 +1866,17 @@ function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
 
 /**
  * The review screen of a finished split with nothing posted (review.mjs's
- * `reviewing`): the parts on the left, each with a checkbox (ticked at first)
- * and a note on its size, and the chosen part's draft on the right. "Post n
- * issues" saves unsaved edits, posts the ticked parts in one job and goes to
- * the board; "Keep as draft" goes to the board without posting. Unticked
- * parts stay drafts, posted later from their own cards in the bundle's row.
+ * `reviewing`), shown in the bundle's view in place of its parts. Its heading
+ * says "Draft ready · n parts", with the draft's time and cost ("took 4m ·
+ * $1.20", draftSummary) when its record has them, and it says nothing is on
+ * GitHub yet. The parts are on the left, each with a checkbox (ticked at
+ * first) and its Scope's size and first paths (partNote); clicking one shows
+ * its draft on the right, with its actions but no "Post…". "Post n issues"
+ * saves unsaved edits, starts one `post` job (postSpec: yes, and `parts`
+ * unless every part is ticked) and goes to the board; a ticked part blocked by
+ * a part that stays a draft is warned about (blockedWarnings) but still
+ * posted. "Keep as draft" goes to the board without posting. Unticked parts
+ * stay drafts, posted later from their own cards in the bundle's row.
  */
 function Review({ bundle, start, onDirty, onSaved, setError, version }) {
   const parts = bundle.parts;
@@ -1900,17 +1984,12 @@ function Review({ bundle, start, onDirty, onSaved, setError, version }) {
 }
 
 /**
- * One bundle's view, at `#/bundle/<key>`: its idea, its actions and each of
- * its parts, with nothing of the list. `bundleKey` is a bundle's ID or key, a
- * draft file or an issue number (a job's ref); it opens whatever its stage.
- * `onTitle` is called with the bundle's title once it is loaded (the key if
- * no bundle has it), for the page title.
- */
-/**
  * The editor of a bundle's local idea (`idea`, or null for none): its text,
  * whether it has unsaved edits, and `save`, which writes them with
- * PUT /api/ideas/:file and then calls `onSaved`, and resolves whether the file
- * holds the editor's text. An unedited editor takes the idea's text each time
+ * PUT /api/ideas/:file (keeping its file name, even when its first line
+ * changes, so its draft and bundle stay linked, and its bundle line) and then
+ * calls `onSaved`, reloading the view with the new title and text, and
+ * resolves whether the file holds the editor's text. Saving starts no draft. An unedited editor takes the idea's text each time
  * it is read again; an edited one keeps its edits. It is registered with
  * setDirty as `idea:<file>`, so leaving the screen or the page asks first.
  */
@@ -1961,6 +2040,18 @@ function useIdeaEditor(idea, setError, onSaved) {
   return { text, setText, saved, dirty, save, editing, setEditing };
 }
 
+/**
+ * One bundle's view, at `#/bundle/<key>`: just that bundle, with nothing of
+ * the list. `bundleKey` is a bundle's ID or key, a draft file or an issue
+ * number (a job's ref); it opens whatever its stage, archived too. It shows
+ * the idea's title and stage, a link back to Bundles, "Refresh from GitHub",
+ * `created <date time>` and `updated <date time>` (each left out when not
+ * known), its bundle ID, the idea's text (or its issue's title and link), the
+ * archive controls, the bundle's actions, and each part (or the review
+ * screen). An archived bundle's idea is read-only, with no "Edit…", and it
+ * has no actions. `onTitle` is called with the bundle's title once it is
+ * loaded (the key if no bundle has it), for the page title.
+ */
 export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
   const { sources, error, setError, load, refresh } = useSources(jobsVersion);
   // The bundle's parts with unsaved edits, for Draft again's warning.

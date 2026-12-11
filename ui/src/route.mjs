@@ -15,6 +15,10 @@
  * #/bundles/<key> and #/bundles/<issue> links still open its view. The list
  * was called Work, so the old #/work opens the list and #/work/<key> the
  * bundle's view. Nothing writes those old addresses.
+ *
+ * A bundle's address carries its bundle ID, or its key when it has none. With
+ * no address (or an unknown one) the app opens a job that is waiting for you,
+ * if there is one, else Bundles (App.jsx).
  */
 
 /**

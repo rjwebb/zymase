@@ -13,7 +13,14 @@
  *   zymase build <issue>               work an issue's packet to a terminal state (lib/build.mjs)
  *   zymase archive <target>            mark a bundle not planned, closing its issues (lib/archive.mjs)
  *   zymase unarchive <target>          clear a bundle's archived mark; its issues stay closed
+ *   zymase backfill [--dry-run]        give artifacts made before bundle IDs a bundle (lib/backfill.mjs)
  *   zymase ui [--port <n>] [--watch]   serve the local web app (lib/ui-server.mjs, ui/)
+ *
+ * Each subcommand's user-facing behaviour (what it does, its options and
+ * defaults, the files it writes, what it prints and its exit statuses) is in
+ * its commander description, option descriptions and after-help text below,
+ * so `zymase <subcommand> --help` shows it; how it does it is in comments on
+ * the functions in lib/ that implement it.
  *
  * Each subcommand's action ends the process with the exit code the command
  * returns (packetCommand() and build() return it rather than exiting), so
@@ -92,8 +99,40 @@ const program = new Command("zymase")
   .exitOverride((err) => process.exit(err.exitCode === 0 ? 0 : 2))
   .addHelpText(
     "after",
-    "\nRun zymase <subcommand> --help for a subcommand's arguments and options.",
+    `
+Run zymase <subcommand> --help for a subcommand's arguments and options.
+
+Install it as a dev dependency of the repository it works on, at an exact version
+(pnpm add --save-dev --save-exact @rjwebb/zymase), and run it as
+pnpm exec zymase <subcommand> from anywhere in the checkout; no package script is
+needed. Set a repository up with zymase init, then check it with zymase doctor.
+
+Work goes through three stages: an idea (a GitHub issue, or a local idea file
+.factory/ideas/<key>.md), a draft (.factory/packets/<key>.md, made by draft) and
+posted (the draft written to GitHub by post as an issue labelled factory; the
+draft's marker then names that issue, and posting again overwrites it). A bundle
+is an idea with everything made from it: its packets, their issues, build runs
+and PRs, recorded locally in .factory/bundles/<id>.json and never written to
+GitHub (see zymase archive --help and zymase backfill --help).
+
+-h or --help prints help wherever it appears and starts nothing. An unknown
+option, a missing or extra argument, an argument that is not what it should be,
+no subcommand or an unknown one exits 2 with a message on stderr, before any gh
+call, session, worktree or file write.`,
   );
+/**
+ * The after-help text of idea, draft, revise, check and post: the package
+ * manager check packetCommand() in lib/packet-command.mjs makes before anything
+ * else, with detectPackageManager() in lib/package-manager.mjs.
+ */
+const packageManagerHelp = `
+Before any session, file write or gh call it detects the repository's package
+manager as zymase build does, and exits 1 with a message naming what it found when
+package.json's packageManager field and the lockfile name different managers,
+when there is more than one lockfile, when there is neither, when the manager has
+no entry in PACKAGE_MANAGERS (lib/package-manager.mjs), or when the root
+package.json is not valid JSON. It works on the checkout it runs in and reads the
+same .factory/config.json as zymase build.`;
 const modelOption = () => new Option("--model <name>", "the model to pass through to claude");
 /** The claude CLI's --effort levels; commander refuses any other with exit 2. */
 const effortOption = () =>
@@ -129,7 +168,37 @@ program
       return value;
     }),
   )
-  .option("--force", "write over an existing idea file")
+  .option("--force", "write over an existing idea file, keeping its bundle ID")
+  .addHelpText(
+    "after",
+    `
+With a description, the key is the one a draft from that description would get:
+the text lowercased, every run of characters other than letters and digits made a
+-, cut to its first six words. The file holds the text, a blank line and the bundle
+line <!-- zymase-bundle <id> -->; idea mints the bundle's ID, writes its record
+.factory/bundles/<id>.json with idea { "file": ".factory/ideas/<key>.md" }, and
+prints the file, the bundle's ID and the next step. If the file exists it exits 1,
+unless --force is given; writing over an idea that has a bundle line keeps its ID.
+
+An idea can carry images (screenshots, mockups) in .factory/ideas/<key>.images/:
+PNG, JPEG, GIF or WebP files, at most 10 MB each and 10 per idea. There is no
+option for them; put the files there yourself. They are references for the draft
+and revise sessions only: post does not upload them, so the posted issue and the
+zymase build session do not see them.
+
+With no description, each local idea is listed as  <file>  [<stage>]  <first line>
+(the bundle line is never the first line): idea while there is no
+.factory/packets/<key>.md, draft while that draft's marker names no issue, and
+posted #<n> once it does; an idea with no bundle ID, or whose record is missing, is
+listed. Then the open issues with no draft, from one gh issue list --state open
+--limit 200 call, each with its number, title and next step (zymase draft <n>).
+Closed issues are not listed. When gh fails, it warns on stderr, lists the local
+ideas alone and still exits 0.
+
+Ideas and drafts are local, not meant to be committed: zymase init adds
+.factory/ideas/ and .factory/packets/ to the root .gitignore.
+${packageManagerHelp}`,
+  )
   .action((description, opts) =>
     runPacketCommand({ command: "idea", target: description ?? "", comment: "", opts }),
   );
@@ -157,6 +226,62 @@ program
   .addOption(budgetOption())
   .option("--force", "overwrite an existing draft")
   .addOption(askOption())
+  .addHelpText(
+    "after",
+    `
+The session runs on the current checkout. It may read the code, the specs and the
+history (git log, git show, git grep) and run tests with pnpm --filter <package>
+test, pnpm --filter <package> exec vitest, pnpm exec vitest and pnpm run test; it
+may not edit, commit or call gh. Its Read, Glob and Grep rules reach only the
+checkout and the draft's images directory, never a .env, .env.local or
+.env.production file or a denyRead path of the station config (*.example files
+stay readable). It starts with the same reduced environment as zymase build's.
+
+The draft fills every section, with Why pointing at the code and the spec section;
+its Suggested fix and Scope name the e2e tests that check the behaviour the change
+touches, and for each app or package in Scope it adds every workspace:* package
+it lists that uses a name the change renames or removes. Its Non-goals leave
+operator steps to the operator after the PR, never a reason to escalate. It runs
+the Reproduction it proposes and the outcome is printed.
+
+Questions are one line each, a yes/no question or lettered (or numbered) choices,
+(a) …, (b) …, naming the answer the draft assumes. An answer can be just yes or the
+letter plus a comment that qualifies it (b, but keep the old flag for one release).
+After each round the session is resumed with your answers and the draft file as it
+stands, so your edits to it are kept; it folds the answers into the sections and
+asks only questions they open, until none is left, you skip them all, or five
+rounds have run. Then it prints the lint (see zymase check --help).
+
+A split never leaves later work to later issues: each part has its own Scope,
+Reproduction and Validation, with part=<n> of=<total> in its marker. A part that
+waits for another names it under Blocked by as #part-<n>, blockers first; elsewhere
+a part may name any part, later ones included. For an existing issue, part 1
+replaces the issue's text and the others' Found by say they were split from it.
+The parts share the issue's images and one list of questions. At a terminal, draft
+prints each part's file and title and the reason for the split before asking. A
+split kept (with --no-ask, say) is merged later with
+zymase revise <issue or key> "make this one packet". Question rounds and revise
+send every part and write every part back, so a revise can split a draft too; when
+an answer has fewer parts, the extra part files are deleted, except one whose
+marker names an issue (it was posted): it is kept, its issue left as it is, and a
+warning names both.
+
+Images: for an issue, draft downloads the images in its body and comments into
+.factory/packets/<issue>.images/ (GitHub-hosted only, at most 10, 10 MB each; a
+failed download only warns) and the session opens them with Read. For an idea file,
+draft empties .factory/packets/<key>.images/ and copies the idea's
+.factory/ideas/<key>.images/ into it (the first 10; one over 10 MB is skipped with a
+warning), lists them at the end of the prompt ("The idea holds n images") and says
+on stderr that they are references for drafting, not uploaded to GitHub; with no
+idea images the directory is removed. A draft from a description has no images.
+
+Given an existing .md file directly in .factory/ideas/, draft works from its text
+without its bundle line and files the draft under the file's name; the idea file
+is kept after drafting and posting. Any other target is an issue number or a
+description. --budget, --model and --effort work as for zymase build, with
+--budget per round.
+${packageManagerHelp}`,
+  )
   .action((target, opts) => runPacketCommand({ command: "draft", target, comment: "", opts }));
 program
   .command("revise")
@@ -183,6 +308,23 @@ program
   .addOption(effortOption())
   .addOption(budgetOption())
   .addOption(askOption())
+  .addHelpText(
+    "after",
+    `
+A draft file must be directly in .factory/packets/ and not a .body.md (exit 1
+otherwise), and a missing draft exits 1 naming it. A later part of a split
+(<key>-<n>.md) exits 1 too: revise its first part, <key>, which carries the session
+log. The session resumed is the last one in that log. The revised parts join the
+draft's bundle. --budget, --model, --effort and --no-ask work as for draft.
+
+When the draft's images directory, .factory/packets/<key>.images/, holds images,
+revise lets the session read it and lists every image file there at the end of its
+prompt, asking it to open any it has not seen, so images added after drafting reach
+it too. An issue's images there are the ones draft downloaded; revise does not
+download them again. Images added to a draft by hand are references for its
+sessions only, and post does not upload them.
+${packageManagerHelp}`,
+  )
   .action((target, comment, opts) =>
     runPacketCommand({ command: "revise", target, comment: comment.trim(), opts }),
   );
@@ -195,6 +337,28 @@ program
       "alone.",
   )
   .argument("<target>", "an issue number (123 or #123) or a draft file")
+  .addHelpText(
+    "after",
+    `
+It prints ✗ for each empty required section and ! for each warning: a Why with no
+file, a Scope with no path in backticks (which the station escalates without a
+session), a Scope that names .github/, .claude/, .factory/ or a top-level directory
+the station config's escalate names whole (a change there always escalates), a
+Reproduction or Validation with no command in backticks, Non-goals of "none",
+No-op rules with no condition; also a section that appears more than once and a
+Scope path that matches a file in every directory (both escalate without a
+session). post lints the same way.
+
+It also warns when the repository has no factory issue template,
+.github/ISSUE_TEMPLATE/factory.yml (zymase init writes it), or when the template's
+sections differ from the packet's: a section missing, extra or out of order, or
+required when it should be optional or the reverse, each named (zymase init --force
+rewrites it).
+
+Exit status: 1 when a required section is empty, else 0; warnings, the template's
+included, do not change it.
+${packageManagerHelp}`,
+  )
   .action((target, opts) => runPacketCommand({ command: "check", target, comment: "", opts }));
 program
   .command("post")
@@ -226,6 +390,39 @@ program
         throw new InvalidArgumentError("Not a list of part numbers, such as 1,3.");
       return value;
     }),
+  )
+  .addHelpText(
+    "after",
+    `
+post refuses a draft with an empty required section (see zymase check --help).
+Updating an issue replaces its title and body (GitHub keeps the earlier text in the
+edit history); every issue it opens or updates is labelled factory and its body,
+each part of a split included, ends with a "Drafted with zymase" footer saying a
+Claude Code session drafted it (added once, and only to the posted body, never to
+the draft file). The draft's marker (with its bundle ID) is not posted.
+
+A split: post reads and lints every part first, and names each part and section
+that is empty. The question defaults to no (Enter answers no); --yes skips it and is
+required when stdin or stdout is not a terminal. Each part whose marker names an
+issue updates it, and each other opens a new issue, so posting a split again updates
+its issues rather than opening more. Every #part-<n> becomes that part's issue
+number, so zymase build's Blocked-by check sees real issues. A part whose new issue
+number post cannot read is named in a warning, its draft is left with no issue, and
+post exits 1. A draft that is not split is posted without a question.
+
+--parts: post still reads every part but lints, lists and posts only the chosen
+ones, so a part left as a draft may have empty required sections; the question
+becomes "post <k> issues?". A chosen part blocked by a part neither chosen nor
+posted is posted after a "! part 2 is blocked by part 1, which stays a draft" line,
+and keeps #part-1 in its issue until part 1 is posted; that does not make the exit
+status 1. Parts posted earlier fill in their #part-<n>, and posting a part edits
+again every posted part whose draft names it. The web app's post jobs take the
+same list as a parts option.
+
+Exit status: 0 when posted or when you answer no; 1 when nothing is posted for an
+empty section, a bad --parts, a split without --yes and without a terminal, or
+when an issue number could not be read.
+${packageManagerHelp}`,
   )
   .action((target, opts) => runPacketCommand({ command: "post", target, comment: "", opts }));
 program
@@ -270,6 +467,27 @@ program
   .addHelpText(
     "after",
     `
+Without --post nothing leaves the machine, and a run with a PR to open prints one
+shell command line, with every value quoted, that pushes the branch and opens the
+draft PR with the same title --post uses. When --force found earlier open PRs or
+remote branches, the line does what --post does with --force, in the same order,
+joined by &&: gh pr close for each earlier PR, git push --force-with-lease, gh pr
+create, and git push origin --delete for each earlier remote branch with another
+name. How a run goes, step by step, is in the comments on build() in lib/build.mjs.
+
+--budget caps the run's spend across the session and its repair rounds: each turn
+gets what is left, and no repair round starts once it is spent. --effort is one of
+low, medium, high, xhigh or max; anything else is refused (exit 2), and without it
+claude's own default applies.
+
+The worktree stays for inspection: git worktree remove
+.claude/worktrees/factory-<n>-<id8> when done, or rerun the issue with --force
+after revising its packet. Uses your Claude Code and gh logins.
+
+The issue number is the only argument: an unknown option, an extra word (zymase
+build draft 123), a missing issue, or a --budget or --repairs that is not a number
+exits 2 with a message, before anything runs.
+
 Task packets are drafted, revised, checked and posted with zymase draft,
 revise, check and post (zymase draft <issue>; see zymase --help).
 
@@ -309,6 +527,25 @@ program
       "issues still open.",
   )
   .addArgument(archiveTarget())
+  .addHelpText(
+    "after",
+    `
+It prints "archived bundle <id>", then "closed #<n> (not planned)" for each issue
+closed; an issue already closed counts as done. A close that fails is printed on
+stderr. No file, branch or worktree is deleted or moved.
+
+A bundle is an idea with everything made from it: its packets (one, or the parts of
+a split), the issues they are posted as, their build runs and their PRs. Its ID, a
+UUID, is minted when zymase makes the bundle's first artifact, and its record is
+.factory/bundles/<id>.json (local, not meant to be committed). A GitHub issue
+listed as an idea gets no ID until it is drafted, built or archived. Ideas, drafts
+and runs made before bundle IDs have no record and cannot be archived until
+zymase backfill gives them one.
+
+Exit status: 0; 1 when there is no such bundle, outside a git checkout, or when an
+issue could not be closed; 2 for a target that is neither a bundle ID nor an issue
+number.`,
+  )
   .action(async (target) => {
     process.exitCode = await archiveCommand(target, true);
   });
@@ -321,6 +558,13 @@ program
       "Exits 1 when there is no such bundle, an issue whose bundle has no record included.",
   )
   .addArgument(archiveTarget())
+  .addHelpText(
+    "after",
+    `
+It prints "unarchived bundle <id>". Exit status: 0; 1 when there is no such bundle
+or outside a git checkout; 2 for a target that is neither a bundle ID nor an issue
+number.`,
+  )
   .action(async (target) => {
     process.exitCode = await archiveCommand(target, false);
   });
@@ -332,13 +576,28 @@ program
       "bundle line gets the bundle its draft or session log names, else a new one: its line " +
       "and a record (.factory/bundles/<id>.json). A " +
       "draft with no bundle ID in its marker takes its split's, its idea's " +
-      "(.factory/ideas/<key>.md) or its issue's bundle, else a new one whose idea is its " +
-      "issue; the ID is written into its marker, and the record lists the draft, its issue " +
-      "and its session log, which is stamped. A build run with no bundle is listed in its " +
+      "(.factory/ideas/<key>.md), the one its session log's stamp names, or its issue's " +
+      "bundle, else a new one whose idea is its issue (or null for a draft with no issue); " +
+      "the ID is written into its marker, and the record lists the draft, its issue and its " +
+      "session log (<key>.jsonl), which is stamped as drafting stamps it. A build run with no bundle is listed in its " +
       "issue's bundle, minted when there is none; its result.json is left as it is. Nothing " +
       "goes to GitHub, and running it again finds nothing to do.",
   )
   .option("--dry-run", "say what it would stamp and list, and write nothing")
+  .addHelpText(
+    "after",
+    `
+Branches, worktrees, PRs and images are not looked for, and a
+new record's created is the time of the backfill.
+
+It prints a line for each artifact, "stamped <file> with bundle <id>" (or "listed"
+for a run), with " (new)" when the bundle is new, or "zymase backfill: every idea,
+draft, log and run has a bundle" when there is nothing to do. --dry-run prints the
+same lines with "would stamp" and "would list", ends with "zymase backfill: dry
+run, <n> changes; nothing written", and writes nothing.
+
+Exit status: 0, or 1 outside a git checkout.`,
+  )
   .action((opts) => {
     process.exitCode = backfillCommand({ dryRun: Boolean(opts.dryRun) });
   });
@@ -354,6 +613,24 @@ program
       "package manager and calls no git or gh; exits 1 outside a git checkout.",
   )
   .option("--force", "overwrite the files that exist")
+  .addHelpText(
+    "after",
+    `
+Files:
+  .github/ISSUE_TEMPLATE/factory.yml   the factory issue template
+  .factory/config.json                 the starter station config, every field at its
+                                       default (see the comments on DEFAULT_CONFIG in
+                                       lib/factory.mjs)
+Each prints "wrote <file>", or, when it exists and --force is not given,
+"left <file>: it exists; --force overwrites it".
+
+.gitignore: each of .factory/packets/, .factory/ideas/, .factory/runs/ and
+.factory/bundles/ that the root .gitignore (made if needed) does not already ignore
+is added under a "# zymase's local files" line, printing "added … to .gitignore",
+or "left .gitignore: it ignores zymase's local files" when there is none to add.
+
+Exit status: 0, or 1 outside a git checkout.`,
+  )
   .action((opts) => {
     process.exitCode = initCommand({ force: Boolean(opts.force) });
   });
@@ -368,6 +645,25 @@ program
       "on PATH; and that srt can start the sandbox the checks run in. Prints one line per " +
       "check, ✓ <name> or ✗ <name>: <detail> followed by what to do, and exits 1 when any " +
       "check fails (or outside a git checkout), 0 otherwise.",
+  )
+  .addHelpText(
+    "after",
+    `
+Checks, in order:
+  package.json scripts   the root package.json has lint, typecheck and test scripts
+  package manager        the package manager is one zymase build can tell and supports
+  station config         .factory/config.json is valid (a missing one passes, as the
+                         defaults)
+  issue template         .github/ISSUE_TEMPLATE/factory.yml exists, with the packet's
+                         sections in order and their required flags
+  gh                     gh auth status passes and gh repo view names the repository
+  claude                 claude is on PATH (looked up, not run)
+  sandbox                srt can start the sandbox the station's checks run in
+
+Output, on stdout, one line per check:
+  ✓ <name>
+  ✗ <name>: <what is wrong>
+    <what to do>`,
   )
   .action(async () => {
     // The sandbox check leaves srt's handles behind, so end the process here.

@@ -198,7 +198,9 @@ const githubTimes = (bundle) => [
 /**
  * The issue a draft of a GitHub issue (`<n>.md` or `<n>-<m>.md`) belongs to,
  * whose images come from the issue, so it takes no uploads (as
- * localImagesAllowed in lib/packet.mjs); null for any other draft.
+ * localImagesAllowed in lib/packet.mjs): `zymase draft <issue> --force`
+ * downloads them again. Its images show with no Remove or "Add images", and a
+ * line saying they come from the issue. Null for any other draft.
  * @param {string} file
  * @returns {number | null}
  */
@@ -240,8 +242,12 @@ const partRun = (run) => ({
 });
 
 /**
- * A bundle's stage: idea with no draft, merged once every part's PR is merged,
- * built once a part has a run, draft while a part has no issue, else posted.
+ * A bundle's stage: idea with no parts, merged once every part's PR is merged,
+ * built once a part has a run, draft while a part with a draft file has no
+ * issue, else posted (every part is posted and none has a run). `archived`
+ * overrides it, in bundles(). If gh fails to list the PRs, the server keeps
+ * the ones it last listed, so a bundle stays `merged` (none is, if none were
+ * ever listed).
  * @param {Part[]} parts
  * @returns {Stage}
  */
@@ -263,12 +269,20 @@ const baseName = (/** @type {string} */ p) => p.replace(/\/+$/, "").split("/").p
  * bundle IDs: a draft (a split's parts, from `draft` or `revise`) under part
  * 1's key with its idea and each part's newest run; then each local idea and
  * each open GitHub issue with no draft; then each run whose issue has no
- * draft. A record with nothing else here is a bundle of its own.
+ * draft, keyed by the issue; then each run with no issue, keyed by its
+ * directory. A draft's idea is the local idea `.factory/ideas/<key>.md` it was
+ * drafted from or, for `<n>.md`, issue #n (ideaOf). A record with nothing else
+ * here is a bundle of its own, unless it was made for an issue that another
+ * bundle's draft was posted as (a duplicate, left out). Bundle IDs are not
+ * read from GitHub. If gh fails to list the issues, the error shows
+ * (SourceErrors in Work.jsx) and the rest is still listed.
  *
  * A part's PR is the newest PR from its run's branch; else, in a bundle with
  * an ID, one its record lists by number or branch, or from a
- * `factory/<n>-<id8>-` branch, that part's issue's first; else the newest
- * from a `factory/<issue>-` branch.
+ * `factory/<n>-<id8>-` branch, that part's issue's first (or any, for a
+ * bundle of one part); else the newest from a `factory/<issue>-` branch, so a
+ * PR from a run in another checkout still shows. A part with a run and no PR
+ * found keeps a link to a search for the run branch's PRs (prsUrl).
  * @param {{ ideas: Ideas, packets: DraftPacket[], runs: Run[], prs?: Pr[], records?: BundleRecord[] }} sources
  * @returns {Bundle[]}
  */
@@ -587,6 +601,8 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
     bundle.archived = record?.archived ?? null;
     if (bundle.archived) bundle.stage = "archived";
     bundle.draft = record?.draft ?? null;
+    // Created: the record's `created`, else the oldest local time; GitHub's
+    // times count only toward updated.
     const times = fileTimes(bundle);
     const recorded = record?.created ? Date.parse(record.created) : Number.NaN;
     bundle.created = Number.isNaN(recorded) ? oldest(times) : recorded;
@@ -597,7 +613,9 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
 
 /**
  * The bundles sorted by `updated`, newest first, with those of unknown time
- * last; ties keep their order. Leaves `list` as it was.
+ * last; ties keep their order. Leaves `list` as it was. The board's rows and
+ * top-row cards come in this order, so a bundle whose issue or PR just
+ * changed on GitHub moves to the top.
  * @param {Bundle[]} list
  * @returns {Bundle[]}
  */

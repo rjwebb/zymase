@@ -16,7 +16,10 @@
  * newest output, where a terminal's or a chat's prompt would be; an answered
  * one stays where it was asked.
  *
- * Those items are the job view's Raw log. Its default Steps view lists
+ * Those items are the job view's Raw log: the session's text as prose, each
+ * tool call as one line as the terminal prints it (`Bash pnpm test`), which
+ * opens to its input and result, the command's own lines, each session
+ * turn's cost and the exit code. Its default Steps view lists
  * steps() instead: each tool call in plain words (stepText()), thinking,
  * prose, printed lines, turn costs and the exit, each with its time since the
  * job started, from the `at` each streamed event carries.
@@ -169,7 +172,12 @@ export function stepText(block, cwd) {
  *
  * A tool step ({ kind: "tool", input, result, failed }) is pending until its
  * result arrives. Questions and confirms carry displayItems()'s fields, and a
- * pending one comes last.
+ * pending one comes last. A `check` or `post` job runs no session, so its
+ * steps are its printed lines and its exit.
+ *
+ * Tool steps read as `Read lib/packet.mjs`, `Edited …`, `Wrote …`,
+ * `Searched "SECTION_ORDER" in lib`, `Listed <glob pattern>`, `Ran pnpm test`;
+ * a turn's cost as `Session turn ended: $0.42`; the exit as `Exited with 0`.
  * @param {any[]} events
  * @param {{ startedAt: number }} job
  * @returns {any[]}
@@ -280,8 +288,8 @@ export function jumpLabel(unseen, waiting = false) {
 const ORDER = { waiting: 0, running: 1, done: 2 };
 
 /**
- * The sidebar's order: jobs waiting for an answer, then running ones, then
- * finished ones, newest first within each.
+ * The Jobs dropdown's order: jobs waiting for an answer, then running ones,
+ * then finished ones, newest first within each.
  * @template {{ state: string, startedAt: number }} J
  * @param {J[]} jobs
  * @returns {J[]}

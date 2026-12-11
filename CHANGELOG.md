@@ -2,6 +2,14 @@
 
 ## 0.3.0 (unreleased)
 
+- README.md is cut to what zymase is, installing, upgrading, requirements and
+  developing. Its reference to every behaviour moved next to the code: each
+  subcommand's `zymase <subcommand> --help`, the module comment of
+  `lib/build.mjs` for how a run goes, the comments on `DEFAULT_CONFIG` in
+  `lib/factory.mjs` for the station config, and comments in `lib/` and
+  `ui/src/` for packets, the API routes and the web UI's screens. No
+  behaviour changed.
+
 - A station session no longer hangs after giving its result while a
   background Bash command it started (such as a long `sleep` meant as a
   heartbeat) is still running: once only such commands are left, the

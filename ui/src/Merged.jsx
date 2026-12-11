@@ -5,12 +5,18 @@ import { SourceErrors, useSources } from "./Work.jsx";
 import { bundles, mergedBundles } from "./work.mjs";
 
 /**
- * The Merged screen: every bundle whose parts all have a merged PR
- * (mergedBundles), newest first, as a table with a row each: its title (a
- * link to its view), its number of parts, each part's PR, its cost and when
- * it was last updated.
+ * The Merged screen (`#/merged`, opened by the "Merged" link in the Bundles
+ * board's header; the top bar has none): every bundle whose parts all have a
+ * merged PR (mergedBundles; not a split with only some parts merged, nor an
+ * archived bundle), newest first by updated time. Its heading is "Merged"
+ * with the count, under "← Bundles". A table with a row each: Bundle (its
+ * title, a link to its view), Parts, PRs (each part's PR as a `#n` link to
+ * GitHub), Cost (the sum of its parts' latest runs' costs) and Updated (empty
+ * when not known); "No merged bundles." with none, "Loading…" while loading.
  * It loads from the same sources as the Bundles board, again as jobs wait or
- * end and as the server's copy of GitHub changes.
+ * end and as the server's copy of GitHub changes, with the same load errors
+ * (a gh failure to list the PRs shows, and the PRs it last listed are kept)
+ * and "Refresh from GitHub".
  */
 export function Merged({ jobsVersion }) {
   const { sources, error, setError, refresh } = useSources(jobsVersion);

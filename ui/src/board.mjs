@@ -6,8 +6,9 @@
  * parts once any of them is posted, with a card per part not merged yet.
  * Merged bundles are left off; the Merged view lists them. Built from
  * the bundles (work.mjs), the job list (GET /api/jobs) and the open issues
- * (the keys of GET /api/ideas's `issueTimes`). Pure, so it is tested without
- * a DOM.
+ * (the keys of GET /api/ideas's `issueTimes`: the server's copy of the open
+ * issues). Pure, so it is tested without a DOM. There are no stage chips: a
+ * card's column is its stage.
  */
 import { duration } from "./jobs.mjs";
 import { byUpdated, findBundle } from "./work.mjs";
@@ -41,9 +42,11 @@ export const COLUMN_TITLES = {
 
 /**
  * A card: a bundle of no posted part or of one part (`part` is its one part,
- * or null), or one part of a bundle's row. `jobs` are its jobs, oldest first;
- * `waiting` whether one of them waits for answers; `blockedBy` the open issues
- * its part's Blocked by names.
+ * or null), or one part of a bundle's row. `jobs` are its jobs, oldest first:
+ * those whose target names its part (namesPart) and, on a top-row card, those
+ * whose bundle is the card's; `waiting` whether one of them waits for answers;
+ * `blockedBy` the open issues its part's Blocked by (`blockedBy` on GET
+ * /api/packets) names.
  * @typedef {{ key: string, bundle: Bundle, part: Part | null, column: Column, jobs: Job[],
  *   waiting: boolean, blockedBy: number[] }} Card
  */
@@ -122,7 +125,9 @@ export function partColumn(part, jobs = [], drafting = false) {
 export const blockers = (part, open) => (part.blockedBy ?? []).filter((n) => open.has(n));
 
 /**
- * A row's "n parts · n merged" and cost: its parts' latest build runs' costs.
+ * A row's "n parts · n merged" (merged parts have no card but still count)
+ * and cost: the sum of its parts' latest build runs' costs; earlier runs and
+ * draft and revise jobs are not counted.
  * @param {Bundle} bundle
  */
 export function rowSummary(bundle) {
@@ -147,10 +152,16 @@ const bundleJobs = (list, bundle, jobs) =>
   jobs.filter((j) => j.ref && findBundle(list, j.ref) === bundle);
 
 /**
- * The board. Archived and merged bundles (every part's PR merged) are left
- * off. Rows are the bundles of two or more parts with any part posted, newest
- * first, with a card for each part not merged yet; the rest are cards in the
- * top row, newest first within each column.
+ * The board. Archived bundles (listed on the Archived screen) and merged ones
+ * (every part's PR merged; on the Merged screen) are left off, row or card.
+ * Rows are the bundles of two or more parts with any part posted, newest
+ * first, with a card for each part not merged yet in its part's column, so a
+ * part left unposted sits in Ready to Review (Drafting while its bundle is
+ * drafted or revised); the rest (not posted, or of one part) are cards in the
+ * top row, newest first within each column ("newest" is byUpdated's order).
+ * A draft or revise never moves a posted part. A draft or revise names a
+ * whole bundle, not one part, so in a row a waiting one marks only the row's
+ * header (`waiting`), while on a top-row card it marks the card.
  * @param {Bundle[]} list every bundle, archived ones included (a job's ref may name one)
  * @param {Job[]} jobs
  * @param {Iterable<number>} openIssues
@@ -250,7 +261,7 @@ export function splitParts(card) {
 }
 
 /**
- * Where a card is, for the side panel: "idea", "idea · drafting" (an idea
+ * Where a card is, for the side panel and the answer drawer: "idea", "idea · drafting" (an idea
  * whose draft job runs or waits), "draft" (a written draft of one part, in
  * Ready to Review or in Drafting while drafted again or revised),
  * "draft · 2 parts" (a split with nothing posted, likewise), "part 3 of 4 ·
@@ -275,7 +286,10 @@ export function cardPlace(card) {
  * else draft an idea, post a draft in Ready to Review, or build a part in
  * Ready to Build, or rebuild one whose run ended without a merged PR (in
  * Building) or one in Ready to Merge; none while a build runs, or while a card is in Drafting (its draft or revise runs).
- * `disabled` when its part is blocked by an open issue.
+ * Only a top-row card can show a waiting draft or revise's answer: a row's
+ * part cards never hold those jobs. `disabled` when its part is blocked by an
+ * open issue (the side panel does not use it: the button stays enabled, so
+ * the dialog's refusal can be reached).
  * @param {Card} card
  * @returns {{ action: "answer", job: Job, disabled: boolean }
  *   | { action: "draft" | "post" | "build", disabled: boolean } | null}
@@ -398,7 +412,8 @@ const BUILD_DOES = [
  */
 
 /**
- * A build of issue `issue`, refused while `blockedBy` names an open issue.
+ * A build of issue `issue`, refused while `blockedBy` names an open issue,
+ * naming the first open issue its Blocked by names.
  * @param {number} issue
  * @param {Part | null} part
  * @param {number[]} blockedBy

@@ -19,9 +19,10 @@ import { useSources } from "./Work.jsx";
 import { bundles, findBundle } from "./work.mjs";
 
 /**
- * Where a job belongs: Bundles › its bundle › its part (no part for draft or
- * revise, which name the whole bundle). While the bundles load, or when none
- * is found, the bundle crumb is the job's ref.
+ * Where a job belongs: Bundles › its bundle › its part, such as `Bundles ›
+ * <bundle title> › part 4` (`#12` for a bundle of one part; no part for draft
+ * or revise, which name the whole bundle). While the bundles load, or when
+ * none is found, the bundle crumb is the job's ref.
  */
 function Breadcrumb({ job, bundle, part }) {
   const crumb = bundle ? partName(bundle, part) : null;
@@ -47,8 +48,10 @@ function Breadcrumb({ job, bundle, part }) {
 }
 
 /**
- * The job's status chip (its state and time, kept current while it has not
- * ended, with the start time in its title), its cost so far and its model.
+ * The job's status chip (its state and time, jobStatus(), then a build's
+ * terminal state; kept current while it has not ended, with the date and time
+ * it started in its title), its cost so far and its model (jobModel(): its
+ * `--model`, else its session's `system`/`init` event's, else "default model").
  */
 function JobMeta({ job, model }) {
   const [now, setNow] = useState(() => Date.now());
@@ -76,8 +79,17 @@ function JobMeta({ job, model }) {
 }
 
 /**
- * The job's actions: Stop (after a second click) while it runs, Run again
- * once it has ended, Copy command, and a link to its bundle.
+ * The job's actions: Stop (after a second click) while it runs or waits, Run
+ * again once it has ended, Copy command, and a link to its bundle.
+ *
+ * Stop (POST /api/jobs/:id/stop): the server kills its running session or
+ * check, drops a question it waits on, and ends it with exit code 130, as for
+ * Ctrl-C; a stopped build writes no run record and leaves its worktree and
+ * branch, for `--force` to clear. Run again starts the same command with the
+ * same options (and a revise's comment), staying on this page while the new
+ * job appears in the Jobs list. Copy command copies the command line that
+ * runs it at a terminal (`pnpm exec zymase build 12 --post`), which the page
+ * shows nowhere else. "Open its bundle" opens `#/bundle/<ref>`.
  */
 function JobActions({ job, onChanged, onStart }) {
   const [confirmStop, setConfirmStop] = useState(false);
@@ -150,9 +162,14 @@ function JobActions({ job, onChanged, onStart }) {
  * One job: its events, followed until it exits, and its questions when it waits.
  * Steps, the default view, lists them in plain words with their times (the
  * newest marked live while the job runs); Raw log lists them as the terminal
- * printed them. Either view scrolls under the header like a terminal: while it is at the bottom
- * it follows new output; scrolled up, it holds still and a button counts the
- * items since then and jumps back.
+ * printed them; a "Steps | Raw log" toggle under the header picks one. The
+ * times come from `at` on each event of GET /api/jobs/:id/events. The header
+ * (breadcrumb, name, purpose line, status chip, cost, model, actions) stays at
+ * the top, and either view scrolls under it like a terminal or a chat: opening
+ * a job starts at its latest output, and while it is at the bottom it follows
+ * new output; scrolled up, it holds still and "Jump to latest" counts the
+ * items since then (jumpLabel(), which also says when a question is waiting)
+ * and takes you back down, following again.
  */
 export function JobView({ id, job, loaded, onChanged, onStart }) {
   const [events, setEvents] = useState([]);
@@ -291,8 +308,9 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
 }
 
 /**
- * One of steps()'s steps: its time since the job started and its text; a tool
- * call opens to its input and result, and a question shows as in the raw log.
+ * One of steps()'s steps: its time since the job started (`+1m`) and its
+ * text; a tool call opens to its input and result, showing `…` until its
+ * result arrives, and a question shows as in the raw log.
  * The live step, the newest while the job runs, is marked.
  */
 function Step({ step, live, id, onAnswered }) {
@@ -392,7 +410,15 @@ function Item({ item, id, onAnswered }) {
   }
 }
 
-/** Draft's or revise's questions: one field each; an empty one keeps the draft's guess. */
+/**
+ * Draft's or revise's questions, at the bottom of the log after the newest
+ * output (the same form in Steps and Raw log; an answered one stays where it
+ * was asked), with the first field focused. One field per question, numbered
+ * `i/n`. An empty field keeps the draft's guess, as Enter does at the
+ * terminal; "Keep the rest" is the terminal's Ctrl-D. The job's "ask the
+ * questions here" box off (`--no-ask`) prints the questions instead, as at the
+ * terminal.
+ */
 function Questions({ questions, id, onAnswered }) {
   const [answers, setAnswers] = useState(() => questions.map(() => ""));
   const [error, setError] = useState("");
@@ -458,8 +484,10 @@ function Questions({ questions, id, onAnswered }) {
 }
 
 /**
- * A yes-or-no question (`item`: { question, fallback }), with its default
- * picked out and focused; also the answer drawer's (AnswerDrawer.jsx).
+ * A yes-or-no question (`item`: { question, fallback }), such as keeping a
+ * split or posting every part of one: Yes and No buttons, the default picked
+ * out and focused, either one answering at once; also the answer drawer's
+ * (AnswerDrawer.jsx).
  */
 export function Confirm({ item, id, onAnswered }) {
   const [error, setError] = useState("");
