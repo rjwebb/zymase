@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- A root CLAUDE.md, read by `zymase draft` and `zymase build` sessions in this
+  repository, says where each behaviour is documented next to the code, and
+  to keep README.md out of a packet's Scope unless the change alters what
+  README.md holds: what zymase is, installing, upgrading, requirements or
+  developing.
+
 - README.md is cut to what zymase is, installing, upgrading, requirements and
   developing. Its reference to every behaviour moved next to the code: each
   subcommand's `zymase <subcommand> --help`, the module comment of
