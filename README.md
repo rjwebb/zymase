@@ -51,8 +51,9 @@ find it partway through: the root `lint`, `typecheck` and `test` scripts, the
 package manager, `.factory/config.json` (a missing one passes, as the
 defaults), the issue template's sections and required flags, `gh auth status`
 and `gh repo view`, `claude` on PATH (looked up, not run), and whether `srt`
-can start the sandbox the checks run in. It prints one line per check to
-stdout, `✓ <name>`, or `✗ <name>: <what is wrong>` followed by what to do, and
+can start the sandbox the checks run in. It prints a line per check to
+stdout, `✓ <name>`, or `✗ <name>: <what is wrong>` followed by an indented
+line saying what to do, and
 exits 1 when any check fails (or outside a git checkout), 0 otherwise.
 
 ### Upgrading from 0.1.0
@@ -65,7 +66,9 @@ package scripts and other invocations to `pnpm exec zymase <subcommand>`. See
 
 ### Requirements
 
-`zymase doctor` checks each of these but Node's version.
+`zymase doctor` checks each of these but Node's version, whether `claude` is
+signed in (it only looks `claude` up on PATH) and whether pnpm itself is
+installed (it reads the `packageManager` field and the lockfiles).
 
 - Node 24 or later.
 - pnpm, named by the root `package.json`'s `packageManager` field, a root
@@ -213,7 +216,8 @@ worktree or session.
    - read a `.env` file, the config's `denyRead` paths, or the operator's
      credentials under the home directory (`HOME_CREDENTIALS` in
      `lib/factory.mjs`: SSH and GPG keys, the gh, wrangler, npm, cloud and
-     container logins, and Claude Code's own).
+     container logins, git's stored credentials (`.git-credentials`,
+     `.config/git/credentials`) and `.netrc`, and Claude Code's own).
 
    The settings the station passes to the session (`--settings`) turn its
    Bash sandbox on with no command exempt and no way to run one outside it.
@@ -250,8 +254,9 @@ worktree or session.
    prompt carries the issue body's text, not the comments'.
 4. On a `PR_READY` claim the station runs `lint`, `typecheck`, `test` and the
    config's `checks` itself, then the packet's commands: each `pnpm` command
-   in backticks under Reproduction and Validation that runs a test, lint,
-   typecheck or check script (at the root or under `--filter <package>`) or
+   in backticks under Reproduction and Validation that runs the `test`,
+   `test:*`, `lint`, `typecheck` or `typecheck:*` script or a script one of
+   the config's `checks` runs (at the root or under `--filter <package>`) or
    `tsc`, or `vitest` or `jest` when the root `package.json` depends on it,
    written as plain words, with no quotes, pipes, variables, `<placeholders>`
    or ellipsis (`…`, `...`). It leaves out the config's `skipCommands`, a
@@ -301,7 +306,9 @@ worktree or session.
      `optionalDependencies` or package manager's own field (`pnpm`) of a
      `package.json`;
    - a `package.json`'s `scripts` or `bin`;
-   - the tests themselves: a deleted `*.test.*` or `*.spec.*` file, or an
+   - the tests themselves: a deleted JavaScript or TypeScript `*.test.*` or
+     `*.spec.*` file (`.js`, `.jsx`, `.ts`, `.tsx` and their `.m`/`.c`
+     forms), or, in one, an
      added `.skip(`, `.only(`, `.todo(`, `.fixme(` or the like, Jest's
      `xit(`, `xtest(`, `xdescribe(`, `fit(` or `fdescribe(`, or `node:test`'s
      `{ skip: … }`, `{ only: … }` or `{ todo: … }` options;
@@ -323,8 +330,9 @@ worktree or session.
    `.zymase-bundle` file with it. With `--post`, a `PR_READY` run, or an `ESCALATE`
    with commits, is pushed and opened as a draft PR with the evidence as its
    description, and the PR's number is added to the bundle's `prs`; any other
-   run comments on the issue. The issue gets a
-   `factory:<state>` label either way. The evidence ends with the operator
+   run comments on the issue. The issue gets a `factory:<state>` label
+   either way, the state lowercased with `-` for `_` (`factory:pr-ready`,
+   `factory:retryable-failure`), and an opened PR gets it too. The evidence ends with the operator
    steps the config's `operatorSteps` command lists as pending, as a
    checklist to do before the merge. Bundles are local: the build writes no
    bundle ID to GitHub (not in the PR's title or body, a comment, the issue's
@@ -377,7 +385,8 @@ the parts of a split, whether `draft` split it or a later `revise` did), the
 issues they are posted as, their build runs and their PRs. It is keyed by its
 bundle ID (below); artifacts from before bundle IDs are keyed by their
 draft's key, part 1's file name without `.md` (for an issue's draft, the
-issue number). The web UI's Bundles screen lists one row per bundle.
+issue number). The web UI's Bundles screen shows each bundle that is not
+merged or archived as a card, or a row of cards, on its board.
 
 Each bundle also has an ID of its own, a UUID, minted when zymase makes the
 bundle's first artifact; for a local idea that is `zymase idea` (or the
@@ -391,13 +400,14 @@ and its record is a file of its own, `.factory/bundles/<id>.json`:
   "idea": { "file": ".factory/ideas/add-a-dark-mode.md" },
   "packets": [], "issues": [], "logs": [], "images": [],
   "runs": [], "branches": [], "worktrees": [], "prs": [],
-  "archived": null
+  "archived": null, "draft": null
 }
 ```
 
 `idea` is what the bundle grew from: `{ "file" }` for a local idea file,
 `{ "issue" }` for a GitHub issue, or `{ "description" }` for a description
-given on the command line. The lists name the bundle's packets, the issues
+given on the command line, or `null` when it is none of these (a bundle
+made for an idea file with no bundle line, or for a draft with no issue). The lists name the bundle's packets, the issues
 they are posted as, the drafting sessions' logs, the issues' images, the build
 runs, their branches and worktrees, and the PRs, each once. Each local
 artifact also carries the ID, so it can name its bundle: an idea file's last
@@ -408,8 +418,10 @@ are stamped too (see the draft marker below). Drafting from a GitHub issue or
 from a description mints the ID when there is none yet.
 `archived` is the ISO time the bundle was archived (marked not planned, by
 `zymase archive`), or `null` while it is not; a record without the field reads
-as `null`.
-Bundles are local: `.factory/bundles/` is ignored by git, and no bundle ID is
+as `null`. `draft` is `{ "cost", "ms" }`, the cost (USD) and time of the
+bundle's latest draft and every revise since, or `null` when none has been
+recorded.
+Bundles are local: `.factory/bundles/` is not meant to be committed, and no bundle ID is
 written to GitHub. The one thing a bundle sends there is archiving's: it
 closes the bundle's issues as not planned. A GitHub issue listed as an idea
 gets no ID until it is drafted, built or archived.
@@ -437,20 +449,23 @@ record and cannot be archived. `zymase backfill` gives them bundles, once
 (`lib/backfill.mjs`). A local idea with no bundle line gets the bundle its
 draft or session log already names, else a new one: its line, and a record
 whose idea is the file. A draft with no bundle ID in its
-marker takes its split's, its idea's (`.factory/ideas/<key>.md`) or its
-issue's bundle, else a new one whose idea is its issue; the ID goes into its
+marker takes its split's, its idea's (`.factory/ideas/<key>.md`), the one its
+session log's stamp names, or its issue's bundle, else a new one whose idea is
+its issue (or `null` for a draft with no issue); the ID goes into its
 marker, and the record lists the draft, its issue and its session log
 (`<key>.jsonl`, stamped as drafting stamps it). A build run with no bundle is
 listed in its issue's bundle, minted when there is none; its `result.json` is
 left as it is. Branches, worktrees, PRs and images are not looked for, and a
 new record's `created` is the time of the backfill. It prints a line for each
 artifact, writes nothing to GitHub, and finds nothing to do when run again;
-`--dry-run` prints the same lines and writes nothing.
+`--dry-run` prints the same lines with "would stamp" and "would list" for
+"stamped" and "listed", ends with `zymase backfill: dry run, <n> changes;
+nothing written`, and writes nothing.
 
 ```sh
 pnpm exec zymase idea "add a dark mode"       # write an idea down: .factory/ideas/add-a-dark-mode.md
 pnpm exec zymase idea                         # list the ideas, local and on GitHub
-                                              # (not those whose bundle is archived)
+                                              # (not local ones whose bundle is archived)
 pnpm exec zymase draft 123                    # a packet for issue #123
 pnpm exec zymase draft .factory/ideas/add-a-dark-mode.md   # one from an idea file
 pnpm exec zymase draft "dead magic links show INVALID_TOKEN"   # one for a new issue
@@ -479,8 +494,9 @@ Every subcommand (`idea`, `draft`, `revise`, `check` and `post`) detects the
 repository's package manager as `zymase build` does ("Factory runs"), and exits 1
 with a message naming what it found, before any session, file write or `gh`
 call, when the `packageManager` field and the lockfile name different managers,
-when there is more than one lockfile, when there is neither, or when the
-manager has no entry in `PACKAGE_MANAGERS`.
+when there is more than one lockfile, when there is neither, when the
+manager has no entry in `PACKAGE_MANAGERS`, or when the root `package.json`
+is not valid JSON.
 
 `idea` starts no session. Given a description, it writes the text to
 `.factory/ideas/<key>.md`, the key being the one a draft from that description
@@ -491,8 +507,11 @@ first six words), followed by a blank line and the bundle line
 prints the file, the bundle's ID and the next step
 (`zymase draft .factory/ideas/<key>.md`), and makes no `gh` call. If that file
 exists it exits 1, unless `--force` is given; writing over an idea that has a
-bundle line keeps its ID. Ideas are local: `.factory/ideas/` is ignored by git,
-as `.factory/packets/` is.
+bundle line keeps its ID. Ideas are local: `.factory/ideas/` is not meant to
+be committed, nor is `.factory/packets/`. zymase's own `.gitignore` lists
+`.factory/packets/`, `.factory/ideas/`, `.factory/runs/` and
+`.factory/bundles/`, but `zymase init` does not add them to yours: add them
+yourself.
 
 With no description, `idea` lists each local idea with its first line and its
 stage, leaving out each idea whose bundle record is archived (an idea with no
@@ -518,7 +537,7 @@ An idea can carry images, such as screenshots or mockups, in
 files, at most 10 MB each and 10 per idea (helpers that list, add and remove
 them, naming added files `image-<n>.<ext>`, are in `lib/packet.mjs`). There is
 no `idea` option for them; put the files there yourself. Like the idea, they
-are ignored by git. Local images are references for the `draft` and `revise`
+are not meant to be committed. Local images are references for the `draft` and `revise`
 sessions only: `post` does not upload them to GitHub, so the posted issue and
 the `zymase build` session do not see them.
 
@@ -629,7 +648,7 @@ template's sections differ from the packet's: a section missing, extra or out
 of order, or required when it should be optional or the reverse, each named
 (`zymase init --force` rewrites it). Neither warning changes `check`'s exit
 code. `post` refuses
-a packet with an empty section, then replaces the issue's title and body
+a packet with an empty required section, then replaces the issue's title and body
 (GitHub keeps the earlier text in the edit history) or opens a new issue, and
 labels it `factory`. When it opens an issue, it writes the issue's number into
 the draft's marker, so posting the same draft again updates that issue.
@@ -642,9 +661,10 @@ part has an empty required section, it names each such part and section and
 posts nothing. Otherwise it lists the issue each part will update or open and
 asks before posting (Enter answers no). `--yes` skips the question, and is
 required when stdin or stdout is not a terminal. It posts the parts in order:
-part 1 to the draft's issue (or a new one if it has none), the others as new
-issues labelled `factory`, each with every `#part-<n>` replaced by that part's
-issue number, so `zymase build`'s Blocked-by check sees real issues. A part that
+each part with an issue in its marker updates that issue, and each part
+without one opens a new issue, every one labelled `factory`, so posting a
+split again updates its issues rather than opening more. Every `#part-<n>`
+is replaced by that part's issue number, so `zymase build`'s Blocked-by check sees real issues. A part that
 names a later part is edited again once every part is posted, so that
 reference is filled in too. A part whose issue number `post` cannot read is
 named in a warning, and `post` exits 1. A draft that is not split is posted
@@ -678,7 +698,9 @@ Every draft's artifacts carry its bundle's ID and are listed in its record:
   ID of the draft they write over), the idea file's bundle line, the bundle
   that grew from the issue or lists it among its `issues` (for an issue
   posted as a part of another bundle), and otherwise a new ID, whose record
-  has `idea: { "issue": <n> }` or `{ "description": "…" }`. A draft made
+  has `idea: { "issue": <n> }`, `{ "description": "…" }` for a `draft`
+  from a description, or `null` (an idea file with no bundle line, or a
+  revise or post of a draft with no issue). A draft made
   before this change gets an ID the next time it is written.
 - Every part of the draft gets the same `bundle=`, parts that a `revise`
   adds included, and each part's file is added to `packets`; a part file
@@ -754,15 +776,16 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   first and highlighted,
   then running ones, then finished ones, each with its command, target, state
   and time (`running 3m`, or `exit 0 · took 5m · 2m ago`); a build also shows
-  its terminal state and cost, and a job that failed (a non-zero exit, or a
-  build at `ESCALATE` or `RETRYABLE_FAILURE`) has a red edge; the open job is
+  its terminal state, any job with a cost shows it, and a job that failed
+  (a non-zero exit, or a build at `ESCALATE` or `RETRYABLE_FAILURE`, but not
+  a job you stopped) has a red edge; the open job is
   highlighted, and an empty list says "No jobs yet.". "Clear finished", there
   when any job has ended, removes the ended jobs from the list (`DELETE
   /api/jobs`). The list scrolls when it is longer than the window, and closes
   when you choose a job (which opens it), press Escape, or click outside it.
   The page title names the screen and the
   repository, `<screen> | zymase @ <owner/name>` (`Bundles`, `Merged`, `Archived`, a
-  bundle's title, or a job's command line such as `zymase build 12`), with the
+  bundle's title, or a job's command and target such as `build 12`), with the
   checkout directory's name in place of GitHub's `owner/name` when gh cannot
   find the repository, and the count of jobs waiting for you in front when
   there are any: `(2) Bundles | zymase @ rjwebb/bobnet`. The server gives the
@@ -824,13 +847,14 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   first empty field and keeps the guesses after it, as Ctrl-D does; Cmd-Enter
   or Ctrl-Enter in any field submits. A yes-or-no
   question (keep a split, or post every part of one) has yes and no buttons
-  with the default picked out and focused. `--no-ask` (the "ask" box) prints
+  with the default picked out and focused. `--no-ask` (the "ask the questions here" box) prints
   the questions instead, as at the terminal.
 - **Answer drawer**: on the Bundles board, a waiting job's questions open in
   a drawer fixed to the right edge, over the board, which stays where it was
   underneath; the address does not change. Its header names the job (its
-  command and part, "Revise part 3", when its bundle has two or more parts,
-  else its command and the bundle's title), the bundle, the card's place
+  command and part, "Check part 3", when it is a check, post or build of one
+  part of a bundle with two or more parts, else its command and the bundle's
+  title, as for every draft and revise), the bundle, the card's place
   (part and issue), how long it has been waiting (`waitingSince`) and its
   cost so far. Each question has a text box and, when it offers choices, a
   button per choice: lettered `(a) …, (b) …` or numbered `1. …, 2. …`
@@ -846,13 +870,15 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   keeps the draft's guess, Cmd-Enter or Ctrl-Enter sends), closes the drawer
   and refreshes the job list, so the card's amber border goes at once;
   "Later" (or Escape) closes it and the job keeps waiting; "Stop job" asks
-  for a second click ("Stop it" / "Keep it running") before it stops the job
+  for a second click ("Stop it", or "Stop it (the worktree stays)" for a
+  build, / "Keep it running") before it stops the job
   and closes. An error shows in the drawer, which stays open.
 - **Bundles**: a board of the bundles, each joining an idea to its draft,
   its runs and its PRs. A bundle with an ID (from `GET /api/bundles`) is keyed by it
   and holds the artifacts its record lists and every draft, run and local
   idea whose stamp names it (and the runs of its parts' issues); a record
-  with nothing else here still shows as a bundle. A PR joins it when the
+  with nothing else here still shows as a bundle, unless it was made for an
+  issue that another bundle's draft was posted as (a duplicate, left out). A PR joins it when the
   record lists its number or its branch, or its branch is
   `factory/<n>-<id8>-…`; bundle IDs are not read from GitHub. Artifacts with
   no ID, from before bundle IDs, are grouped as before:
@@ -860,12 +886,13 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   first part's key), with the local idea `.factory/ideas/<key>.md` it was
   drafted from or, for `<n>.md`, issue #n; each local idea with no draft; each
   open GitHub issue with no draft (if `gh` fails, its error is shown and the
-  rest still listed); and each run whose issue has no draft here, keyed by the
-  issue. The page header has "Bundles", "n waiting on you" (the jobs
-  waiting for answers, when there are any; clicking it opens the answer
-  drawer on the job that has waited longest), "Refresh from GitHub",
-  "Merged" (a link to the Merged screen), "Archived" (a link to the
-  Archived screen) and "+ New idea". That button opens a form in
+  rest still listed); each run whose issue has no draft here, keyed by the
+  issue; and each run with no issue, keyed by its directory. The page header
+  has "Bundles" and "n waiting on you" (the jobs waiting for answers, when
+  there are any; clicking it opens the answer drawer on the job that has
+  waited longest), then "+ New idea", "Refresh from GitHub", "Merged" (a
+  link to the Merged screen) and "Archived" (a link to the Archived
+  screen). "+ New idea" opens a form in
   a modal over the board (focus moves into it; Esc or Cancel closes it)
   which adds a local idea to `.factory/ideas/`, as `zymase idea "..."` does.
   It asks "What should change?", with a hint to write it as you would tell a
@@ -934,14 +961,20 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   instance "part 3 of 4 · posted as #90"); what is
   happening (its running or waiting job, else its latest run's state,
   reasons, cost and PR, else its PR); its next step as a button ("Draft…"
-  on an idea, "Post…" on a draft in Ready to Review, "Build…" on a part in
+  on an idea, "Post…" on a one-part draft or on one part of a split in
+  Ready to Review (posting that part alone), "Review…" (a link to the
+  bundle's view, where a finished split is reviewed) on a split none of whose parts is
+  posted, "Build…" on a part in
   Ready to Build or one whose run ended with no merged PR, and on a card in
   Ready to Merge as a rebuild, none while its
   build runs), or "Answer n questions", opening the answer drawer over the
   board, while a job waits; and its jobs, each linking to its view. A card
   in Drafting has no next-step button except "Answer n questions" while its
-  draft or revise waits: an idea being drafted shows "idea · drafting", and
-  a written draft being drafted again or revised shows "draft". Its status link ("… is waiting for
+  draft or revise waits (a top-row card only: a draft or revise belongs to
+  the whole bundle, so a part's card in a bundle's row never shows one): an
+  idea being drafted shows "idea · drafting", and a written draft being
+  drafted again or revised shows "draft" ("draft · n parts" for a split,
+  "part 3 of 4 · draft" for a part in a row). Its status link ("… is waiting for
   you") and its job list still open the job screen. A
   blocked part's panel says "blocked by #n (still open)". The panel's
   Close, or clicking the selected card again, clears the selection and
@@ -958,9 +991,10 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   the job list that ended well (exit 0, not stopped), with how many runs
   that is, or "No earlier <command> runs to go by" when there are none;
   where the step has a budget, it adds "Up to $<budget>". It offers the
-  step's options as the bundle view's forms do (post's "post every part"
-  on a part of a split; build's force only after an earlier run or when
-  one left a worktree or branch). Its buttons are Start, which starts the
+  step's options as the bundle view's forms do (build's force only after
+  an earlier run or when one left a worktree or branch); a part's post
+  posts that part alone, so it does not offer "post every part of a split
+  without asking". Its buttons are Start, which starts the
   job and closes it (a failed start shows the error and keeps it open), and
   "Cancel, put it back"; Escape closes it too, and focus returns to the
   button. A blocked part's button stays enabled, and its dialog refuses to
@@ -1001,8 +1035,9 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   in each column, are in order of that time, newest first,
   those with no time last, so a bundle whose issue or PR just changed on
   GitHub moves to the top. A bundle's created time is its record's `created`, or for a bundle
-  with no record (or a record with no `created`) the oldest of those same
-  times. Times are shown in the browser's locale (`toLocaleString`). The issues
+  with no record (or a record with no `created`) the oldest of its local
+  times (its idea's and drafts' modified times and its runs' finished
+  times; GitHub's times count only toward its updated time). Times are shown in the browser's locale (`toLocaleString`). The issues
   and PRs come from the server's copy of the GitHub lists (below; `GET
   /api/prs` for the PRs), and the screen reloads when that copy changes and
   each time a job starts waiting or ends, keeping an open bundle's editors
@@ -1020,10 +1055,22 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   `created <date time>` and `updated <date time>` (each left out when it is
   not known), its
   bundle ID, the idea's text (or its issue's title and link), and each part
-  in a box that opens from its line (title, part n of m, issue, lint, run
+  (except while it is under review, below) in a box that opens from its line (title, part n of m, issue, lint, run
   with its finished time, and PR), closed at first; an open part's file path
   is followed by when the draft was last modified. An open part shows its actions, then its draft
   rendered as Markdown (`ui/src/Markdown.jsx`, which makes no raw HTML).
+  A split that is not archived and none of whose parts is posted shows for
+  review instead (`reviewing()` in `ui/src/review.mjs`): its heading says
+  "Draft ready · n parts", with the draft's time and cost ("took 4m · $1.20")
+  when its record has them; it says nothing is on GitHub yet; and it lists
+  the parts, each with a checkbox (all ticked at first) and its Scope's size
+  and first paths ("4 paths · lib/a.mjs, lib/b.mjs +2"). Clicking a part shows
+  it beside the list, with its actions but no "Post…". "Post n issues" saves
+  any unsaved edits, starts one `post` job (with yes, and `parts` naming the
+  ticked parts unless every part is ticked) and goes back to the board; a
+  ticked part blocked by a part that stays a draft is warned about ("Part 2 is
+  blocked by part 1, which stays a draft") but still posted. "Keep as draft"
+  goes back to the board.
   "Edit…" opens the draft's text in a dialog: Save writes it to its file,
   Revert drops the edits, and Close keeps them unsaved, marked on the part's
   line, with a Save beside "Edit…". A local idea's text has "Edit…" too,
@@ -1052,19 +1099,20 @@ job that is waiting for you, if there is one, and Bundles otherwise.
   saying that it overwrites the bundle's drafts in `.factory/packets/`
   (`<key>.md` and any split parts) and, with unsaved edits open, that they
   are lost. With a draft, "Check" starts a `check` job on the part;
-  "Revise…" opens a comment box under the part with ask, model and budget,
+  "Revise…" opens a comment box under the part with ask, model, effort and
+  budget,
   and starts a `revise` job on the first part's issue number or key; "Post…"
   asks before starting a `post` job, saying whether it writes to the part's
-  issue or opens a new one, and on a split offers to post every part without
-  asking (yes). Check, Revise and Post act on the file, so with unsaved edits
+  issue or opens a new one, and on a split with a part already posted offers
+  to post every part without asking (yes). Check, Revise and Post act on the file, so with unsaved edits
   they save first ("Save and check"). Leaving the screen, or the page, with
   unsaved edits asks first; and when a job writes a draft that has unsaved
   edits open, the editor says so and offers to load the new text. At `posted`
   and `built`, "Build…" opens the build's options under the part: post
   (ticked: push and open the draft PR), force (when an earlier run of the
   issue left a record, or a worktree or branch `--force` would remove, as a
-  run that stopped before writing its `result.json` does), model, budget and
-  repairs, with the button saying "Build and open a PR" or "Build locally". Starting a job leaves you where
+  run that stopped before writing its `result.json` does), model, effort,
+  budget and repairs, with the button saying "Build and open a PR" or "Build locally". Starting a job leaves you where
   you are, even a draft or revise that may ask a question: the action's form
   closes (it stays open, with the error, if the job could not start), and the
   job appears in the Jobs list as soon as the server accepts it,
@@ -1176,10 +1224,11 @@ The API:
 | `GET /api/jobs`               | the jobs, each with `ref` (what Bundles finds its bundle by: the bundle ID when its draft or idea has one), `commandLine` (the same command at a terminal) and `waitingSince` (in ms: when it began waiting for answers, or null when it is not waiting) |
 | `DELETE /api/jobs`            | remove the jobs that have ended: `{ cleared }`                               |
 | `POST /api/jobs`              | `{ command, target, comment?, opts? }`: start a job; 400 for input `zymase` would reject, 409 while a job writing the same files runs (a draft or revise of the same draft, a build of the same issue) |
+| `GET /api/jobs/:id`           | one job, as `GET /api/jobs` gives it; 404 for an unknown ID |
 | `GET /api/jobs/:id/events`    | server-sent events: every event so far, then new ones, ending after `exit`   |
 | `POST /api/jobs/:id/stop`     | stop a running or waiting job, which ends with exit code 130; 409 once it has ended |
 | `POST /api/jobs/:id/answers`  | `{ answers: string[] }` or `{ confirm: boolean }`; 409 when the job is not waiting |
-| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result, `images` (the count of their images), `modifiedAt` (the file's modified time, in ms) and `blockedBy` (the issue numbers their Blocked by section names, `[]` for none) |
+| `GET /api/packets`            | the drafts, with their title, issue, `bundle` (the ID in the marker, or null), part, lint result, `images` (the count of their images), `modifiedAt` (the file's modified time, in ms), `blockedBy` (the issue numbers their Blocked by section names, `[]` for none), `blockedByParts` (the `#part-<n>` numbers it names) and `scope` (the paths in backticks under Scope) |
 | `GET`, `PUT /api/packets/:file` | read or write one draft (`{ text }`); a name with a path separator, `..` or no `.md` ending gets 400 |
 | `GET /api/runs`               | the runs' `result.json` records, newest first, each with its `bundle` (or null) and `finishedAt`, the record file's modified time (ms) |
 | `GET /api/runs/leftovers/:issue` | `{ worktrees, branches }`: what an earlier run of the issue left, which `zymase build` will not start over without `--force`, found even when that run wrote no `result.json`; 400 for an issue that is not a number |
@@ -1192,15 +1241,16 @@ The API:
 | `POST /api/ideas/:file/images` | multipart, one or more `image` fields: add each as `image-<n>.<ext>` (`addLocalImage` in `lib/packet.mjs`), all or none, and give the list (201); 400 with why for a file that is not a PNG, JPEG, GIF or WebP image, one over 10 MB, an 11th image, or no `image` field; 413 for a body over 10 images of 10 MB. The images are references for draft and revise only, not uploaded to GitHub |
 | `GET /api/ideas/:file/images/:name` | the image's bytes, with its content type and `x-content-type-options: nosniff`; 400 for a name with a path separator or `..`, 404 for no such image |
 | `DELETE /api/ideas/:file/images/:name` | remove the image and give the list |
-| `GET`, `POST /api/packets/:file/images`, `GET`, `DELETE /api/packets/:file/images/:name` | the same for a draft's images in `.factory/packets/<key>.images/`, a later part of a split (`<key>-<n>.md`) using its first part's; for a draft of an issue (`<n>.md`, `<n>-<m>.md`) `POST` and `DELETE` give 400 (`a draft of issue #<n> takes its images from the issue; add them there`), while `GET` still lists and serves its images |
+| `GET`, `POST /api/packets/:file/images`, `GET`, `DELETE /api/packets/:file/images/:name` | the same for a draft's images in `.factory/packets/<key>.images/`, a later part of a split (`<key>-<n>.md`) using its first part's; for a draft of an issue (`<n>.md`, `<n>-<m>.md`) `POST`, and `DELETE` of an image it has, give 400 (`a draft of issue #<n> takes its images from the issue; add them there`; a `DELETE` of an image it does not have gives 404), while `GET` still lists and serves its images |
 | `GET /api/prs`                | `{ prs, prsError?, syncError? }` (`syncError`: why `gh webhook forward` is not running, so the copy is not kept in sync): the pull requests in any state from `factory/` branches (`number`, `title`, `url`, `state`, `headRefName`, `createdAt`, `updatedAt`: when GitHub says it was opened and last updated, ISO 8601), from the server's copy of the PRs (one `gh pr list`, up to 200); when `gh` failed, `prsError` says why and `prs` are the last ones fetched (none, if none were) |
 | `POST /api/github/refresh`    | fetch the server's copy of the issues and PRs again; `{ issuesError?, prsError? }` |
 | `GET /api/github/events`      | server-sent events: a `changed` event each time the server's copy of the issues and PRs changes |
+| `GET /api/server/events`      | server-sent events: a `server` event with `{ id, repo, update }` at once and each time `update` changes; `id` is new each time the server starts, so a page that sees it change reloads |
 | `POST /webhook/github`        | a GitHub webhook delivery from `gh webhook forward`: 401 unless `X-Hub-Signature-256` is the body's HMAC-SHA256 with the secret the server made at start; then `issues` (opened, reopened, edited, labeled, unlabeled; closed, deleted, transferred) and `pull_request` deliveries update the server's copy, and any other event changes nothing (204); 400 for a malformed body |
 
 The app is React, built with Vite from `ui/` into `ui/dist/`, which the
 published package carries (`prepack` builds it). In a checkout, build it with
-`pnpm run build:ui`; until then `zymase ui` serves a page that lists the API
+`pnpm run build:ui`; until then `zymase ui` serves a page that lists most of the API
 and says to. `pnpm run dev:ui` serves the app with Vite and proxies `/api` to
 a running `zymase ui` on port 4747 (or `ZYMASE_UI_PORT`).
 

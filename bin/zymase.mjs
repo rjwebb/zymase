@@ -234,7 +234,7 @@ program
   .description(
     "The factory station: one GitHub issue in, one terminal state out. Reads the issue's task " +
       "packet, runs one headless Claude Code session in a worktree " +
-      "(.claude/worktrees/factory-<issue>), runs lint, typecheck, test and the packet's " +
+      "(.claude/worktrees/factory-<issue>-<id8>), runs lint, typecheck, test and the packet's " +
       "Reproduction and Validation commands itself in a sandbox, checks the changed files " +
       "against the packet's Scope, and decides " +
       "PR_READY, NO_OP, ESCALATE or " +
@@ -399,7 +399,7 @@ program
   .option(
     "--watch",
     "restart on new commits in the zymase checkout this runs from (a git pull, say): " +
-      "install if the lockfile changed, rebuild the web app, and restart once no job is " +
+      "install if package.json or the lockfile changed, rebuild the web app, and restart once no job is " +
       "running or waiting, on the same port",
   )
   .action(async (opts) => {
