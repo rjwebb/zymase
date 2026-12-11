@@ -241,7 +241,9 @@ const partRun = (run) => ({
 
 /**
  * A bundle's stage: idea with no draft, merged once every part's PR is merged,
- * built once a part has a run, draft while a part has no issue, else posted.
+ * built once a part has a run, draft while a part has no issue, else posted
+ * (every part posted and none has a run). `archived` is set over every one of
+ * these, `merged` included, while the record has `archived` set.
  * @param {Part[]} parts
  * @returns {Stage}
  */
@@ -268,7 +270,15 @@ const baseName = (/** @type {string} */ p) => p.replace(/\/+$/, "").split("/").p
  * A part's PR is the newest PR from its run's branch; else, in a bundle with
  * an ID, one its record lists by number or branch, or from a
  * `factory/<n>-<id8>-` branch, that part's issue's first; else the newest
- * from a `factory/<issue>-` branch.
+ * from a `factory/<issue>-` branch, so a PR from a run in another checkout
+ * still shows; a part with a run and no PR found keeps a link to a search for
+ * the run branch's PRs (prsUrl). Bundle IDs are never read from GitHub.
+ *
+ * In more detail, for artifacts with no ID: a draft `<n>.md` belongs with
+ * issue #n, and `<key>.md` with the local idea `.factory/ideas/<key>.md` it
+ * was drafted from. If `gh` fails to list the issues or PRs, the Bundles
+ * screen shows its error and the rest is still listed; with no PR list no
+ * bundle is `merged`.
  * @param {{ ideas: Ideas, packets: DraftPacket[], runs: Run[], prs?: Pr[], records?: BundleRecord[] }} sources
  * @returns {Bundle[]}
  */
@@ -597,7 +607,10 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
 
 /**
  * The bundles sorted by `updated`, newest first, with those of unknown time
- * last; ties keep their order. Leaves `list` as it was.
+ * last; ties keep their order. Leaves `list` as it was. The board's rows, and
+ * the top row's cards in each column, come in this order, so a bundle whose
+ * issue or PR just changed on GitHub moves to the top. Times are shown in the
+ * browser's locale (time.mjs).
  * @param {Bundle[]} list
  * @returns {Bundle[]}
  */

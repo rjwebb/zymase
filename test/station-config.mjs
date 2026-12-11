@@ -5,6 +5,10 @@ import path from "node:path";
 import { loadConfig } from "../lib/factory.mjs";
 
 /**
+ * The tests use this station config fixture, and a copy of the factory issue
+ * template (`test/fixtures/factory-issue-template.yml`), not any one
+ * repository's.
+ *
  * A target repository's `.factory/config.json`: a Workers monorepo whose
  * deploy config, migrations, app registry, station scripts and test harness
  * escalate, with one extra check, two skipped commands and operator steps.

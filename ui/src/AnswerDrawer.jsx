@@ -130,6 +130,16 @@ function Step({ item }) {
  * Send answers and continue, a confirm's Yes or No, and Stop job (after a
  * second click) post, then call `onChanged` and close; Later and Escape close
  * and post nothing. An error shows in the drawer, which stays open.
+ *
+ * Opening it does not change the address. Its header names the job, the
+ * bundle, the card's place (part and issue), how long it has been waiting
+ * (`waitingSince`) and its cost so far. "What Claude has done so far",
+ * collapsed at first, lists the job's last 10 prose and tool steps. In a
+ * text box Cmd-Enter or Ctrl-Enter sends. A yes-or-no question (keep a split,
+ * post every part) has Yes and No, the default picked out and focused, and
+ * either answers at once. Sending refreshes the job list (`onChanged`), so
+ * the card's amber border goes at once. Stop job asks for a second click
+ * ("Stop it" / "Keep it running").
  */
 export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }) {
   const items = useItems(id);

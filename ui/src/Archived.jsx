@@ -14,6 +14,20 @@ import { archivedBundles, archiveTargetOf, bundles } from "./work.mjs";
  * leaves the list and goes back to the board at the stage its parts give it.
  * It loads from the same sources as the Bundles board, again as jobs wait or
  * end and as the server's copy of GitHub changes.
+ *
+ * At `#/archived`, opened by the "Archived" link in the Bundles board's header,
+ * beside "Merged" (the top bar has no Archived link, and its Bundles link is
+ * active here). It lists a bundle whose PRs are all merged too. It has the
+ * board's load errors and "Refresh from GitHub". The heading is "Archived"
+ * with the count, under a "← Bundles" link, and the screen says once that
+ * unarchiving does not reopen a bundle's issues. Columns: Bundle (its title,
+ * linking to its view), Parts, Archived (`<date time>`, empty when not known)
+ * and a last one with no header holding "Unarchive"; ties and bundles with no
+ * archived time come in updated-time order. Unarchive sends POST
+ * /api/bundles/archive (by ID, or by issue for an issue bundle with no ID);
+ * while it runs that row's button is disabled, an error shows in the screen's
+ * error note, and on success the screen reloads. There are no other actions.
+ * With none it says "No archived bundles.", and while loading "Loading…".
  */
 export function Archived({ jobsVersion }) {
   const { sources, error, setError, refresh } = useSources(jobsVersion);

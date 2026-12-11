@@ -11,6 +11,17 @@ import { bundles, mergedBundles } from "./work.mjs";
  * it was last updated.
  * It loads from the same sources as the Bundles board, again as jobs wait or
  * end and as the server's copy of GitHub changes.
+ *
+ * At `#/merged`, opened by the "Merged" link in the Bundles board's header
+ * (the top bar has no Merged link, and its Bundles link is active here). A
+ * split with only some parts merged is not listed, nor is an archived bundle.
+ * It has the board's load errors and "Refresh from GitHub"; if `gh` failed to
+ * list the PRs, that error shows and no bundle is merged. The heading is
+ * "Merged" with the count, under a "← Bundles" link. Columns: Bundle, Parts,
+ * PRs (each part's PR as a `#n` link to GitHub), Cost (the sum of its parts'
+ * latest runs' costs) and Updated (`<date time>`, empty when not known),
+ * newest first by the bundle's updated time. With none it says "No merged
+ * bundles.", and while loading "Loading…".
  */
 export function Merged({ jobsVersion }) {
   const { sources, error, setError, refresh } = useSources(jobsVersion);

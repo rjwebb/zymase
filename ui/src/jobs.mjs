@@ -112,7 +112,10 @@ export function jobName(job, bundle, part) {
   return `${verb} ${t.split("/").pop() || t}`;
 }
 
-/** What each command does and what it changes, from README.md's commands. */
+/**
+ * What each command does and what it changes, from the subcommands'
+ * commander descriptions and help texts in bin/zymase.mjs.
+ */
 const PURPOSES = {
   draft:
     "Reads the issue or idea and the code and writes a draft under .factory/packets/; it doesn't edit the issue.",

@@ -343,3 +343,38 @@ part as before.
   posted part, chosen in that run or earlier, whose draft names it, so the
   reference is filled in. A kept `#part-<n>` does not make `post` exit 1; a
   part posted in the run whose issue number could not be read still does.
+
+## Behaviour is documented next to the code
+
+Dec 11, 2026, rjwebb/zymase#149.
+
+README.md held a description of every behaviour of zymase, over 1200 lines that
+served only as a reference for sessions drafting and building packets. So
+every behaviour change edited it: `README.md` was in Scope for 70 of 71
+packets, and 125 of 265 pairs of packets built near each other from the same
+`main` conflicted in it, most often in the Bundles bullet of "Web UI" (about
+62 pairs), the API route table (33), the Questions, New job, Ideas and Job
+view bullets, the posted bullet of "Writing task packets" (11) and the
+subcommand list (5). Those conflicts stop bundles from being built in
+parallel.
+
+The reference now lives next to the code that implements it, where a change
+edits it anyway:
+
+- each subcommand and option in its commander description and `--help` text
+  in `bin/zymase.mjs`;
+- the station config in the comments on `DEFAULT_CONFIG` and `loadConfig()`
+  in `lib/factory.mjs`;
+- how a run works in the module comments of `lib/build.mjs` and
+  `lib/factory.mjs` and the comments on the functions for each step;
+- task packets, bundles, archiving and backfill in comments in
+  `lib/packet-command.mjs`, `lib/packet.mjs`, `lib/bundle.mjs`,
+  `lib/archive.mjs` and `lib/backfill.mjs`;
+- each API route in a comment above its handler in `lib/ui-server.mjs`, and
+  the GitHub copy, webhook and `--watch` in `lib/ui-github.mjs` and
+  `lib/ui-watch.mjs`;
+- each screen of the web app in comments on the components and functions in
+  `ui/src/`.
+
+README.md keeps what zymase is, installing, upgrading from 0.1.0, the
+requirements, a pointer to `zymase --help` and the comments, and developing.

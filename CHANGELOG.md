@@ -2,6 +2,12 @@
 
 ## 0.3.0 (unreleased)
 
+- README.md's reference to every behaviour (station config, factory runs,
+  writing task packets, the web UI and its API) moved into `zymase <subcommand>
+  --help` and comments next to the code in `bin/`, `lib/` and `ui/src/`.
+  README.md keeps what zymase is, installing, upgrading, the requirements and
+  developing (DECISIONS.md "Behaviour is documented next to the code").
+
 - `zymase draft`, `revise` and `build` take `--effort <level>` (low, medium,
   high, xhigh or max), passed through to claude's `--effort`; any other level
   is refused with exit 2, and without it claude's default applies. In

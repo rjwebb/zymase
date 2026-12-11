@@ -151,6 +151,21 @@ const bundleJobs = (list, bundle, jobs) =>
  * off. Rows are the bundles of two or more parts with any part posted, newest
  * first, with a card for each part not merged yet; the rest are cards in the
  * top row, newest first within each column.
+ *
+ * A bundle with no part posted is one card: Drafting while a draft or revise
+ * of it runs or waits, else Ideas with no draft and Ready to Review with one.
+ * In a row a part left unposted sits in Ready to Review (Drafting while its
+ * bundle is drafted or revised); a draft or revise never moves a posted part
+ * (partColumn); a merged part of a partly merged split has no card, and its
+ * row's header still counts it in "n merged". Archived bundles are listed on
+ * the Archived screen instead, and there are no stage chips.
+ *
+ * A job belongs to a card when its target names the card's part (namesPart),
+ * and, on a top-row card, also when its bundle is the card's. A draft or
+ * revise names a whole bundle, so in a row a waiting one marks only the row's
+ * header, while on a top-row card it marks the card. A card's `blockedBy` is
+ * the issues its part's Blocked by (`blockedBy` on GET /api/packets) names
+ * that are still in the server's copy of the open issues.
  * @param {Bundle[]} list every bundle, archived ones included (a job's ref may name one)
  * @param {Job[]} jobs
  * @param {Iterable<number>} openIssues

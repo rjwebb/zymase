@@ -20,7 +20,9 @@ const LEAVE = "A draft has edits you have not saved. Leave without saving them?"
 const notifications = () => (typeof Notification === "undefined" ? null : Notification);
 
 /**
- * Shows a desktop notification for each job that began waiting or ended,
+ * "Notify me when a job waits or ends" (in the top bar while the browser has
+ * not been asked) asks for notifications; after that, this
+ * shows a desktop notification for each job that began waiting or ended,
  * while the tab is hidden or out of focus; clicking one opens the job.
  * @param {ReturnType<typeof jobChanges>} changes
  */
@@ -43,6 +45,24 @@ function notify(changes) {
  * The app: a bar across the top, with Bundles and the Jobs dropdown, and one
  * screen under it. The screen is the address bar's hash (route.mjs), so
  * reloads, Back and links keep it.
+ *
+ * The top bar holds `zymase`, the Bundles link (active on Bundles, a bundle's
+ * view, Merged and Archived; the bar has no Merged or Archived link), the Jobs
+ * button and, while the browser has not been asked, "Notify me when a job
+ * waits or ends"; the `--watch` update notice and any error show on lines
+ * under it. There is no side column: the screen under the bar takes the
+ * page's full width.
+ *
+ * The page title (title.mjs) names the screen (`Bundles`, `Merged`,
+ * `Archived`, a bundle's title, or a job's command line such as `zymase build
+ * 12`) and the repository the server gives as `repo` in the `server` event of
+ * `GET /api/server/events` (the checkout directory's name when gh cannot find
+ * the repository).
+ *
+ * Under `zymase ui --watch`, the bar names the commit the server is waiting to
+ * restart into (once no job runs or waits). When the server comes back with
+ * new code open pages reload themselves, unless a draft has unsaved edits,
+ * when they offer a Reload button instead. A restart empties the job list.
  */
 export function App() {
   /** null until the first load */
@@ -225,6 +245,18 @@ export function App() {
             </a>
           </nav>
           <div className="jobs-menu" ref={menuRef}>
+            {/* The Jobs button: `Jobs`, `(2 waiting)` when jobs wait for an answer, and
+                what the jobs cost (`· $1.50`) when they cost anything (jobsHeading);
+                amber while any job waits. It opens the job list under it: waiting jobs
+                first and highlighted, then running, then finished (sortJobs), each with
+                its command, target, state and time (`running 3m`, or `exit 0 · took 5m
+                · 2m ago`); a build also shows its terminal state and cost; a failed job
+                (non-zero exit, or a build at ESCALATE or RETRYABLE_FAILURE) has a red
+                edge; the open job is highlighted; an empty list says "No jobs yet.".
+                "Clear finished", there when any job has ended, removes ended jobs
+                (DELETE /api/jobs). The list scrolls when longer than the window, and
+                closes when a job is chosen (which opens it), on Escape, or on a click
+                outside it. */}
             <button
               type="button"
               className={`jobs-trigger ${waiting ? "waiting" : ""}`}

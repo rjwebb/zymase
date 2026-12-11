@@ -80,6 +80,27 @@ describe("the zymase command", () => {
     },
   );
 
+  it.each([
+    [["--help"], ["pnpm add --save-dev --save-exact @rjwebb/zymase", "zymase backfill --dry-run"]],
+    [
+      ["ui", "--help"],
+      ["--port", "--watch", "127.0.0.1", "403"],
+    ],
+    [
+      ["post", "--help"],
+      ["--parts", "--yes", "Drafted with zymase"],
+    ],
+    [
+      ["doctor", "--help"],
+      ["gh repo view", "srt", "0 otherwise"],
+    ],
+    [["backfill", "--help"], ["--dry-run"]],
+  ])("documents %j", (args, needles) => {
+    const r = cli(...args);
+    expect(r.status).toBe(0);
+    for (const n of needles) expect(r.stdout).toContain(n);
+  });
+
   it("lists the ui subcommand", () => {
     const r = cli("--help");
     expect(r.status).toBe(0);
