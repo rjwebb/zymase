@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0
 
 - A root CLAUDE.md, read by `zymase draft` and `zymase build` sessions in this
   repository, says where each behaviour is documented next to the code, and
