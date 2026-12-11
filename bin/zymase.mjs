@@ -3,7 +3,7 @@
 /**
  * The zymase command: one program with a subcommand for each job.
  *
- *   zymase init [--force]              write the issue template and a starter config (lib/init.mjs)
+ *   zymase init [--force]              write the issue template, a starter config and .gitignore entries (lib/init.mjs)
  *   zymase doctor                      check the repository and machine are ready (lib/doctor.mjs)
  *   zymase idea [description]        write an idea down, or list the ideas (lib/packet-command.mjs)
  *   zymase draft <target>              draft a task packet (lib/packet-command.mjs)
@@ -348,8 +348,9 @@ program
   .description(
     "Set up the checkout this runs in for the station: write the factory issue template " +
       "(.github/ISSUE_TEMPLATE/factory.yml), made from the packet's sections, and a starter " +
-      "station config (.factory/config.json) with every field at its default. A file that " +
-      "exists is left as it is unless --force is given. Prints one line per file. Needs no " +
+      "station config (.factory/config.json) with every field at its default, and add the " +
+      "station's local directories (.factory/packets/, ideas/, runs/, bundles/) to .gitignore. " +
+      "A file that exists is left as it is unless --force is given. Prints one line per file. Needs no " +
       "package manager and calls no git or gh; exits 1 outside a git checkout.",
   )
   .option("--force", "overwrite the files that exist")

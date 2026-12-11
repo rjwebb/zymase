@@ -13,7 +13,7 @@ import {
   SECTION_ORDER,
   templateSections,
 } from "../lib/factory.mjs";
-import { init, STARTER_CONFIG, TEMPLATE_PATH } from "../lib/init.mjs";
+import { ignoreLocalDirs, init, LOCAL_DIRS, STARTER_CONFIG, TEMPLATE_PATH } from "../lib/init.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -53,7 +53,11 @@ describe("init", () => {
 
   it("writes both files when they are missing", () => {
     const root = checkout();
-    expect(init(root)).toEqual({ wrote: [TEMPLATE_PATH, CONFIG_PATH], left: [] });
+    expect(init(root)).toEqual({
+      wrote: [TEMPLATE_PATH, CONFIG_PATH],
+      left: [],
+      ignored: LOCAL_DIRS,
+    });
     expect(readFileSync(path.join(root, TEMPLATE_PATH), "utf8")).toBe(issueTemplate());
     expect(readFileSync(path.join(root, CONFIG_PATH), "utf8")).toBe(STARTER_CONFIG);
   });
@@ -62,12 +66,30 @@ describe("init", () => {
     const root = checkout();
     mkdirSync(path.join(root, ".factory"));
     writeFileSync(path.join(root, CONFIG_PATH), "{}\n");
-    expect(init(root)).toEqual({ wrote: [TEMPLATE_PATH], left: [CONFIG_PATH] });
+    expect(init(root)).toEqual({
+      wrote: [TEMPLATE_PATH],
+      left: [CONFIG_PATH],
+      ignored: LOCAL_DIRS,
+    });
     expect(readFileSync(path.join(root, CONFIG_PATH), "utf8")).toBe("{}\n");
     expect(init(root, { force: true })).toEqual({
       wrote: [TEMPLATE_PATH, CONFIG_PATH],
       left: [],
+      ignored: [],
     });
     expect(readFileSync(path.join(root, CONFIG_PATH), "utf8")).toBe(STARTER_CONFIG);
+  });
+
+  it("adds only the local directories .gitignore does not already ignore, keeping its text", () => {
+    const root = checkout();
+    writeFileSync(path.join(root, ".gitignore"), "node_modules/\n/.factory/runs\n.factory/ideas/");
+    expect(ignoreLocalDirs(root)).toEqual([".factory/packets/", ".factory/bundles/"]);
+    expect(readFileSync(path.join(root, ".gitignore"), "utf8")).toBe(
+      "node_modules/\n/.factory/runs\n.factory/ideas/\n# zymase's local files\n.factory/packets/\n.factory/bundles/\n",
+    );
+    expect(ignoreLocalDirs(root)).toEqual([]);
+    const all = checkout();
+    writeFileSync(path.join(all, ".gitignore"), ".factory/\n");
+    expect(ignoreLocalDirs(all)).toEqual([]);
   });
 });

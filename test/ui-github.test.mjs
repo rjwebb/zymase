@@ -115,6 +115,7 @@ describe("the zymase ui GitHub copy", () => {
     const prList = state.calls.find((c) => c[0] === "pr") ?? [];
     expect(issueList[issueList.indexOf("--json") + 1]).toContain("createdAt,updatedAt");
     expect(prList[prList.indexOf("--json") + 1]).toContain("createdAt,updatedAt");
+    expect(prList[prList.indexOf("--search") + 1]).toBe("head:factory/");
 
     const later = { createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-03T00:00:00Z" };
     cache.upsertIssue({ ...ISSUE, title: "Renamed", ...later });
@@ -182,7 +183,7 @@ describe("the gh webhook forwarder", () => {
     return { spawned, spawn };
   }
 
-  it("runs gh webhook forward with the repo, events, url and secret, and refreshes once started", () => {
+  it("runs gh webhook forward with the repo, events, url and secret, and refreshes once it stays up", () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const github = createGithubCache(stubGh(state));
     const { spawned, spawn } = stubSpawn();
@@ -205,6 +206,8 @@ describe("the gh webhook forwarder", () => {
     ]);
     expect(state.calls).toEqual([]);
     spawned[0].child.emit("spawn");
+    expect(state.calls).toEqual([]);
+    vi.advanceTimersByTime(FORWARDER_STABLE_MS);
     expect(state.calls.map((c) => c[0])).toEqual(["repo", "issue", "pr"]);
     expect(github.issues()).toEqual({ issues: [ISSUE] });
   });
@@ -298,10 +301,24 @@ describe("the gh webhook forwarder", () => {
     expect(spawned[1].args).toEqual(spawned[0].args);
     const fetches = state.calls.length;
     spawned[1].child.emit("spawn");
-    expect(state.calls.length).toBeGreaterThan(fetches);
     expect(github.issues().syncError).toBe(syncError);
     vi.advanceTimersByTime(FORWARDER_STABLE_MS);
+    expect(state.calls.length).toBeGreaterThan(fetches);
     expect(github.issues().syncError).toBeUndefined();
+  });
+
+  it("fetches nothing while gh starts and exits at once, as with no gh-webhook extension", () => {
+    const state = { issues: [], prs: [], failing: false, calls: [] };
+    const github = createGithubCache(stubGh(state));
+    const { spawned, spawn } = stubSpawn();
+    startForwarder({ github, repo: "o/r", url: "http://x/webhook/github", secret: "s", spawn });
+    for (let i = 0; i < 5; i++) {
+      spawned[i].child.emit("spawn");
+      spawned[i].child.emit("exit", 1, null);
+      vi.advanceTimersByTime(FORWARDER_RETRY_MAX_MS);
+    }
+    expect(spawned.length).toBeGreaterThan(5);
+    expect(state.calls).toEqual([]);
   });
 
   it("waits longer each time gh fails at once, up to a limit", () => {

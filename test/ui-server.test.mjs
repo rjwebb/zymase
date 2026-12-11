@@ -99,6 +99,32 @@ describe("GET /api/runs/leftovers/:issue", () => {
     });
     expect((await get("/api/runs/leftovers/x")).status).toBe(400);
   });
+
+  it("names the factory/ branch checked out in a leftover worktree, never a branch of another name", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-leftovers-"));
+    const git = (/** @type {string[]} */ ...args) =>
+      execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "a");
+    const worktrees = path.join(root, ".claude", "worktrees");
+    git("worktree", "add", "-q", "-b", "factory/old-name", path.join(worktrees, "factory-73"));
+    git("worktree", "add", "-q", "-b", "fix/mine", path.join(worktrees, "factory-74-393b8db0"));
+    const jobs = createJobs({ runner: async () => 0 });
+    const gh = () => {
+      throw new Error("no gh in these tests");
+    };
+    const app = createApp({ repoRoot: root, jobs, port, gh });
+    const get = (/** @type {string} */ url) => app.request(url, { headers: { host } });
+
+    expect(await (await get("/api/runs/leftovers/73")).json()).toEqual({
+      worktrees: [path.join(worktrees, "factory-73")],
+      branches: ["factory/old-name"],
+    });
+    expect(await (await get("/api/runs/leftovers/74")).json()).toEqual({
+      worktrees: [path.join(worktrees, "factory-74-393b8db0")],
+      branches: [],
+    });
+  });
 });
 
 describe("the zymase ui server", () => {
