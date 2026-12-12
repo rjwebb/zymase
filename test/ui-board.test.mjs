@@ -362,6 +362,76 @@ describe("board: blocked parts", () => {
   });
 });
 
+/**
+ * A queue entry (GET /api/queue).
+ * @param {number} issue @param {string | null} waiting
+ */
+const queued = (issue, waiting) => ({
+  issue,
+  bundle: "b",
+  approved: "2026-12-01T00:00:00Z",
+  opts: {},
+  waiting,
+});
+
+describe("board: queued parts", () => {
+  it("keeps a queued part in Ready to Build with its reason, and gives Unqueue as its step", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7, blockedBy: [9] })] });
+    const { top } = board(list, [], [7, 9], [queued(7, "blocked by #9")]);
+    const card = top.toBuild.cards[0];
+    expect(card.column).toBe("toBuild");
+    expect(card.queued).toEqual({ approved: "2026-12-01T00:00:00Z", waiting: "blocked by #9" });
+    expect(nextAction(card)).toEqual({ action: "unqueue", disabled: false });
+  });
+
+  it("still plans a queued part's build now, with no Approve", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7 })] });
+    const card = board(list, [], [7], [queued(7, null)]).top.toBuild.cards[0];
+    expect(dropStep(card, "building")).toBe("build");
+    expect(stepPlan(card, [])).toMatchObject({ command: "build", target: "7", queue: null });
+  });
+
+  it("marks a queued part of a bundle's row, and no other card", () => {
+    const [row] = board(all({ packets: split() }), [], [11, 12], [queued(12, null)]).rows;
+    const [first, second] = row.cells.toBuild.cards;
+    expect(first.queued).toBeNull();
+    expect(second.queued).toEqual({ approved: "2026-12-01T00:00:00Z", waiting: null });
+    expect(nextAction(second)?.action).toBe("unqueue");
+    expect(row.cells.review.cards[0].queued).toBeNull();
+  });
+
+  it("leaves cards unqueued without a queue", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7 })] });
+    expect(board(list, [], []).top.toBuild.cards[0].queued).toBeNull();
+  });
+
+  it("offers to approve a Ready to Build part's build, blocked or not", () => {
+    const packets = [
+      packet({ file: "s.md", part: 1, of: 2, issue: 11 }),
+      packet({ file: "s-2.md", part: 2, of: 2, issue: 12, blockedBy: [11] }),
+    ];
+    const [free, blocked] = board(all({ packets }), [], [11, 12]).rows[0].cells.toBuild.cards;
+    expect(stepPlan(free, [])?.queue).toEqual({ command: "queue", target: "11", label: "Approve" });
+    expect(stepPlan(blocked, [])).toMatchObject({
+      command: "build",
+      refusal: { issue: 11, offer: "Build #11 instead" },
+      queue: { command: "queue", target: "12", label: "Approve, and build once #11 is merged" },
+    });
+  });
+
+  it("offers no approval for a rebuild or for other steps", () => {
+    const list = all({
+      ideas: { local: [local("an-idea.md", "An idea")], issues: [] },
+      packets: [packet({ file: "a-draft.md" }), packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "OPEN")],
+    });
+    const { top } = board(list, [], []);
+    for (const card of [top.ideas.cards[0], top.review.cards[0], top.toMerge.cards[0]])
+      expect(stepPlan(card, [])?.queue ?? null).toBeNull();
+  });
+});
+
 describe("board: Ready to Merge", () => {
   it("puts a part with a run and an open PR in Ready to Merge, with Build again… as its step", () => {
     const list = all({

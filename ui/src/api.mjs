@@ -95,6 +95,29 @@ export const bundleRecords = () => api("/api/bundles").then((data) => data.bundl
 export const archiveBundle = (target, archived) =>
   api("/api/bundles/archive", { method: "POST", body: { ...target, archived } });
 
+/**
+ * The build queue: the builds approved and not started yet, each with why it
+ * waits (GET /api/queue). The queue runs only while `zymase ui` runs.
+ * @returns {Promise<import("./board.mjs").QueueEntry[]>}
+ */
+export const buildQueue = () => api("/api/queue").then((data) => data.queue ?? []);
+
+/**
+ * Approves a build of `issue` with the build options `opts` (as POST
+ * /api/jobs takes them), putting it on the build queue: POST /api/queue. The
+ * server starts it at once when nothing blocks or conflicts with it.
+ * @param {number} issue
+ * @param {Record<string, unknown>} opts
+ */
+export const approveBuild = (issue, opts) =>
+  api("/api/queue", { method: "POST", body: { issue, opts } });
+
+/**
+ * Takes `issue`'s approved build off the build queue: DELETE /api/queue/:issue.
+ * @param {number} issue
+ */
+export const unqueueBuild = (issue) => api(`/api/queue/${issue}`, { method: "DELETE" });
+
 /** Asks the server to fetch the issues and PRs from GitHub again. */
 export const refreshGithub = () => api("/api/github/refresh", { method: "POST" });
 
