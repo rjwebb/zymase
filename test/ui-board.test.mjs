@@ -8,6 +8,8 @@ import {
   COLUMNS,
   cardPlace,
   dropStep,
+  jobPillText,
+  liveJobs,
   nextAction,
   splitParts,
   stepEstimate,
@@ -334,6 +336,21 @@ describe("board: waiting jobs", () => {
     expect(cards.some((c) => c.waiting || c.jobs.length > 0)).toBe(false);
   });
 
+  it("gives a split's row a running revise in its jobs, and none of its cards", () => {
+    const jobs = [job("r", "revise", "s", "running", "s")];
+    const [row] = board(all({ packets: split() }), jobs, []).rows;
+    expect(row.jobs.map((j) => j.id)).toEqual(["r"]);
+    expect(row.waiting).toBe(false);
+    const cards = Object.values(row.cells).flatMap((cell) => cell.cards);
+    expect(cards.some((c) => c.jobs.length > 0)).toBe(false);
+  });
+
+  it("keeps a split's build jobs off its row's jobs", () => {
+    const jobs = [job("j1", "build", "12", "running", "12")];
+    const [row] = board(all({ packets: split(), runs: [run(12, 100)] }), jobs, []).rows;
+    expect(row.jobs).toEqual([]);
+  });
+
   it("marks a single card in the top row for a waiting draft", () => {
     const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
     const jobs = [job("d", "draft", ".factory/ideas/an-idea.md", "waiting", "an-idea")];
@@ -344,6 +361,22 @@ describe("board: waiting jobs", () => {
       action: "answer",
       job: { id: "d" },
     });
+  });
+});
+
+describe("job pills", () => {
+  it("liveJobs drops done jobs and keeps running and waiting ones in order", () => {
+    const jobs = [
+      job("a", "build", "12", "running", "12"),
+      job("b", "draft", "x", "done", "x"),
+      job("c", "post", "y", "waiting", "y"),
+    ];
+    expect(liveJobs(jobs).map((j) => j.id)).toEqual(["a", "c"]);
+  });
+
+  it("jobPillText gives the command and the state", () => {
+    expect(jobPillText(job("a", "build", "12", "running", "12"))).toBe("build · running");
+    expect(jobPillText(job("d", "draft", "x", "waiting", "x"))).toBe("draft · waiting");
   });
 });
 

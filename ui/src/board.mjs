@@ -82,10 +82,11 @@ const queuedFor = (part, queue) => {
 
 /**
  * A bundle's row: its parts' cards, the count of its parts and of those
- * merged, its cost (its parts' latest build runs'), and whether any of its
- * jobs waits for answers.
+ * merged, its cost (its parts' latest build runs'), whether any of its
+ * jobs waits for answers, and `jobs`: its bundle's draft and revise jobs,
+ * oldest first, which name the whole bundle and so are on none of its cards.
  * @typedef {{ key: string, bundle: Bundle, parts: number, merged: number, cost: number,
- *   waiting: boolean, cells: Cells }} Row
+ *   waiting: boolean, jobs: Job[], cells: Cells }} Row
  */
 
 /**
@@ -229,6 +230,7 @@ export function board(list, jobs, openIssues, queue = []) {
         bundle,
         ...rowSummary(bundle),
         waiting: own.some((j) => j.state === "waiting"),
+        jobs: own.filter((j) => j.command === "draft" || j.command === "revise"),
         cells,
       });
       continue;
@@ -265,6 +267,20 @@ export function board(list, jobs, openIssues, queue = []) {
  * @param {Job[]} jobs
  */
 export const waitingCount = (jobs) => jobs.filter((j) => j.state === "waiting").length;
+
+/**
+ * The jobs that have not ended (running or waiting), in their order: those a
+ * card or a row's header shows a pill for. Ended jobs stay on the job list
+ * until "Clear finished" but get no pill.
+ * @param {Job[]} jobs
+ */
+export const liveJobs = (jobs) => jobs.filter((j) => j.state !== "done");
+
+/**
+ * A job pill's text: its command and its state, as "build · running".
+ * @param {Job} job
+ */
+export const jobPillText = (job) => `${job.command} · ${job.state}`;
 
 /**
  * A bundle's heading: its idea's title, else its issue's number, else its key.
