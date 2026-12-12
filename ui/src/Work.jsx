@@ -14,13 +14,16 @@ import {
 import {
   blockerPlan,
   board,
+  buildLabel,
   bundleTitle,
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
   dropStep,
   nextAction,
+  prUrl,
   splitParts,
+  stepLabel,
   stepPlan,
   waitingCount,
 } from "./board.mjs";
@@ -737,7 +740,8 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
  * edits first ("Save and check"). After each job waits or ends (`version`) the
  * draft is read again: an unedited editor takes the new text, and an edited
  * one says the file changed and offers to load it. Build… shows at `posted`
- * and `built` on a part with an issue.
+ * and `built` on a part with an issue, reading "Build again…" once the part
+ * has a run (whatever its state, with or without a PR) or an open PR.
  * An archived bundle's part shows its text read-only, with no actions. On the
  * review screen (`review`) it opens at once, labels Check "Check against code",
  * has no Post of its own, and gives the screen its save through `onSaver`, so
@@ -922,7 +926,11 @@ function PartPanel({
   );
 }
 
-/** A part's actions: Edit, Save, Check, Revise and Post on its draft, and Build on its issue. */
+/**
+ * A part's actions: Edit, Save, Check, Revise and Post on its draft, and Build
+ * on its issue ("Build again…" once the part has a run, whatever its state and
+ * with or without a PR, or an open PR: buildLabel).
+ */
 function PartButtons({
   part,
   target,
@@ -981,7 +989,7 @@ function PartButtons({
             className={action === "build" ? "active" : ""}
             onClick={() => toggle("build")}
           >
-            Build…
+            {buildLabel(part)}
           </button>
         )}
       </div>
@@ -1590,9 +1598,6 @@ function CardStatus({ card }) {
   return <p className="muted">Nothing is running.</p>;
 }
 
-/** A step button's label, by command. */
-const STEP_LABELS = { draft: "Draft…", post: "Post…", build: "Build…" };
-
 /**
  * Whether an earlier run of `issue` left a worktree or branch, which build
  * will not start over without force. False until the server says, and with
@@ -1781,7 +1786,10 @@ function EmptyPanel() {
  * view. The step is "Draft…" on an idea, "Post…" on a one-part draft or on one
  * part of a split in Ready to Review (posting that part alone), "Review…" (a
  * link to the bundle's view) on a split none of whose parts is posted, and
- * "Build…" (see nextAction); a card in Drafting has none. A blocked part's
+ * "Build…" on a part in Ready to Build, or "Build again…" as a rebuild on a
+ * part whose run ended with no merged PR and on a card in Ready to Merge (see
+ * nextAction and stepLabel); a card in Drafting has none. On a Ready to Merge
+ * card "View PR" sits beside it and opens the part's PR on GitHub. A blocked part's
  * button stays enabled, so its dialog's refusal can be reached. Its Close, or
  * clicking the selected card again, clears the selection, bringing back the
  * empty panel's prompt.
@@ -1794,7 +1802,8 @@ function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
   const plan = stepPlan(card, jobs);
   // A finished split with nothing posted is reviewed in its bundle's view, not posted from here.
   const review = plan?.command === "post" && reviewing(bundle);
-  const label = plan && !review ? STEP_LABELS[plan.command] : null;
+  const label = plan && !review ? stepLabel(card, plan.command) : null;
+  const url = prUrl(card);
   const shut = () => {
     setOpen(false);
     button.current?.focus();
@@ -1840,6 +1849,11 @@ function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
           >
             {label}
           </button>
+          {url && (
+            <a className="button" href={url} target="_blank" rel="noreferrer">
+              View PR
+            </a>
+          )}
         </div>
       )}
       {open && (
