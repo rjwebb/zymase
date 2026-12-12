@@ -365,3 +365,17 @@ it. README.md keeps only what zymase is, installing, upgrading, requirements,
 a pointer to `zymase --help` and the code comments, and how to develop it. A
 change to a behaviour now edits the comment beside the code it changes, which
 two unrelated changes rarely share.
+
+## No changelog
+
+Dec 12, 2026, rjwebb/zymase#168.
+
+CHANGELOG.md was removed because every behaviour change added a bullet at the
+same spot under its unreleased heading, so builds of unrelated issues
+conflicted on it when they merged. Nothing read it. The git history and the
+release tags `v0.1.0` to `v0.3.0` record the changes, and release notes come
+from `gh release create --generate-notes` or the git log at release time. The
+unreleased entries since 0.3.0 were dropped, not moved: the commits and PRs
+since `v0.3.0` cover them. A breaking change that needs upgrade steps adds them
+to README.md's Upgrading section. Keeping a frozen copy of the file, or a
+directory of one file per change, was considered and not chosen.
