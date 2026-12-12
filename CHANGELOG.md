@@ -10,6 +10,13 @@
   `#/bundles/<id>` and `#/work/<key>` links now open it there. `#/bundle/<id>`
   is still the bundle's view on a page of its own.
 
+- A bundle's view shows a local idea's text rendered as Markdown (headings,
+  lists, code, links), as drafts are, in place of the raw text.
+
+- The answer drawer on the Bundles board shows the split a draft or revise
+  asks to keep ("keep the n packets?"): the session's reason for it and each
+  part's title, opening to its draft rendered as Markdown, above Yes and No.
+
 ## 0.3.0
 
 - A root CLAUDE.md, read by `zymase draft` and `zymase build` sessions in this

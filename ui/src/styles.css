@@ -1048,3 +1048,25 @@ dialog.new-idea-dialog textarea {
 .add-images p {
   margin: 0.25rem 0 0;
 }
+
+/* A split the answer drawer asks to keep: the reason, then each part, which
+   opens to its draft. */
+.split-summary {
+  margin: 0.5rem 0;
+}
+.split-reason {
+  margin: 0 0 0.5rem;
+}
+.split-part {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.split-part-title {
+  cursor: pointer;
+  font-weight: 600;
+}
+.split-part .markdown {
+  font-size: 0.9em;
+}

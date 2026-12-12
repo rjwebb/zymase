@@ -1924,7 +1924,8 @@ function useIdeaEditor(idea, setError, onSaved) {
  * number (a job's ref); it opens whatever its stage, archived too. It shows
  * the idea's title and stage, a link back to Bundles, "Refresh from GitHub",
  * `created <date time>` and `updated <date time>` (each left out when not
- * known), its bundle ID, the idea's text (or its issue's title and link), the
+ * known), its bundle ID, the idea's text rendered as Markdown (or its issue's
+ * title and link), the
  * archive controls, the bundle's actions, and each part (or the review
  * screen). An archived bundle's idea is read-only, with no "Edit…", and it
  * has no actions. `onTitle` is called with the bundle's title once it is
@@ -2016,10 +2017,10 @@ function BundleBody({ bundleKey, onStart, onTitle, jobsVersion, onClose, data })
             <>
               <p className="muted">{current.idea.path}</p>
               {current.stage === "archived" ? (
-                <pre className="prose">{current.idea.text}</pre>
+                <Markdown text={current.idea.text} className="idea-text" />
               ) : (
                 <>
-                  <pre className="prose">{ideaEditor.text ?? current.idea.text}</pre>
+                  <Markdown text={ideaEditor.text ?? current.idea.text} className="idea-text" />
                   <div className="buttons">
                     <button type="button" onClick={() => ideaEditor.setEditing(true)}>
                       Edit…
