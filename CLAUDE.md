@@ -24,9 +24,13 @@ A change updates the comment or `--help` text next to the code it changes.
 
 README.md holds only what zymase is, installing, upgrading, requirements and
 developing. Put `README.md` in a packet's Scope, or edit it, only when the
-change alters one of those.
+change alters one of those. A breaking change that needs upgrade steps alters
+upgrading: it adds the steps to README.md's Upgrading section.
 
-## CHANGELOG.md and DECISIONS.md
+## DECISIONS.md
 
-Every behaviour change adds a CHANGELOG.md entry under the unreleased version.
 Design decisions go in DECISIONS.md.
+
+There is no changelog: the git log and PR titles record changes.
+A change does not add an entry to one, and a packet does not put one in its
+Scope.

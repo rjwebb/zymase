@@ -19,7 +19,7 @@ pnpm exec zymase doctor   # check this repository and machine are ready
 
 0.2.0 replaces the `factory` and `packet` commands with `zymase`, with no
 alias: `packet draft|revise|check|post` is `zymase draft|revise|check|post`,
-and `factory` is `zymase build`. See [CHANGELOG.md](CHANGELOG.md).
+and `factory` is `zymase build`.
 
 ### Requirements
 
