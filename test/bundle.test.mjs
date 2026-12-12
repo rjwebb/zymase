@@ -13,10 +13,13 @@ import {
   isBundleId,
   listBundles,
   newBundleId,
+  queueBuild,
+  queueOf,
   readBundle,
   removeFromBundle,
   setBundleArchived,
   setBundleDraft,
+  unqueueBuild,
   withoutBundleLine,
 } from "../lib/bundle.mjs";
 
@@ -27,6 +30,46 @@ describe("bundle records", () => {
     root = mkdtempSync(path.join(tmpdir(), "zymase-bundle-"));
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("queues a build in the record, and an approval of a queued issue replaces its opts", () => {
+    const { id } = createBundle(root);
+    expect(readBundle(root, id)).not.toHaveProperty("queue");
+    const first = { issue: 12, approved: "2026-12-12T10:00:00.000Z", opts: { budget: "5" } };
+    expect(queueBuild(root, id, first)).toEqual(first);
+    queueBuild(root, id, { issue: 13, approved: "2026-12-12T10:01:00.000Z", opts: {} });
+    const again = queueBuild(root, id, {
+      issue: 12,
+      approved: "2026-12-12T11:00:00.000Z",
+      opts: { budget: "9" },
+    });
+    expect(again).toEqual({ ...first, opts: { budget: "9" } });
+    const bundle = /** @type {import("../lib/bundle.mjs").Bundle} */ (readBundle(root, id));
+    expect(queueOf(bundle)).toEqual([
+      { ...first, opts: { budget: "9" } },
+      { issue: 13, approved: "2026-12-12T10:01:00.000Z", opts: {} },
+    ]);
+    expect(queueBuild(root, newBundleId(), first)).toBeNull();
+  });
+
+  it("reads a record with no queue as an empty queue", () => {
+    const bundle = createBundle(root);
+    expect(queueOf(bundle)).toEqual([]);
+    expect(unqueueBuild(root, bundle.id, 12)).toBe(false);
+    expect(readBundle(root, bundle.id)).toEqual(bundle);
+  });
+
+  it("takes a build off the queue, and leaves a missing record missing", () => {
+    const { id } = createBundle(root);
+    queueBuild(root, id, { issue: 12, approved: "2026-12-12T10:00:00.000Z", opts: {} });
+    queueBuild(root, id, { issue: 13, approved: "2026-12-12T10:01:00.000Z", opts: {} });
+    expect(unqueueBuild(root, id, 12)).toBe(true);
+    expect(unqueueBuild(root, id, 12)).toBe(false);
+    const bundle = /** @type {import("../lib/bundle.mjs").Bundle} */ (readBundle(root, id));
+    expect(queueOf(bundle).map((e) => e.issue)).toEqual([13]);
+    const other = newBundleId();
+    expect(unqueueBuild(root, other, 13)).toBe(false);
+    expect(readBundle(root, other)).toBeNull();
+  });
 
   it("takes a value out of a list, and leaves a missing record missing", () => {
     const { id } = createBundle(root);
