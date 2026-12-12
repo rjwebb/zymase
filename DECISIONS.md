@@ -365,3 +365,30 @@ it. README.md keeps only what zymase is, installing, upgrading, requirements,
 a pointer to `zymase --help` and the code comments, and how to develop it. A
 change to a behaviour now edits the comment beside the code it changes, which
 two unrelated changes rarely share.
+
+## A queue of approved builds in zymase ui
+
+Dec 12, 2026, rjwebb/zymase#164.
+
+Approving a packet and building it were one step, so a packet approved while
+an open PR would conflict with it, or while its Blocked by named an open
+issue, had to be remembered and built later. `zymase ui` now keeps a queue of
+approved builds and starts each one itself once nothing blocks or conflicts
+with it (lib/ui-queue.mjs).
+
+- A conflict is judged by Scope overlap (`scopesOverlap()` in
+  lib/factory.mjs) with the builds running or waiting, the open factory/ PRs
+  and the entries started earlier in the same run of the queue. Every shared
+  path counts, `CHANGELOG.md` included, with no list of exemptions; in this
+  repository that means queued builds in practice run one at a time. Exempting
+  files that every packet touches is left for another issue.
+- An unknown Scope counts as a conflict: an entry with no local draft waits,
+  and a running build or open PR whose issue has no local draft conflicts
+  with every entry.
+- There is no limit on how many builds run at once beyond the conflict
+  check, and no setting for one: entries whose Scopes do not overlap build
+  side by side.
+- The queue lives in the local bundle records (an optional `queue` field,
+  lib/bundle.mjs) and runs only while `zymase ui` runs: no CLI subcommand or
+  background service starts a queued build while the server is stopped, and
+  the server runs the queue once when it starts.

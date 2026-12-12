@@ -19,6 +19,7 @@ import {
   bundleLine,
   createBundle,
   isBundleId,
+  queueBuild,
   setBundleDraft,
 } from "../lib/bundle.mjs";
 import { renderDraft } from "../lib/packet.mjs";
@@ -1316,5 +1317,119 @@ describe("the server's identity and pending update", () => {
     expect(idleLater).not.toHaveBeenCalled();
     release();
     await vi.waitFor(() => expect(idleLater).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("the build queue routes", () => {
+  /** A gh that lists ISSUES (#1, #2 and #3 open) and PRS (#11 open, on issue 3's branch). */
+  const gh = (/** @type {string[]} */ ...args) => {
+    if (args[0] === "repo" && args[1] === "view") return JSON.stringify({ nameWithOwner: "o/r" });
+    if (args[0] === "issue" && args[1] === "list") return JSON.stringify(ISSUES);
+    if (args[0] === "pr" && args[1] === "list") return JSON.stringify(PRS);
+    throw new Error(`unexpected gh ${args.join(" ")}`);
+  };
+
+  /**
+   * A fresh checkout with a bundle holding issue 1, whose draft's Scope is
+   * `lib/a.mjs`. With `drafted3`, issue 3 (the open PR #11's) has a draft
+   * whose Scope is `lib/z.mjs`; without it, PR #11's Scope is unknown and
+   * conflicts with every entry.
+   * @param {{ drafted3?: boolean }} [options]
+   */
+  function queueCheckout({ drafted3 = false } = {}) {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-queue-"));
+    const packets = path.join(root, ".factory", "packets");
+    mkdirSync(packets, { recursive: true });
+    writeFileSync(
+      path.join(packets, "1.md"),
+      renderDraft({ title: "One", issue: 1, sections: { Scope: "- `lib/a.mjs`" } }),
+    );
+    if (drafted3)
+      writeFileSync(
+        path.join(packets, "3.md"),
+        renderDraft({ title: "Three", issue: 3, sections: { Scope: "- `lib/z.mjs`" } }),
+      );
+    const bundle = createBundle(root, { idea: { issue: 1 } });
+    // Builds that never end.
+    const jobs = createJobs({ runner: () => new Promise(() => {}) });
+    return { root, bundle, jobs };
+  }
+
+  /**
+   * An app over queueCheckout().
+   * @param {{ drafted3?: boolean }} [options]
+   */
+  function queueSetup(options) {
+    const { root, bundle, jobs } = queueCheckout(options);
+    const app = createApp({ repoRoot: root, jobs, port, gh });
+    /**
+     * @param {string} url
+     * @param {{ method?: string, body?: any }} [init]
+     */
+    const request = (url, init = {}) =>
+      app.request(url, {
+        method: init.method ?? "GET",
+        headers: {
+          host,
+          ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      });
+    return { bundle, jobs, request };
+  }
+
+  it("starts an approved build with no conflict at once, emptying the queue", async () => {
+    const { jobs, request } = queueSetup({ drafted3: true });
+    const res = await request("/api/queue", { method: "POST", body: { issue: 1 } });
+    expect(res.status).toBe(201);
+    const entry = await res.json();
+    expect(entry.issue).toBe(1);
+    expect(entry.opts).toEqual({ budget: "5", repairs: 1 });
+    expect(typeof entry.approved).toBe("string");
+    expect(jobs.list().map((j) => [j.command, j.target])).toEqual([["build", "1"]]);
+    expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });
+  });
+
+  it("lists a waiting entry with why, replaces its options on a second approval, and removes it", async () => {
+    const { bundle, jobs, request } = queueSetup();
+    const first = await request("/api/queue", { method: "POST", body: { issue: 1 } });
+    expect(first.status).toBe(201);
+    const { approved } = await first.json();
+    const again = await request("/api/queue", {
+      method: "POST",
+      body: { issue: 1, opts: { force: true } },
+    });
+    expect(again.status).toBe(201);
+    expect(jobs.list()).toEqual([]);
+    expect(await (await request("/api/queue")).json()).toEqual({
+      queue: [
+        {
+          issue: 1,
+          bundle: bundle.id,
+          approved,
+          opts: { budget: "5", repairs: 1, force: true },
+          waiting: "conflicts with PR #11",
+        },
+      ],
+    });
+
+    const removed = await request("/api/queue/1", { method: "DELETE" });
+    expect(removed.status).toBe(204);
+    expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });
+    expect((await request("/api/queue/1", { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("answers 400 for a request a build would reject and 404 for an issue no bundle holds", async () => {
+    const { request } = queueSetup();
+    for (const body of [{ issue: "abc" }, {}, { issue: 1, opts: { nope: true } }])
+      expect((await request("/api/queue", { method: "POST", body })).status).toBe(400);
+    expect((await request("/api/queue", { method: "POST", body: { issue: 2 } })).status).toBe(404);
+  });
+
+  it("starts a build approved before the server started", () => {
+    const { root, bundle, jobs } = queueCheckout({ drafted3: true });
+    queueBuild(root, bundle.id, { issue: 1, approved: new Date().toISOString(), opts: {} });
+    createApp({ repoRoot: root, jobs, port, gh });
+    expect(jobs.list().map((j) => [j.command, j.target])).toEqual([["build", "1"]]);
   });
 });

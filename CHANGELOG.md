@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `zymase ui` has a queue of approved builds. `POST /api/queue` with
+  `{ issue, opts? }` approves an issue's build and adds it to the queue,
+  kept in its bundle record's new optional `queue` field; `GET /api/queue`
+  lists the queued builds with why each waits, and `DELETE /api/queue/:issue`
+  takes one off. While the server runs, it starts a queued build itself once
+  the issue is still open, its draft's Blocked by names no open issue, and
+  its Scope overlaps no running build, open factory PR or build started
+  before it in the same run; an issue with no local draft waits. Every shared
+  path counts, `CHANGELOG.md` included. The board's controls come later
+  (#165); building at once and `zymase build` work as before.
+
 ## 0.3.0
 
 - In `zymase ui`, a part that has already been built (it has a run, whatever

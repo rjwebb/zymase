@@ -13,10 +13,13 @@ import {
   isBundleId,
   listBundles,
   newBundleId,
+  queueBuild,
+  queueOf,
   readBundle,
   removeFromBundle,
   setBundleArchived,
   setBundleDraft,
+  unqueueBuild,
   withoutBundleLine,
 } from "../lib/bundle.mjs";
 
@@ -37,6 +40,39 @@ describe("bundle records", () => {
     expect(readBundle(root, id)?.packets).toEqual([".factory/packets/a.md"]);
     const other = newBundleId();
     removeFromBundle(root, other, "packets", "x");
+    expect(readBundle(root, other)).toBeNull();
+  });
+
+  it("queues builds, replacing a queued issue's options and keeping its approval time", () => {
+    const { id } = createBundle(root, { idea: { issue: 5 } });
+    expect(readBundle(root, id)?.queue).toBeUndefined();
+    expect(queueOf(/** @type {any} */ (readBundle(root, id)))).toEqual([]);
+    const first = { issue: 5, approved: "2026-01-01T00:00:00.000Z", opts: { budget: "5" } };
+    expect(queueBuild(root, id, first)).toEqual(first);
+    queueBuild(root, id, { issue: 6, approved: "2026-01-02T00:00:00.000Z", opts: {} });
+    expect(
+      queueBuild(root, id, {
+        issue: 5,
+        approved: "2026-01-03T00:00:00.000Z",
+        opts: { force: true },
+      }),
+    ).toEqual({ issue: 5, approved: "2026-01-01T00:00:00.000Z", opts: { force: true } });
+    expect(readBundle(root, id)?.queue).toEqual([
+      { issue: 5, approved: "2026-01-01T00:00:00.000Z", opts: { force: true } },
+      { issue: 6, approved: "2026-01-02T00:00:00.000Z", opts: {} },
+    ]);
+    expect(queueBuild(root, newBundleId(), first)).toBeNull();
+  });
+
+  it("unqueues a build, and says when there was none", () => {
+    const { id } = createBundle(root);
+    queueBuild(root, id, { issue: 5, approved: "2026-01-01T00:00:00.000Z", opts: {} });
+    expect(unqueueBuild(root, id, 6)).toBe(false);
+    expect(unqueueBuild(root, id, 5)).toBe(true);
+    expect(readBundle(root, id)?.queue).toEqual([]);
+    expect(unqueueBuild(root, id, 5)).toBe(false);
+    const other = newBundleId();
+    expect(unqueueBuild(root, other, 5)).toBe(false);
     expect(readBundle(root, other)).toBeNull();
   });
 

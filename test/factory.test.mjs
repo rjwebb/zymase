@@ -48,6 +48,7 @@ import {
   readRules,
   runnableTools,
   scopePaths,
+  scopesOverlap,
   scriptsChanged,
   sessionAllowedTools,
   sessionDeniedTools,
@@ -829,6 +830,23 @@ describe("scope", () => {
       "apps/socrates/README.md",
     ])
       expect(inScope(f, scope), f).toBe(false);
+  });
+
+  it("finds two Scopes overlapping when a path of one lies within a path of the other", () => {
+    // A file and its directory, either way round.
+    expect(scopesOverlap(["lib/a.mjs"], ["lib/"])).toBe(true);
+    expect(scopesOverlap(["lib"], ["lib/a.mjs"])).toBe(true);
+    // A glob, by its literal prefix: errs towards overlap.
+    expect(scopesOverlap(["lib/*.mjs"], ["lib/sub/b.ts"])).toBe(true);
+    expect(scopesOverlap(["lib/a*.mjs"], ["lib/b.mjs"])).toBe(true);
+    expect(scopesOverlap(["**/*.md"], ["src/x.ts"])).toBe(true);
+    expect(scopesOverlap(["ui/**/x.ts"], ["lib/a.mjs"])).toBe(false);
+    // Every shared path counts, CHANGELOG.md too.
+    expect(scopesOverlap(["lib/a.mjs", "CHANGELOG.md"], ["lib/b.mjs", "CHANGELOG.md"])).toBe(true);
+    // Paths that don't overlap.
+    expect(scopesOverlap(["lib/a.mjs", "test/a.test.mjs"], ["lib/b.mjs", "ui/"])).toBe(false);
+    expect(scopesOverlap(["lib/a.mjs"], ["lib/a.mjs.bak"])).toBe(false);
+    expect(scopesOverlap([], ["lib/"])).toBe(false);
   });
 
   it("finds the globs that match a file in every directory", () => {
