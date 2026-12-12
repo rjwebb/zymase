@@ -48,6 +48,7 @@ import {
   readRules,
   runnableTools,
   scopePaths,
+  scopesOverlap,
   scriptsChanged,
   sessionAllowedTools,
   sessionDeniedTools,
@@ -829,6 +830,36 @@ describe("scope", () => {
       "apps/socrates/README.md",
     ])
       expect(inScope(f, scope), f).toBe(false);
+  });
+
+  it("finds two Scopes overlapping when a file of one lies in a directory of the other", () => {
+    expect(scopesOverlap(["lib/a.mjs"], ["lib/"])).toBe(true);
+    expect(scopesOverlap(["lib/"], ["lib/a.mjs"])).toBe(true);
+    expect(scopesOverlap(["lib"], ["lib/sub/a.mjs"])).toBe(true);
+    expect(scopesOverlap(["lib/a.mjs"], ["test/x.mjs", "lib/a.mjs"])).toBe(true);
+  });
+
+  it("compares a glob by its literal prefix, erring towards overlap", () => {
+    expect(scopesOverlap(["lib/ui-*.mjs"], ["lib/ui-server.mjs"])).toBe(true);
+    expect(scopesOverlap(["lib/ui-*.mjs"], ["lib/ui-other.css"])).toBe(true);
+    expect(scopesOverlap(["lib/ui-server.mjs"], ["lib/**/*.mjs"])).toBe(true);
+    expect(scopesOverlap(["lib/ui-*.mjs"], ["lib/"])).toBe(true);
+    expect(scopesOverlap(["lib/**"], ["lib/ui-*.mjs"])).toBe(true);
+    expect(scopesOverlap(["**/*.md"], ["test/x.mjs"])).toBe(true);
+    expect(scopesOverlap(["lib/ui-*.mjs"], ["lib/bundle.mjs"])).toBe(false);
+    expect(scopesOverlap(["lib/ui-*.mjs"], ["test/ui-*.mjs"])).toBe(false);
+  });
+
+  it("counts a shared CHANGELOG.md as an overlap, with no exemption", () => {
+    expect(scopesOverlap(["lib/a.mjs", "CHANGELOG.md"], ["test/b.mjs", "CHANGELOG.md"])).toBe(true);
+  });
+
+  it("finds no overlap between Scopes that share no path", () => {
+    expect(scopesOverlap(["lib/a.mjs"], ["lib/b.mjs"])).toBe(false);
+    expect(scopesOverlap(["lib/a.mjs"], ["lib/a.mjs.bak"])).toBe(false);
+    expect(scopesOverlap(["lib/"], ["libx/a.mjs"])).toBe(false);
+    expect(scopesOverlap(["README.md"], ["docs/README.md"])).toBe(false);
+    expect(scopesOverlap([], ["lib/"])).toBe(false);
   });
 
   it("finds the globs that match a file in every directory", () => {

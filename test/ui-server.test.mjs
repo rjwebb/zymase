@@ -19,6 +19,9 @@ import {
   bundleLine,
   createBundle,
   isBundleId,
+  queueBuild,
+  queueOf,
+  readBundle,
   setBundleDraft,
 } from "../lib/bundle.mjs";
 import { renderDraft } from "../lib/packet.mjs";
@@ -1316,5 +1319,150 @@ describe("the server's identity and pending update", () => {
     expect(idleLater).not.toHaveBeenCalled();
     release();
     await vi.waitFor(() => expect(idleLater).toHaveBeenCalledTimes(1));
+  });
+});
+
+/**
+ * A checkout with a bundle holding issues 12 and 13, and a draft of each
+ * (Scopes `lib/a.mjs` and `lib/b.mjs`).
+ */
+function queueCheckout() {
+  const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-queue-"));
+  const bundle = createBundle(root);
+  addToBundle(root, bundle.id, "issues", 12);
+  addToBundle(root, bundle.id, "issues", 13);
+  mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
+  for (const [n, scope] of /** @type {const} */ ([
+    [12, "`lib/a.mjs`"],
+    [13, "`lib/b.mjs`"],
+  ]))
+    writeFileSync(
+      path.join(root, ".factory", "packets", `${n}.md`),
+      renderDraft({ title: `#${n}`, sections: { Scope: scope }, issue: n }),
+    );
+  return { root, bundle };
+}
+
+/**
+ * A stub gh that lists `issues` open and the factory PRs `prs`.
+ * @param {number[]} issues
+ * @param {{ number: number, state: string, headRefName: string }[]} prs
+ * @returns {import("../lib/packet-command.mjs").Gh}
+ */
+const stubGh =
+  (issues, prs) =>
+  (...args) => {
+    if (args[0] === "repo") return JSON.stringify({ nameWithOwner: "o/r" });
+    if (args[0] === "issue")
+      return JSON.stringify(issues.map((number) => ({ number, title: "", url: "", labels: [] })));
+    if (args[0] === "pr") return JSON.stringify(prs.map((p) => ({ title: "", url: "", ...p })));
+    throw new Error(`unexpected gh ${args.join(" ")}`);
+  };
+
+describe("the build queue's routes", () => {
+  /**
+   * An app over queueCheckout() and a stub gh, whose build jobs wait until stopped.
+   * @param {{ number: number, state: string, headRefName: string }[]} [prs]
+   */
+  function queueSetup(prs = []) {
+    const { root, bundle } = queueCheckout();
+    /** @type {any[]} */
+    const started = [];
+    const jobs = createJobs({
+      runner: (job, io) => {
+        started.push(job);
+        return new Promise((resolve) =>
+          io.signal?.addEventListener("abort", () => resolve(130), { once: true }),
+        );
+      },
+    });
+    const app = createApp({ repoRoot: root, jobs, port, gh: stubGh([12, 13], prs) });
+    /**
+     * @param {string} url
+     * @param {{ method?: string, body?: any }} [init]
+     */
+    const request = (url, init = {}) =>
+      app.request(url, {
+        method: init.method ?? "GET",
+        headers: {
+          host,
+          ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      });
+    return { root, bundle, jobs, started, request };
+  }
+
+  it("starts the build of an approved issue that nothing conflicts with, and empties the queue", async () => {
+    const { bundle, jobs, started, request } = queueSetup();
+    const res = await request("/api/queue", {
+      method: "POST",
+      body: { issue: 12, opts: { budget: "3" } },
+    });
+    expect(res.status).toBe(201);
+    const entry = await res.json();
+    expect(entry).toEqual({
+      issue: 12,
+      bundle: bundle.id,
+      approved: expect.any(String),
+      opts: { budget: "3", repairs: 1 },
+    });
+    await vi.waitFor(() => expect(started.length).toBe(1));
+    expect(started[0]).toMatchObject({ command: "build", target: "12", opts: entry.opts });
+    expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });
+    for (const job of jobs.list()) jobs.stop(job.id);
+  });
+
+  it("keeps an approved issue queued, with why, while an open PR would conflict with it", async () => {
+    const { bundle, started, request } = queueSetup([
+      { number: 30, state: "OPEN", headRefName: "factory/7-abc-x" },
+    ]);
+    expect((await request("/api/queue", { method: "POST", body: { issue: 12 } })).status).toBe(201);
+    expect(started).toEqual([]);
+    expect(await (await request("/api/queue")).json()).toEqual({
+      queue: [
+        {
+          issue: 12,
+          bundle: bundle.id,
+          approved: expect.any(String),
+          opts: { budget: "5", repairs: 1 },
+          waiting: "conflicts with PR #30",
+        },
+      ],
+    });
+    // Approving it again replaces its opts.
+    await request("/api/queue", { method: "POST", body: { issue: 12, opts: { budget: "7" } } });
+    const { queue } = await (await request("/api/queue")).json();
+    expect(queue.map((/** @type {any} */ e) => [e.issue, e.opts.budget])).toEqual([[12, "7"]]);
+  });
+
+  it("refuses a request validateJob rejects, and an issue no bundle holds", async () => {
+    const { request } = queueSetup();
+    const post = async (/** @type {any} */ body) =>
+      (await request("/api/queue", { method: "POST", body })).status;
+    expect(await post({ issue: "x" })).toBe(400);
+    expect(await post({})).toBe(400);
+    expect(await post([])).toBe(400);
+    expect(await post({ issue: 12, opts: { nope: 1 } })).toBe(400);
+    expect(await post({ issue: 99 })).toBe(404);
+  });
+
+  it("takes an issue off the queue on DELETE, and answers 404 when it is not queued", async () => {
+    const { request } = queueSetup([{ number: 30, state: "OPEN", headRefName: "factory/7-abc-x" }]);
+    await request("/api/queue", { method: "POST", body: { issue: 12 } });
+    expect((await request("/api/queue/12", { method: "DELETE" })).status).toBe(204);
+    expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });
+    expect((await request("/api/queue/12", { method: "DELETE" })).status).toBe(404);
+    expect((await request("/api/queue/x", { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("starts a build approved before the server started", () => {
+    const { root, bundle } = queueCheckout();
+    queueBuild(root, bundle.id, { issue: 12, approved: new Date().toISOString(), opts: {} });
+    const jobs = createJobs({ runner: async () => 0 });
+    createApp({ repoRoot: root, jobs, port, gh: stubGh([12, 13], []) });
+    expect(jobs.list().map((j) => [j.command, j.target])).toEqual([["build", "12"]]);
+    const record = /** @type {import("../lib/bundle.mjs").Bundle} */ (readBundle(root, bundle.id));
+    expect(queueOf(record)).toEqual([]);
   });
 });
