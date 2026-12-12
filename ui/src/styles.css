@@ -642,10 +642,6 @@ button.dismiss {
   vertical-align: middle;
 }
 .board-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 22rem;
-  gap: 1rem;
-  align-items: start;
   margin-top: 0.75rem;
 }
 .board {
@@ -809,25 +805,6 @@ button.waiting-tag:hover {
 .step-tool.failed {
   color: var(--bad);
 }
-.card-panel {
-  position: sticky;
-  top: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.75rem;
-}
-.card-panel h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-.card-panel h4 {
-  margin: 1rem 0 0.3rem;
-  font-size: 0.9rem;
-}
-.card-jobs {
-  margin: 0;
-  padding-left: 1.2rem;
-}
 .warnings {
   display: inline-block;
   vertical-align: top;
@@ -890,23 +867,58 @@ button.waiting-tag:hover {
   justify-content: flex-end;
   margin-bottom: 0.4rem;
 }
-/* A bundle's part: its title line opens its draft, rendered as Markdown. */
-details.part-panel {
+/* A bundle's part, always shown: its head, its step, then its packet, which folds. */
+.part-panel {
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 0.4rem 0.7rem;
   margin-top: 0.5rem;
 }
-.part-head {
-  cursor: pointer;
+/* A part's head: its title, and its facts under it. */
+.part-line {
+  display: grid;
+  gap: 0.15rem;
 }
-.part-panel[open] > .part-head {
+/* Under a part's title: part n of m, issue, status, what it waits on, lint. */
+.part-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+}
+/* An open part's issue, run and PR, with their times. */
+.part-github {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+/* A part's status on its line (bundle-view.mjs partStatus). */
+.badge[class*="status-"] {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.badge.status-posted,
+.badge.status-PR {
+  color: var(--ok);
+}
+.badge.status-building,
+.badge.status-drafting {
+  color: var(--wait);
+}
+.badge.status-merged {
+  color: #8250df;
+}
+.badge.status-run {
+  color: var(--bad);
+}
+.part-panel > .part-head {
   margin-bottom: 0.25rem;
 }
-details.part-panel .part-title {
+.part-panel .part-title {
   font-weight: 600;
 }
-details.part-panel p.small {
+.part-panel p.small {
   margin: 0;
 }
 .badge.unsaved {
@@ -1009,6 +1021,25 @@ dialog.step-dialog .step-does {
   padding-left: 1.25rem;
 }
 
+/* A bundle's view, a modal over the board at #/bundles/<id>. The dialog's
+   own padding is 0 so a click on its edge is not taken for the backdrop. */
+dialog.bundle-dialog {
+  width: min(64rem, 92vw);
+  height: 88vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+dialog.bundle-dialog::backdrop {
+  background: #0006;
+}
+dialog.bundle-dialog > .bundle-view {
+  padding: 1rem 1.25rem;
+}
+dialog.bundle-dialog .heading h2 {
+  margin-top: 0;
+}
+
 /* The "+ New idea" form, a modal over the board. */
 dialog.new-idea-dialog form {
   margin: 0;
@@ -1049,6 +1080,160 @@ dialog.new-idea-dialog textarea {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
-.add-images p {
-  margin: 0.25rem 0 0;
+/* "+ Add image": a small link; its file input is hidden and the label opens it. */
+.add-image {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.85em;
+}
+.add-image-input {
+  display: none;
+}
+
+/* A split the answer drawer asks to keep: the reason, then each part, which
+   opens to its draft. */
+.split-summary {
+  margin: 0.5rem 0;
+}
+.split-reason {
+  margin: 0 0 0.5rem;
+}
+.split-part {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.split-part-title {
+  cursor: pointer;
+  font-weight: 600;
+}
+.split-part .markdown {
+  font-size: 0.9em;
+}
+
+/* A bundle's view: the "⋯" menu, the line of times and ID, the summary,
+   the stage strip and the idea's box (Work.jsx BundleBody). */
+.more-menu {
+  position: relative;
+}
+.more-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.25rem);
+  z-index: 10;
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem;
+  min-width: 13rem;
+  background: Canvas;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px #0003;
+}
+.more-popover button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 0.35rem 0.6rem;
+}
+.more-popover button:hover {
+  background: #8882;
+}
+.bundle-meta {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+button.link.copy-id {
+  color: inherit;
+  text-decoration: none;
+}
+.copy-id-code {
+  font-size: 1em;
+}
+.bundle-summary {
+  margin: 0.6rem 0 0.4rem;
+  font-size: 1.05em;
+}
+.stage-strip {
+  display: flex;
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  font-size: 0.85em;
+}
+.stage-strip .stage {
+  flex: 1;
+  padding: 0.25rem 0.4rem;
+  border-top: 3px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-strip .stage.here {
+  border-top-color: var(--accent);
+  color: inherit;
+  font-weight: 600;
+}
+.stage-count {
+  display: inline-block;
+  margin-left: 0.3rem;
+  padding: 0 0.35rem;
+  border-radius: 0.6rem;
+  background: var(--accent);
+  color: white;
+  font-size: 0.85em;
+}
+details.idea-section {
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+.idea-summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+/* In the modal the drafts and the idea take its full width. */
+dialog.bundle-dialog .markdown {
+  max-width: none;
+}
+/* An open part's step (PartStep): what to decide or do now, then its buttons. */
+.part-step {
+  margin: 0.5rem 0;
+  padding: 0.75rem 0.9rem;
+  border-left: 3px solid var(--border);
+  background: color-mix(in srgb, var(--border) 18%, transparent);
+  border-radius: 0 4px 4px 0;
+}
+.part-step.step-pr,
+.part-step.step-build,
+.part-step.step-post {
+  border-left-color: var(--accent);
+}
+.part-step-text {
+  margin: 0;
+  font-weight: 600;
+}
+.part-step-detail {
+  margin: 0.15rem 0 0;
+}
+/* Its own class, as .part-panel p.small zeroes the detail line's margin. */
+.part-step-buttons {
+  margin-top: 0.7rem;
+}
+/* An open part's packet: its file, history, tools and text, folded once posted. */
+details.part-packet {
+  margin-top: 0.4rem;
+}
+.part-packet-head {
+  cursor: pointer;
+  color: var(--muted);
+}
+.part-step.step-wait {
+  border-left-color: var(--wait);
 }

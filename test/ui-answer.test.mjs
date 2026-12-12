@@ -6,6 +6,7 @@ import {
   firstWaiting,
   questionOptions,
   recentSteps,
+  splitReason,
   withOption,
 } from "../ui/src/answer.mjs";
 
@@ -179,5 +180,29 @@ describe("recentSteps", () => {
     ]);
     expect(recentSteps(items).length).toBe(4);
     expect(recentSteps([], 10)).toEqual([]);
+  });
+});
+
+describe("splitReason", () => {
+  it("reads the reason draft printed before asking to keep the split", () => {
+    const items = [
+      { kind: "text", text: "Drafting." },
+      { kind: "out", text: "part 1 of 2: .factory/packets/x.md" },
+      { kind: "out", text: "the session splits the issue into 2 packets: each merges on its own" },
+    ];
+    expect(splitReason(items)).toBe("each merges on its own");
+  });
+
+  it("answers the last reason printed, and nothing when there is none", () => {
+    expect(
+      splitReason([
+        { kind: "out", text: "the session splits #4 into 3 packets: first" },
+        { kind: "out", text: "the session splits #4 into 2 packets: second" },
+      ]),
+    ).toBe("second");
+    expect(splitReason([{ kind: "out", text: "the session splits #4 into 2 packets" }])).toBe("");
+    expect(
+      splitReason([{ kind: "text", text: "the session splits #4 into 2 packets: prose" }]),
+    ).toBe("");
   });
 });

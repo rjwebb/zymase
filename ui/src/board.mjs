@@ -313,31 +313,12 @@ export function nextAction(card) {
  * The label of the button that builds a part: "Build again…" once it has been
  * built (it has a run, whatever the run's state and whether or not its PR is
  * still open, or it has an open PR, as one from a run in another checkout
- * does), else "Build…". Used by the board's side panel (stepLabel) and the
- * bundle view's per-part button.
+ * does), else "Build…". Used by the bundle view's part step (PartStep) and
+ * its packet tools (PartButtons).
  * @param {Part | null | undefined} part
  */
 export const buildLabel = (part) =>
   part?.run || part?.pr?.state === "OPEN" ? "Build again…" : "Build…";
-
-/**
- * The side panel's step button's label, by command: "Draft…", "Post…", or
- * the part's buildLabel for a build.
- * @param {Card} card
- * @param {"draft" | "post" | "build"} command
- */
-export function stepLabel(card, command) {
-  if (command === "build") return buildLabel(card.part);
-  return command === "draft" ? "Draft…" : "Post…";
-}
-
-/**
- * The URL of a Ready to Merge card's open PR, for the side panel's "View PR";
- * null on any other card, or when the PR has no URL.
- * @param {Card} card
- * @returns {string | null}
- */
-export const prUrl = (card) => (card.column === "toMerge" && card.part?.pr?.url) || null;
 
 /**
  * The source a bundle drafts from: its local idea's path or its issue's
@@ -356,7 +337,7 @@ export const draftSource = (bundle) =>
  * "draft" for an idea (with a source to draft from) dropped on Drafting,
  * "build" for a part in Ready to Build (with an issue) dropped on Building,
  * else null, and the card snaps back (a Ready to Review card included). A Building card dropped on Building is null too:
- * a rebuild is the side panel's "Build again…" button's job. Nothing may be dropped on Ready
+ * a rebuild is the bundle view's "Build again…" button's job. Nothing may be dropped on Ready
  * to Merge, and a Ready to Merge card dropped anywhere is null. Blocked parts still give
  * "build", so the drop opens the confirm dialog, which refuses.
  * @param {Card} card

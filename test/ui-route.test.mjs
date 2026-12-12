@@ -18,14 +18,24 @@ describe("parseRoute and routeHash", () => {
     expect(parseRoute(`#/bundle/${id}`)).toEqual({ screen: "bundle", key: id });
   });
 
-  it("reads the old #/bundles/<key> links as the bundle's view", () => {
-    expect(parseRoute("#/bundles/5")).toEqual({ screen: "bundle", key: "5" });
-    expect(parseRoute("#/bundles/some-idea")).toEqual({ screen: "bundle", key: "some-idea" });
+  it("reads #/bundles/<key> as the Bundles list with the bundle's modal open", () => {
+    expect(parseRoute("#/bundles/5")).toEqual({ screen: "bundles", open: "5" });
+    expect(parseRoute("#/bundles/some-idea")).toEqual({ screen: "bundles", open: "some-idea" });
+    expect(routeHash({ screen: "bundles", open: "5" })).toBe("#/bundles/5");
   });
 
-  it("reads the old Work links as the Bundles list and the bundle's view", () => {
+  it("reads and writes a bundle's open part", () => {
+    expect(parseRoute("#/bundles/5/part/2")).toEqual({ screen: "bundles", open: "5", part: 2 });
+    expect(parseRoute("#/bundle/5/part/2")).toEqual({ screen: "bundle", key: "5", part: 2 });
+    expect(routeHash({ screen: "bundles", open: "a/b", part: 3 })).toBe("#/bundles/a%2Fb/part/3");
+    expect(routeHash({ screen: "bundle", key: "5", part: 1 })).toBe("#/bundle/5/part/1");
+    expect(parseRoute("#/merged/part/2")).toBeNull();
+    expect(parseRoute("#/bundles/5/part/0")).toBeNull();
+  });
+
+  it("reads the old Work links as the Bundles list and the bundle's modal", () => {
     expect(parseRoute("#/work")).toEqual({ screen: "bundles" });
-    expect(parseRoute("#/work/5")).toEqual({ screen: "bundle", key: "5" });
+    expect(parseRoute("#/work/5")).toEqual({ screen: "bundles", open: "5" });
   });
 
   it("answers null for an empty or unknown hash", () => {
@@ -53,6 +63,9 @@ describe("parseRoute and routeHash", () => {
   it("round-trips views, escaping keys", () => {
     for (const view of [
       { screen: "bundles" },
+      { screen: "bundles", open: "a key/with ?odd# chars" },
+      { screen: "bundles", open: "a key/part/2", part: 4 },
+      { screen: "bundle", key: "5", part: 2 },
       { screen: "merged" },
       { screen: "archived" },
       { screen: "bundle", key: "5" },
