@@ -153,6 +153,24 @@ export function firstWaiting(jobs) {
 }
 
 /**
+ * Why the session split the draft into several packets: the reason `zymase
+ * draft` printed ("the session splits #12 into 2 packets: <reason>") before
+ * asking "keep the n packets?", from the job's display items (displayItems()
+ * in events.mjs). The last one printed, or "" when none was or it gave no
+ * reason.
+ * @param {{ kind: string, text?: string }[]} items
+ */
+export function splitReason(items) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.kind !== "out") continue;
+    const match = /the session splits .+? into \d+ packets(?:: ([\s\S]*))?/.exec(item.text ?? "");
+    if (match) return (match[1] ?? "").trim();
+  }
+  return "";
+}
+
+/**
  * The last `n` prose and tool items of a job's display items (displayItems()
  * in events.mjs): what Claude has done so far.
  * @template {{ kind: string }} I

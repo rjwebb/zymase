@@ -5,16 +5,20 @@
  * its own. Pure, so it is tested without a DOM.
  *
  *   #/bundles             the Bundles list
+ *   #/bundles/<id>        the Bundles list with one bundle's view open in a
+ *                         modal over it, by its bundle ID (or, for a bundle
+ *                         with none, its key)
  *   #/merged              the Merged list: every bundle whose parts are all merged
  *   #/archived            the Archived list: every archived bundle
  *   #/bundle/<id>         one bundle's view, by its bundle ID (or, for a
  *                         bundle with none, its key)
+ *   #/bundles/<id>/part/<n>, #/bundle/<id>/part/<n>
+ *                         the same, with its part n open
  *   #/job/<id>            one job
  *
- * A bundle was once opened on the list, so the older #/bundles/<id>,
- * #/bundles/<key> and #/bundles/<issue> links still open its view. The list
- * was called Work, so the old #/work opens the list and #/work/<key> the
- * bundle's view. Nothing writes those old addresses.
+ * The list was called Work, so the old #/work opens the list and
+ * #/work/<key> the list with that bundle's modal. Nothing writes those old
+ * addresses.
  *
  * A bundle's address carries its bundle ID, or its key when it has none. With
  * no address (or an unknown one) the app opens a job that is waiting for you,
@@ -22,10 +26,10 @@
  */
 
 /**
- * @typedef {{ screen: "bundles" }
+ * @typedef {{ screen: "bundles", open?: string, part?: number }
  *   | { screen: "merged" }
  *   | { screen: "archived" }
- *   | { screen: "bundle", key: string }
+ *   | { screen: "bundle", key: string, part?: number }
  *   | { screen: "job", id: string }} View
  */
 
@@ -36,13 +40,18 @@
  */
 export function parseRoute(hash) {
   const [pathPart] = hash.replace(/^#/, "").split("?");
-  const [, screen, rest] = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart) ?? [];
+  const [, screen, whole] = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart) ?? [];
+  // A bundle's address may end in /part/<n>; its key is escaped, so a / in it is %2F.
+  const ofBundle = screen === "bundles" || screen === "work" || screen === "bundle";
+  const [, rest, partText] = (ofBundle && /^(.+?)\/part\/(\d+)$/.exec(whole ?? "")) || ["", whole];
   const arg = rest ? safeDecode(rest) : undefined;
+  if (partText && !Number(partText)) return null;
+  const part = partText ? { part: Number(partText) } : {};
   if (screen === "bundles" || screen === "work")
-    return arg ? { screen: "bundle", key: arg } : { screen: "bundles" };
+    return arg ? { screen: "bundles", open: arg, ...part } : { screen: "bundles" };
   if (screen === "merged" && !arg) return { screen: "merged" };
   if (screen === "archived" && !arg) return { screen: "archived" };
-  if (screen === "bundle" && arg) return { screen: "bundle", key: arg };
+  if (screen === "bundle" && arg) return { screen: "bundle", key: arg, ...part };
   if (screen === "job" && arg) return { screen: "job", id: arg };
   return null;
 }
@@ -55,7 +64,9 @@ export function routeHash(view) {
   if (view.screen === "job") return `#/job/${encodeURIComponent(view.id)}`;
   if (view.screen === "merged") return "#/merged";
   if (view.screen === "archived") return "#/archived";
-  if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}`;
+  const part = "part" in view && view.part ? `/part/${view.part}` : "";
+  if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}${part}`;
+  if (view.open) return `#/bundles/${encodeURIComponent(view.open)}${part}`;
   return "#/bundles";
 }
 

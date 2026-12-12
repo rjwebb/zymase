@@ -19,14 +19,21 @@ import {
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
+  draftSource,
   dropStep,
-  nextAction,
-  prUrl,
   splitParts,
-  stepLabel,
   stepPlan,
   waitingCount,
 } from "./board.mjs";
+import {
+  bundleSummary,
+  isDrafting,
+  partStatus,
+  partStep,
+  partWaitsOn,
+  shortId,
+  stageCounts,
+} from "./bundle-view.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { Markdown } from "./Markdown.jsx";
@@ -56,9 +63,9 @@ const IMAGE_NOTE =
 
 /**
  * An idea's or a draft's images (`path`: its images route) as thumbnails,
- * each opening at full size. Unless `readOnly`, each has Remove, and "Add
- * images" uploads more, with IMAGE_NOTE beside it; `note` is said instead
- * when read-only. `version` reads the list again; `onChanged` is called after
+ * each opening at full size. Unless `readOnly`, each has Remove, and a small
+ * "+ Add image" link uploads more, with IMAGE_NOTE as its tooltip; `note` is
+ * said instead when read-only. `version` reads the list again; `onChanged` is called after
  * an upload or a removal. Errors go to `setError`: a refused file adds none of
  * the files picked with it. Shown under a local idea's text and in each open
  * part with a draft; a later part of a split shows its first part's images,
@@ -133,11 +140,17 @@ function Images({ path, readOnly = false, note = "", version, onChanged, setErro
         note && <p className="muted small">{note}</p>
       ) : (
         <div className="add-images">
-          <label>
-            Add images{" "}
-            <input type="file" accept={IMAGE_ACCEPT} multiple disabled={busy} onChange={add} />
+          <label className="add-image" title={IMAGE_NOTE}>
+            + Add image
+            <input
+              type="file"
+              className="add-image-input"
+              accept={IMAGE_ACCEPT}
+              multiple
+              disabled={busy}
+              onChange={add}
+            />
           </label>
-          <p className="muted small">{IMAGE_NOTE}</p>
         </div>
       )}
     </div>
@@ -146,12 +159,17 @@ function Images({ path, readOnly = false, note = "", version, onChanged, setErro
 
 /**
  * A draft's lint result: the empty sections by name, the warnings in a list
- * that opens, or ✓.
+ * that opens, or "lint ok".
  */
 function Lint({ lint }) {
   if (!lint) return null;
   const { missing, warnings } = lint;
-  if (!missing.length && !warnings.length) return <span className="state PR_READY">✓</span>;
+  if (!missing.length && !warnings.length)
+    return (
+      <span className="state PR_READY" title="zymase's lint found no problems in the draft">
+        lint ok
+      </span>
+    );
   return (
     <>
       {missing.length > 0 && <span className="state ESCALATE">✗ empty: {missing.join(", ")} </span>}
@@ -182,10 +200,10 @@ function GithubTimes({ createdAt, updatedAt }) {
 
 /**
  * A part's issue, linked when its URL is known, with when it was opened and
- * last updated, or "not posted".
+ * last updated unless `brief`, or "not posted" (nothing when `brief`).
  */
-function Issue({ part }) {
-  if (!part.issue) return <span className="muted">not posted</span>;
+function Issue({ part, brief = false }) {
+  if (!part.issue) return brief ? null : <span className="muted">not posted</span>;
   return (
     <>
       {part.issueUrl ? (
@@ -195,7 +213,7 @@ function Issue({ part }) {
       ) : (
         <span>#{part.issue}</span>
       )}
-      <GithubTimes createdAt={part.issueCreatedAt} updatedAt={part.issueUpdatedAt} />
+      {!brief && <GithubTimes createdAt={part.issueCreatedAt} updatedAt={part.issueUpdatedAt} />}
     </>
   );
 }
@@ -521,8 +539,9 @@ function draftKeyOf(bundle) {
  * an issue with no draft here, "Check" and "Build…" on its number, so an issue
  * written by hand from the Factory task template can be checked and built
  * without a draft. With a draft and an idea to draft from (a local idea or an
- * issue): "Draft again…", the same options sent with force, which overwrites
- * the drafts. Starting a job leaves you where you are, even a draft that may
+ * issue): Draft again's form once "Draft again…" is chosen from the view's "⋯"
+ * (`action` "again"; the view holds `action`), the same options sent with
+ * force, which overwrites the drafts. Starting a job leaves you where you are, even a draft that may
  * ask a question: the form closes, or stays open if the job could not start
  * (the error shows in the view), and the job is in the Jobs list at once.
  *
@@ -530,52 +549,44 @@ function draftKeyOf(bundle) {
  * `ideaDirty` whether the idea has, which Draft and Draft again save first with
  * `saveIdea`, starting no job when that fails.
  */
-function BundleActions({ bundle, start, dirty, ideaDirty = false, saveIdea }) {
-  const [action, setAction] = useState(null);
+function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = false, saveIdea }) {
   const idea = bundle.idea;
   const source =
     idea?.kind === "local" ? idea.path : idea?.kind === "issue" ? String(idea.number) : "";
   const issueIdea = bundle.stage === "idea" && idea?.kind === "issue";
   const canDraft = bundle.stage === "idea" && Boolean(source);
   const canDraftAgain = bundle.parts.some((p) => p.file) && Boolean(source);
-  if (!canDraft && !canDraftAgain) return null;
+  if (!canDraft && !canDraftAgain && !issueIdea) return null;
   const toggle = (name) => setAction(action === name ? null : name);
   return (
     <>
-      <div className="buttons">
-        {canDraft && (
-          <button
-            type="button"
-            className={action === "draft" ? "primary active" : "primary"}
-            onClick={() => toggle("draft")}
-          >
-            Draft…
-          </button>
-        )}
-        {issueIdea && (
-          <>
-            <button type="button" onClick={() => start({ command: "check", target: source })}>
-              Check
-            </button>
+      {(canDraft || issueIdea) && (
+        <div className="buttons bundle-actions">
+          {canDraft && (
             <button
               type="button"
-              className={action === "build" ? "active" : ""}
-              onClick={() => toggle("build")}
+              className={action === "draft" ? "primary active" : "primary"}
+              onClick={() => toggle("draft")}
             >
-              Build…
+              Draft…
             </button>
-          </>
-        )}
-        {canDraftAgain && (
-          <button
-            type="button"
-            className={action === "again" ? "active" : ""}
-            onClick={() => toggle("again")}
-          >
-            Draft again…
-          </button>
-        )}
-      </div>
+          )}
+          {issueIdea && (
+            <>
+              <button type="button" onClick={() => start({ command: "check", target: source })}>
+                Check
+              </button>
+              <button
+                type="button"
+                className={action === "build" ? "active" : ""}
+                onClick={() => toggle("build")}
+              >
+                Build…
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {(action === "draft" || action === "again") && (
         <DraftForm
           key={action}
@@ -607,7 +618,8 @@ function BundleActions({ bundle, start, dirty, ideaDirty = false, saveIdea }) {
 }
 
 /**
- * Archive (not planned) and Unarchive, for a bundle with an ID or an issue as
+ * Archive's confirm (once "Archive (not planned)…" is chosen from the view's
+ * "⋯": `asking`) and Unarchive, for a bundle with an ID or an issue as
  * its idea (archiveTargetOf; one with no ID whose idea is a local file cannot
  * be archived). Archiving asks first: the bundle leaves the Bundles board, and
  * its issues are closed on GitHub as not planned, its PRs left alone. It then
@@ -617,8 +629,7 @@ function BundleActions({ bundle, start, dirty, ideaDirty = false, saveIdea }) {
  * Unarchive clears `archived`, giving back the stage its parts give it and its
  * actions, and does not reopen the issues, as the view says.
  */
-function ArchiveControls({ bundle, onDone, setError }) {
-  const [asking, setAsking] = useState(false);
+function ArchiveControls({ bundle, asking, setAsking, onDone, setError }) {
   const [busy, setBusy] = useState(false);
   const [closeErrors, setCloseErrors] = useState("");
   const target = archiveTargetOf(bundle);
@@ -653,17 +664,7 @@ function ArchiveControls({ bundle, onDone, setError }) {
             issues on GitHub.
           </span>
         </div>
-      ) : (
-        <div className="buttons">
-          <button
-            type="button"
-            className={asking ? "active" : ""}
-            onClick={() => setAsking(!asking)}
-          >
-            Archive (not planned)…
-          </button>
-        </div>
-      )}
+      ) : null}
       {!bundle.archived && asking && (
         <div className="inline-form confirm">
           <p>
@@ -732,24 +733,37 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
 }
 
 /**
- * One part of an opened bundle, in a box that opens from its line (title,
- * part n of m, issue, lint, run with its finished time, and PR), closed at
- * first; open, it shows its file path and when the draft was last modified,
- * its actions, then its draft rendered as Markdown (Markdown.jsx, which makes
- * no raw HTML). Check, Revise and Post act on the file, so they save unsaved
- * edits first ("Save and check"). After each job waits or ends (`version`) the
- * draft is read again: an unedited editor takes the new text, and an edited
- * one says the file changed and offers to load it. Build… shows at `posted`
- * and `built` on a part with an issue, reading "Build again…" once the part
- * has a run (whatever its state, with or without a PR) or an open PR.
+ * One part of an opened bundle, in a box that is always shown. Its head: the
+ * title, and under it part n of m, its issue's number, its status
+ * (partStatus: draft, posted, building, PR open…), what it waits on
+ * (partWaitsOn: "waits on part 1 (#164)") and lint. Then its step (PartStep:
+ * what to decide or do now, such as "PR #166 is ready: review it and merge it
+ * on GitHub.", with its buttons), then its packet, the only part that folds,
+ * headed by its file path and when the draft was last modified: its issue
+ * with when it was opened and updated, its run (state, reasons, cost,
+ * finished time) and PR with theirs, its tools (PartButtons), its images,
+ * then its draft rendered as Markdown (Markdown.jsx, which makes no raw HTML)
+ * across the view's width. The packet is open at first on a draft not posted
+ * yet (the draft is what to look at then), on the review screen and with no
+ * step; folded once posted. When the address names the part
+ * (`openFromAddress`) its packet opens and the part scrolls into view; the
+ * user opening or closing the packet calls `onOpenChange`, which names the
+ * part in the address or drops it. Check, Revise and Post act on the file, so
+ * they save unsaved edits first ("Save and check"). After each job waits or
+ * ends (`version`) the draft is read again: an unedited editor takes the new
+ * text, and an edited one says the file changed and offers to load it.
+ * Build… shows at `posted` and `built` on a part with an issue.
  * An archived bundle's part shows its text read-only, with no actions. On the
- * review screen (`review`) it opens at once, labels Check "Check against code",
+ * review screen (`review`) it labels Check "Check against code",
  * has no Post of its own, and gives the screen its save through `onSaver`, so
  * the screen's Post saves unsaved edits first.
  */
 function PartPanel({
   part,
   bundle,
+  jobs = [],
+  drafting = false,
+  openIssues = new Set(),
   start,
   onDirty,
   onSaved,
@@ -757,12 +771,14 @@ function PartPanel({
   version,
   review = false,
   onSaver,
+  openFromAddress = false,
+  onOpenChange,
 }) {
   const [text, setText] = useState(null);
   const [saved, setSaved] = useState(null);
   const [onDisk, setOnDisk] = useState(null);
   const [action, setAction] = useState(null);
-  const [open, setOpen] = useState(review);
+  const box = useRef(null);
   const [editing, setEditing] = useState(false);
   const dirty = text !== null && text !== saved;
   const id = part.file ?? "";
@@ -836,78 +852,153 @@ function PartPanel({
   const toggle = (name) => setAction(action === name ? null : name);
 
   const lintProblems = part.lint && (part.lint.missing.length > 0 || part.lint.warnings.length > 0);
+  const status = partStatus(part, jobs, drafting);
+  const waitsOn = partWaitsOn(part, bundle.parts, openIssues);
+  const step = review ? null : partStep(part, bundle, jobs, drafting, waitsOn);
+  // The packet (its file, history, tools and text) is open on a draft not
+  // posted yet, where the draft is what to look at, and when the address
+  // names the part; folded once it is posted, under the step.
+  const [packetOpen, setPacketOpen] = useState(
+    review || openFromAddress || part.issue == null || !step,
+  );
+  // What the page last knew of the packet, so the toggle the browser fires
+  // for a packet rendered open, or opened from the address, is not taken as
+  // the user opening it.
+  const shownOpen = useRef(packetOpen);
+  // The address names this part (on load, Back or Forward): open its packet and bring it into view.
+  useEffect(() => {
+    if (!openFromAddress) return;
+    shownOpen.current = true;
+    setPacketOpen(true);
+    box.current?.scrollIntoView({ block: "start" });
+  }, [openFromAddress]);
 
   return (
-    <details
-      className="editor part-panel"
-      open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary className="part-head">
-        <span className="part-title" title={part.path ?? undefined}>
-          {part.title || part.file || `#${part.issue ?? ""} (no draft here)`}
+    <section ref={box} className="editor part-panel">
+      <div className="part-head">
+        <span className="part-line">
+          <span className="part-title" title={part.path ?? undefined}>
+            {part.title || part.file || `#${part.issue ?? ""} (no draft here)`}
+          </span>
+          <span className="part-facts small">
+            {part.of > 1 && (
+              <span className="muted">
+                part {part.part} of {part.of}
+              </span>
+            )}
+            {part.issue != null && <Issue part={part} brief />}
+            <span className={`badge status-${status.label.split(" ")[0]}`}>{status.label}</span>
+            {waitsOn.length > 0 && (
+              <span className="blocked-note">waits on {waitsOn.join(", ")}</span>
+            )}
+            <Lint lint={part.lint} />
+            {dirty && <span className="badge unsaved">unsaved</span>}
+          </span>
         </span>
-        {part.of > 1 && <span className="muted">{` · part ${part.part} of ${part.of}`}</span>} ·{" "}
-        <Issue part={part} /> <Lint lint={part.lint} /> <RunCell run={part.run} pr={part.pr} />
-        {dirty && <span className="badge unsaved">unsaved</span>}
-      </summary>
-      {part.path && (
-        <p className="muted small">
-          {part.path}
-          {part.modifiedAt != null && ` · modified ${dateTime(part.modifiedAt)}`}
-        </p>
-      )}
-      {lintProblems && (
-        <div className="lint">
-          {part.lint.missing.length > 0 && (
-            <p className="error">✗ empty: {part.lint.missing.join(", ")}</p>
-          )}
-          {part.lint.warnings.map((w) => (
-            <p key={w} className="muted">
-              ! {w}
-            </p>
-          ))}
-        </div>
-      )}
-      {onDisk !== null && (
-        <div className="error note">
-          <span>The file changed on disk since you started editing (a job wrote it).</span>
-          <button type="button" onClick={loadDisk}>
-            Load it, dropping your edits
-          </button>
-        </div>
-      )}
-      {!archived && (
-        <PartButtons
+      </div>
+      {step && (
+        <PartStep
+          step={step}
           part={part}
-          target={target}
-          dirty={dirty}
-          action={action}
-          setAction={setAction}
-          toggle={toggle}
           canBuild={canBuild}
-          save={save}
-          saveThenStart={saveThenStart}
+          action={action}
+          toggle={toggle}
+          setAction={setAction}
           start={start}
-          onEdit={() => setEditing(true)}
-          review={review}
+          saveThenStart={saveThenStart}
+          dirty={dirty}
         />
       )}
-      {open && part.file && (
-        <Images
-          path={imagesPath("packets", part.file)}
-          readOnly={archived || fromIssue !== null}
-          note={
-            fromIssue !== null
-              ? `These images come from issue #${fromIssue}; add any there, as uploads are not taken for a draft of an issue.`
-              : ""
-          }
-          version={version}
-          onChanged={onSaved}
-          setError={setError}
-        />
-      )}
-      {part.file && text !== null && <Markdown text={text} className="draft" />}
+      <details
+        className="part-packet"
+        open={packetOpen}
+        onToggle={(e) => {
+          // The browser fires toggle when the packet opens or closes, by a click or from code.
+          const isOpen = e.currentTarget.open;
+          setPacketOpen(isOpen);
+          if (isOpen === shownOpen.current) return;
+          shownOpen.current = isOpen;
+          onOpenChange?.(isOpen);
+        }}
+      >
+        <summary className="part-packet-head small">
+          {step ? "Packet" : "Details"}
+          {part.path && (
+            <span className="muted">
+              {" "}
+              {part.path}
+              {part.modifiedAt != null && ` · modified ${dateTime(part.modifiedAt)}`}
+            </span>
+          )}
+        </summary>
+        {(part.issue != null || part.run || part.pr) && (
+          <p className="small part-github">
+            {part.issue != null && (
+              <span>
+                issue <Issue part={part} />
+              </span>
+            )}
+            {(part.run || part.pr) && (
+              <span>
+                {part.run ? "run " : "PR "}
+                <RunCell run={part.run} pr={part.pr} />
+              </span>
+            )}
+          </p>
+        )}
+        {lintProblems && (
+          <div className="lint">
+            {part.lint.missing.length > 0 && (
+              <p className="error">✗ empty: {part.lint.missing.join(", ")}</p>
+            )}
+            {part.lint.warnings.map((w) => (
+              <p key={w} className="muted">
+                ! {w}
+              </p>
+            ))}
+          </div>
+        )}
+        {onDisk !== null && (
+          <div className="error note">
+            <span>The file changed on disk since you started editing (a job wrote it).</span>
+            <button type="button" onClick={loadDisk}>
+              Load it, dropping your edits
+            </button>
+          </div>
+        )}
+        {!archived && (
+          <PartButtons
+            part={part}
+            target={target}
+            dirty={dirty}
+            action={action}
+            setAction={setAction}
+            toggle={toggle}
+            canBuild={canBuild && !step}
+            save={save}
+            saveThenStart={saveThenStart}
+            start={start}
+            onEdit={() => setEditing(true)}
+            review={review}
+            stepPosts={step?.kind === "post"}
+          />
+        )}
+        {packetOpen && part.file && (
+          <Images
+            path={imagesPath("packets", part.file)}
+            readOnly={archived || fromIssue !== null}
+            note={
+              fromIssue !== null
+                ? `These images come from issue #${fromIssue}; add any there, as uploads are not taken for a draft of an issue.`
+                : ""
+            }
+            version={version}
+            onChanged={onSaved}
+            setError={setError}
+          />
+        )}
+        {part.file && text !== null && <Markdown text={text} className="draft" />}
+      </details>
       {part.file && text !== null && !archived && (
         <EditDialog
           open={editing}
@@ -922,14 +1013,91 @@ function PartPanel({
           onClose={() => setEditing(false)}
         />
       )}
-    </details>
+    </section>
   );
 }
 
 /**
- * A part's actions: Edit, Save, Check, Revise and Post on its draft, and Build
- * on its issue ("Build again…" once the part has a run, whatever its state and
- * with or without a PR, or an open PR: buildLabel).
+ * The top of an open part: its step (bundle-view.mjs partStep), the one thing
+ * to decide or do about it now, as a sentence with a detail line under it and
+ * the step's buttons. An open PR: "Review PR #n ↗" (opens it on GitHub, where
+ * it is merged) and "Build again…" for when it is wrong; a part to build or
+ * build again: its buildLabel (Build… or "Build again…"); one whose build
+ * waits on another to merge:
+ * "Build anyway…"; a draft: Post…. Build… and Post… open their forms here.
+ */
+function PartStep({
+  step,
+  part,
+  canBuild,
+  action,
+  toggle,
+  setAction,
+  start,
+  saveThenStart,
+  dirty,
+}) {
+  const label = step.kind === "wait" ? "Build anyway…" : buildLabel(part);
+  const button = (name, label, primary) => (
+    <button
+      type="button"
+      className={[primary && "primary", action === name && "active"].filter(Boolean).join(" ")}
+      onClick={() => toggle(name)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className={`part-step step-${step.kind}`}>
+      <p className="part-step-text">{step.text}</p>
+      {step.detail && <p className="muted small part-step-detail">{step.detail}</p>}
+      <div className="buttons part-step-buttons">
+        {step.kind === "pr" && part.pr && (
+          <a className="button primary" href={part.pr.url} target="_blank" rel="noreferrer">
+            Review PR #{part.pr.number} ↗
+          </a>
+        )}
+        {canBuild &&
+          step.kind !== "none" &&
+          step.kind !== "post" &&
+          button("build", label, step.kind === "build")}
+        {step.kind === "post" && button("post", "Post…", true)}
+      </div>
+      {action === "build" && (
+        <BuildForm
+          issue={part.issue}
+          run={part.run}
+          dirty={dirty}
+          onStart={(opts) =>
+            start({ command: "build", target: String(part.issue), opts }).then(
+              (job) => job && setAction(null),
+            )
+          }
+          onCancel={() => setAction(null)}
+        />
+      )}
+      {action === "post" && step.kind === "post" && (
+        <PostConfirm
+          part={part}
+          dirty={dirty}
+          onPost={(opts) =>
+            saveThenStart({ command: "post", target: part.path, opts }).then(
+              (job) => job && setAction(null),
+            )
+          }
+          onCancel={() => setAction(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A part's packet tools, under its step (PartStep), which holds Build… and
+ * Post…: Edit, Save, Check and Revise on its draft, then, on a posted draft,
+ * "Update issue…", which posts the draft to its issue again. With no step
+ * (the review screen, an archived bundle) Build… comes first here, when the
+ * part can be built (`canBuild`).
  */
 function PartButtons({
   part,
@@ -944,11 +1112,31 @@ function PartButtons({
   start,
   onEdit,
   review,
+  stepPosts,
 }) {
   const check = review ? "Check against code" : "Check";
+  const canPost = part.file && !review;
   return (
     <>
       <div className="buttons">
+        {canBuild && (
+          <button
+            type="button"
+            className={action === "build" ? "active" : ""}
+            onClick={() => toggle("build")}
+          >
+            {buildLabel(part)}
+          </button>
+        )}
+        {canPost && !part.issue && !stepPosts && (
+          <button
+            type="button"
+            className={action === "post" ? "active" : ""}
+            onClick={() => toggle("post")}
+          >
+            Post…
+          </button>
+        )}
         {part.file && (
           <>
             <button type="button" onClick={onEdit}>
@@ -972,24 +1160,15 @@ function PartButtons({
             >
               Revise…
             </button>
-            {!review && (
-              <button
-                type="button"
-                className={action === "post" ? "active" : ""}
-                onClick={() => toggle("post")}
-              >
-                Post…
-              </button>
-            )}
           </>
         )}
-        {canBuild && (
+        {canPost && part.issue != null && (
           <button
             type="button"
-            className={action === "build" ? "active" : ""}
-            onClick={() => toggle("build")}
+            className={action === "post" ? "active" : ""}
+            onClick={() => toggle("post")}
           >
-            {buildLabel(part)}
+            Update issue…
           </button>
         )}
       </div>
@@ -1004,7 +1183,7 @@ function PartButtons({
           onCancel={() => setAction(null)}
         />
       )}
-      {action === "post" && (
+      {action === "post" && !stepPosts && (
         <PostConfirm
           part={part}
           dirty={dirty}
@@ -1016,7 +1195,7 @@ function PartButtons({
           onCancel={() => setAction(null)}
         />
       )}
-      {action === "build" && (
+      {action === "build" && canBuild && (
         <BuildForm
           issue={part.issue}
           run={part.run}
@@ -1256,21 +1435,34 @@ export function SourceErrors({ sources, error, setError }) {
  * Drafting, Ready to Review, Ready to Build, Building, Ready to Merge), a top row
  * of the ideas, drafts and one-part bundles, and a row per bundle of two or
  * more parts once one is posted; merged bundles are on the Merged screen
- * instead, linked from the header. Clicking a card opens it in a side panel;
- * dragging an idea to Drafting or a posted part from Ready to Build to
+ * instead, linked from the header. Clicking a card, or a row's Open, opens its
+ * bundle's view in a modal over the board (BundleModal), at `#/bundles/<id>`
+ * (`openBundle`), so the modal has a link of its own and Back closes it; the open
+ * bundle's cards are highlighted. A part's card opens its part too
+ * (`#/bundles/<id>/part/<n>`, `openPart`), and opening or closing a part in
+ * the modal calls `onOpenPart`. Dragging an idea to Drafting or a posted part from Ready to Build to
  * Building, within its own
  * row, opens that step's confirm dialog (any other drop snaps back);
  * jobs start through `onStart`. "+ New idea" opens its form in a modal over
  * the board; the idea it adds shows on the board, which stays open.
- * A waiting job's "Answer n questions" (on its card or in the side panel),
- * and the header's "n waiting on you" (the job that has waited longest),
+ * A waiting job's "Answer n questions" (on its card), and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
  * list once it has answered or stopped a job. The header has "Bundles", "n
  * waiting on you" (when any job waits), "+ New idea", "Refresh from GitHub",
  * and links to the Merged and Archived screens.
  */
-export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
-  const { sources, error, setError, load, refresh } = useSources(jobsVersion);
+export function Work({
+  jobsVersion,
+  jobs,
+  onStart,
+  onJobsChanged,
+  openBundle,
+  openPart,
+  onOpenPart,
+  onBundleTitle,
+}) {
+  const data = useSources(jobsVersion);
+  const { sources, error, setError, load, refresh } = data;
   // Whether the "+ New idea" form is open, and why a new idea's draft did not start.
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
@@ -1278,7 +1470,6 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
   useEffect(() => {
     window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
   }, [collapsed]);
-  const [selected, setSelected] = useState(null);
   // The key of the card being dragged, and of the card dropped whose step's dialog is open.
   const [dragged, setDragged] = useState(null);
   const [dropped, setDropped] = useState(null);
@@ -1292,14 +1483,21 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
   const cards = [top, ...rows.map((r) => r.cells)].flatMap((cells) =>
     COLUMNS.flatMap((c) => cells[c].cards),
   );
-  const card = cards.find((c) => c.key === selected) ?? null;
+  // The open bundle's key, whatever names it in the address (ID, key or issue).
+  const selected = openBundle ? (findBundle(all, openBundle)?.key ?? null) : null;
   const droppedCard = cards.find((c) => c.key === dropped) ?? null;
   const drag = { dragged, onDrag: setDragged, onDrop: setDropped };
   const toggleRow = (key) =>
     setCollapsed(
       collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
     );
-  const select = (key) => setSelected(selected === key ? null : key);
+  const select = (card) => {
+    const open = card.bundle.id ?? card.bundle.key;
+    window.location.hash = routeHash({ screen: "bundles", open, part: card.part?.part });
+  };
+  const closeModal = () => {
+    window.location.hash = routeHash({ screen: "bundles" });
+  };
   const topCount = COLUMNS.reduce((n, c) => n + top[c].cards.length, 0);
   const longest = firstWaiting(jobs ?? []);
   const answerJob = (jobs ?? []).find((j) => j.id === answering);
@@ -1390,7 +1588,10 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
                     {row.parts} parts · {row.merged} merged · ${row.cost.toFixed(2)}
                   </span>
                   {row.waiting && <span className="waiting-tag">waiting on you</span>}
-                  <a className="small" href={routeHash({ screen: "bundle", key: row.key })}>
+                  <a
+                    className="small"
+                    href={routeHash({ screen: "bundles", open: row.bundle.id ?? row.key })}
+                  >
                     Open
                   </a>
                 </div>
@@ -1407,21 +1608,21 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
             );
           })}
         </div>
-        {/* The side panel is always there, so the board's width does not change. */}
-        {card ? (
-          <CardPanel
-            key={card.key}
-            card={card}
-            cards={cards}
-            jobs={jobs ?? []}
-            onStart={onStart}
-            onAnswer={setAnswering}
-            onClose={() => setSelected(null)}
-          />
-        ) : (
-          <EmptyPanel />
-        )}
       </div>
+      {openBundle && (
+        <BundleModal
+          key={`bundle:${openBundle}`}
+          bundleKey={openBundle}
+          onStart={onStart}
+          onTitle={onBundleTitle}
+          jobsVersion={jobsVersion}
+          onClose={closeModal}
+          data={data}
+          jobs={jobs ?? []}
+          openPart={openPart}
+          onOpenPart={onOpenPart}
+        />
+      )}
       {droppedCard && (
         <StepDialog
           key={`step:${droppedCard.key}`}
@@ -1468,7 +1669,9 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
  * `onDrop` with the card's key, which opens the step's confirm dialog, and
  * moves nothing: the card's column follows from the board's data, so it
  * moves with the board's next reload once the job starts. Dragging is by
- * mouse only; the side panel's button is the keyboard path.
+ * mouse only; the bundle modal's actions are the keyboard path. A card is
+ * `selected` (highlighted) while its bundle's modal is open; clicking one
+ * calls `onSelect` with the card.
  */
 function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDrop }) {
   const [over, setOver] = useState(null);
@@ -1505,8 +1708,8 @@ function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDr
             <BoardCard
               key={card.key}
               card={card}
-              selected={selected === card.key}
-              onSelect={() => onSelect(card.key)}
+              selected={selected === card.bundle.key}
+              onSelect={() => onSelect(card)}
               onAnswer={onAnswer}
               onDrag={onDrag}
             />
@@ -1571,31 +1774,6 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
       </button>
     </div>
   );
-}
-
-/**
- * What a card is doing: its running or waiting job (a link to the job
- * screen, "… is waiting for you"), else its latest run's state, reasons and
- * cost with its PR, else its PR, else nothing.
- */
-function CardStatus({ card }) {
-  const live = card.jobs.find((j) => j.state !== "done");
-  if (live)
-    return (
-      <p>
-        <a href={routeHash({ screen: "job", id: live.id })}>
-          {live.command} {live.state === "waiting" ? "is waiting for you" : "is running"}
-        </a>
-      </p>
-    );
-  const part = card.part;
-  if (part?.run || part?.pr)
-    return (
-      <p>
-        <RunCell run={part.run} pr={part.pr} />
-      </p>
-    );
-  return <p className="muted">Nothing is running.</p>;
 }
 
 /**
@@ -1731,8 +1909,7 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
  * refused, with "Build #n instead", which shows the build of #n: through its
  * card among `cards` when one is on the board, so it is refused in turn when
  * it is blocked too. Built from the card and the job list alone, so it can
- * open from anywhere a card is: the side panel's step button (focus returns
- * to it on close) or a drop. A drop moves nothing: "Cancel, put it back"
+ * open from a drop on the board. A drop moves nothing: "Cancel, put it back"
  * leaves the card where it was, and a blocked part dropped on Building gets
  * the refusal and stays in Ready to Build.
  */
@@ -1765,116 +1942,6 @@ function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
         </form>
       )}
     </dialog>
-  );
-}
-
-/** The side panel with no card selected: only a prompt to select one. */
-function EmptyPanel() {
-  return (
-    <aside className="card-panel">
-      <p className="muted">Select a card to see its summary.</p>
-    </aside>
-  );
-}
-
-/**
- * The side panel for the selected card: where it is (cardPlace) with its
- * bundle's title linking to the bundle's view, "blocked by #n (still open)"
- * for a blocked part, what is happening (CardStatus), its next step as a
- * button opening the step's confirm dialog (or "Answer n questions", opening
- * the answer drawer on the waiting job), and its jobs, each linking to its
- * view. The step is "Draft…" on an idea, "Post…" on a one-part draft or on one
- * part of a split in Ready to Review (posting that part alone), "Review…" (a
- * link to the bundle's view) on a split none of whose parts is posted, and
- * "Build…" on a part in Ready to Build, or "Build again…" as a rebuild on a
- * part whose run ended with no merged PR and on a card in Ready to Merge (see
- * nextAction and stepLabel); a card in Drafting has none. On a Ready to Merge
- * card "View PR" sits beside it and opens the part's PR on GitHub. A blocked part's
- * button stays enabled, so its dialog's refusal can be reached. Its Close, or
- * clicking the selected card again, clears the selection, bringing back the
- * empty panel's prompt.
- */
-function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef(null);
-  const next = nextAction(card);
-  const { bundle } = card;
-  const plan = stepPlan(card, jobs);
-  // A finished split with nothing posted is reviewed in its bundle's view, not posted from here.
-  const review = plan?.command === "post" && reviewing(bundle);
-  const label = plan && !review ? stepLabel(card, plan.command) : null;
-  const url = prUrl(card);
-  const shut = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
-  return (
-    <aside className="card-panel">
-      <div className="heading">
-        <h3>{cardTitle(card)}</h3>
-        <button type="button" className="link small" onClick={onClose}>
-          Close
-        </button>
-      </div>
-      <p className="muted">
-        {cardPlace(card)} ·{" "}
-        <a href={routeHash({ screen: "bundle", key: bundle.key })}>{bundleTitle(bundle)}</a>
-      </p>
-      {card.blockedBy.length > 0 && (
-        <p className="blocked-note">{blockedText(card)} (still open)</p>
-      )}
-      <CardStatus card={card} />
-      {next?.action === "answer" && (
-        <div className="buttons">
-          <button type="button" className="primary" onClick={() => onAnswer(next.job.id)}>
-            {answerLabel(next.job)}
-          </button>
-        </div>
-      )}
-      {review && (
-        <div className="buttons">
-          <a className="button primary" href={routeHash({ screen: "bundle", key: bundle.key })}>
-            Review…
-          </a>
-        </div>
-      )}
-      {label && (
-        <div className="buttons">
-          <button
-            type="button"
-            ref={button}
-            className={open ? "primary active" : "primary"}
-            aria-haspopup="dialog"
-            onClick={() => setOpen(true)}
-          >
-            {label}
-          </button>
-          {url && (
-            <a className="button" href={url} target="_blank" rel="noreferrer">
-              View PR
-            </a>
-          )}
-        </div>
-      )}
-      {open && (
-        <StepDialog card={card} cards={cards} jobs={jobs} onStart={onStart} onClose={shut} />
-      )}
-      <h4>Jobs</h4>
-      {card.jobs.length ? (
-        <ul className="card-jobs">
-          {card.jobs.map((job) => (
-            <li key={job.id}>
-              <a href={routeHash({ screen: "job", id: job.id })}>
-                {job.command} {job.target.split("/").pop()}
-              </a>{" "}
-              <span className="muted small">{job.state}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted small">None.</p>
-      )}
-    </aside>
   );
 }
 
@@ -2056,20 +2123,169 @@ function useIdeaEditor(idea, setError, onSaved) {
 
 /**
  * One bundle's view, at `#/bundle/<key>`: just that bundle, with nothing of
- * the list. `bundleKey` is a bundle's ID or key, a draft file or an issue
- * number (a job's ref); it opens whatever its stage, archived too. It shows
- * the idea's title and stage, a link back to Bundles, "Refresh from GitHub",
- * `created <date time>` and `updated <date time>` (each left out when not
- * known), its bundle ID, the idea's text (or its issue's title and link), the
- * archive controls, the bundle's actions, and each part (or the review
- * screen). An archived bundle's idea is read-only, with no "Edit…", and it
- * has no actions. `onTitle` is called with the bundle's title once it is
- * loaded (the key if no bundle has it), for the page title.
+ * the list (BundleBody says what it shows). `bundleKey` is a bundle's ID or
+ * key, a draft file or an issue number (a job's ref); it opens whatever its
+ * stage, archived too. It loads its own sources; BundleModal shows BundleBody
+ * with the board's instead.
  */
-export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
-  const { sources, error, setError, load, refresh } = useSources(jobsVersion);
+export function BundleView(props) {
+  const data = useSources(props.jobsVersion);
+  return <BundleBody {...props} data={data} />;
+}
+
+/**
+ * The "⋯" menu: a button opening a short list of `items` ({ label, onClick });
+ * choosing one, Escape (which then does not close the modal around it) or a
+ * click outside closes it.
+ */
+function MoreMenu({ items }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false);
+    };
+    // Captured first, so Escape closes the menu and not the modal around it.
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  if (!items.length) return null;
+  return (
+    <div className="more-menu" ref={ref}>
+      <button
+        type="button"
+        aria-label="More actions"
+        aria-expanded={open}
+        title="More actions"
+        onClick={() => setOpen(!open)}
+      >
+        ⋯
+      </button>
+      {open && (
+        <ul className="more-popover">
+          {items.map((item) => (
+            <li key={item.label}>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  item.onClick();
+                }}
+              >
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A bundle ID shortened (shortId), which copies the whole ID when clicked;
+ * its title is the whole ID.
+ */
+function CopyId({ id }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="link copy-id"
+      title={`${id} (click to copy)`}
+      onClick={() =>
+        navigator.clipboard
+          ?.writeText(id)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          })
+          .catch(() => {})
+      }
+    >
+      <code className="copy-id-code">{shortId(id)}</code>
+      {copied && " copied"}
+    </button>
+  );
+}
+
+/**
+ * The stage strip under a bundle's summary: the board's columns, then Merged
+ * (stageCounts), each with how many of its parts are there; the stages with
+ * any are highlighted.
+ */
+function StageStrip({ stages }) {
+  return (
+    <ol className="stage-strip">
+      {stages.map((s) => (
+        <li key={s.stage} className={s.count ? "stage here" : "stage"}>
+          {s.title}
+          {s.count > 0 && <span className="stage-count">{s.count}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * A bundle's view (see BundleView) from `data`, what useSources gives, and
+ * `jobs`, the job list. From the top:
+ *
+ * - its title and stage, with "⋯" (MoreMenu: Refresh from GitHub, Draft
+ *   again… when it has a draft and an idea to draft from, and Archive (not
+ *   planned)… when it can be archived) and, given `onClose` (in BundleModal),
+ *   Close; on its own page a link back to Bundles above;
+ * - one small line: `created <date time>`, `updated <date time>` (each left
+ *   out when not known) and its bundle ID shortened, which copies the ID;
+ * - its summary (bundleSummary): how many parts, their issues, their
+ *   statuses and the next step, such as "2 parts · #164, #165 · both posted ·
+ *   next: Build #164";
+ * - the stage strip (StageStrip);
+ * - Unarchive with when it was archived (an archived bundle), or the archive
+ *   confirm once chosen from "⋯", and the bundle's actions (BundleActions:
+ *   Draft…, an issue's Check and Build…, and Draft again's form once chosen
+ *   from "⋯");
+ * - each part (PartPanel), or the review screen of a split with nothing
+ *   posted (Review);
+ * - its idea, in a box closed at first once the bundle has parts: a local
+ *   idea's file and text rendered as Markdown, with Edit… and its images, or
+ *   an issue's title and link.
+ *
+ * An archived bundle's idea is read-only, with no "Edit…", and it has no
+ * actions. `openPart` is the part open from the address (#/…/part/<n>), which
+ * opens and scrolls into view; opening or closing a part calls `onOpenPart`
+ * with its number, or null, to put it in the address. `onTitle` is called
+ * with the bundle's title once it is loaded (the key if no bundle has it),
+ * for the page title.
+ */
+function BundleBody({
+  bundleKey,
+  onStart,
+  onTitle,
+  jobsVersion,
+  onClose,
+  data,
+  jobs = [],
+  openPart = null,
+  onOpenPart,
+}) {
+  const { sources, error, setError, load, refresh } = data;
   // The bundle's parts with unsaved edits, for Draft again's warning.
   const [dirtyParts, setDirtyParts] = useState(() => new Set());
+  // The bundle action open ("draft", "again" or "build"), and whether the archive confirm is.
+  const [action, setAction] = useState(null);
+  const [archiving, setArchiving] = useState(false);
   const markDirty = useCallback(
     (id, isDirty) =>
       setDirtyParts((prev) => {
@@ -2083,30 +2299,69 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
   );
 
   const start = (spec) => onStart(spec).catch((e) => setError(e.message));
-  const current = sources ? findBundle(bundles(sources), bundleKey) : undefined;
+  const all = sources ? bundles(sources) : [];
+  const current = sources ? findBundle(all, bundleKey) : undefined;
   const title = current ? bundleTitle(current) : bundleKey;
   const ideaEditor = useIdeaEditor(current?.idea ?? null, setError, load);
   useEffect(() => {
     if (sources) onTitle?.(title);
   }, [sources, title, onTitle]);
-  const back = (
+  const back = onClose ? null : (
     <a className="small" href={routeHash({ screen: "bundles" })}>
       ← Bundles
     </a>
   );
 
+  const own = current ? jobs.filter((j) => j.ref && findBundle(all, j.ref) === current) : [];
+  const drafting = isDrafting(own);
+  const open = new Set(Object.keys(sources?.ideas.issueTimes ?? {}).map(Number));
+  const archived = current?.stage === "archived";
+  const canDraftAgain =
+    current && !archived && current.parts.some((p) => p.file) && Boolean(draftSource(current));
+  const canArchive = current && !current.archived && archiveTargetOf(current) !== null;
+  const menu = [
+    { label: "Refresh from GitHub", onClick: refresh },
+    canDraftAgain && { label: "Draft again…", onClick: () => setAction("again") },
+    canArchive && { label: "Archive (not planned)…", onClick: () => setArchiving(true) },
+  ].filter(Boolean);
+  const onPartOpen = (n, isOpen) => {
+    if (isOpen) onOpenPart?.(n);
+    else if (openPart === n) onOpenPart?.(null);
+  };
+  const local = current?.idea?.kind === "local" ? current.idea : null;
+
   return (
     <section className="bundle-view">
-      <p>{back}</p>
+      {back && <p>{back}</p>}
       <div className="heading">
         <h2>
-          {current ? bundleTitle(current) : bundleKey}
+          {title}
           {current && <span className="muted"> · {current.stage}</span>}
         </h2>
-        <button type="button" onClick={refresh}>
-          Refresh from GitHub
-        </button>
+        <div className="buttons">
+          <MoreMenu items={menu} />
+          {onClose && (
+            <button type="button" onClick={onClose}>
+              Close
+            </button>
+          )}
+        </div>
       </div>
+      {current && (
+        <p className="muted small bundle-meta">
+          {current.created != null && <span>created {dateTime(current.created)}</span>}
+          {current.updated != null && <span>updated {dateTime(current.updated)}</span>}
+          {current.id && (
+            <span>
+              bundle <CopyId id={current.id} />
+            </span>
+          )}
+        </p>
+      )}
+      {current && (
+        <p className="bundle-summary">{bundleSummary(current, own, jobs, open).join(" · ")}</p>
+      )}
+      {current && <StageStrip stages={stageCounts(current, own, jobs)} />}
       <SourceErrors sources={sources} error={error} setError={setError} />
       {!sources && !error && <p className="muted">Loading…</p>}
       {sources && !current && (
@@ -2114,77 +2369,21 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
           No bundle is named {bundleKey}. {back}
         </p>
       )}
-      {current && (current.created != null || current.updated != null) && (
-        <p className="muted small bundle-times">
-          {[
-            current.created != null && `created ${dateTime(current.created)}`,
-            current.updated != null && `updated ${dateTime(current.updated)}`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
       {current && (
         <div className="work-item">
-          {current.id && (
-            <p className="muted">
-              bundle <code>{current.id}</code>
-            </p>
-          )}
-          {current.idea?.kind === "local" && (
-            <>
-              <p className="muted">{current.idea.path}</p>
-              {current.stage === "archived" ? (
-                <pre className="prose">{current.idea.text}</pre>
-              ) : (
-                <>
-                  <pre className="prose">{ideaEditor.text ?? current.idea.text}</pre>
-                  <div className="buttons">
-                    <button type="button" onClick={() => ideaEditor.setEditing(true)}>
-                      Edit…
-                    </button>
-                    {ideaEditor.dirty && (
-                      <>
-                        <span className="badge unsaved">unsaved</span>
-                        <button type="button" className="primary" onClick={ideaEditor.save}>
-                          Save
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  <EditDialog
-                    open={ideaEditor.editing}
-                    title={`Idea: ${current.idea.title || current.idea.file}`}
-                    text={ideaEditor.text ?? ""}
-                    setText={ideaEditor.setText}
-                    dirty={ideaEditor.dirty}
-                    onSave={async () => {
-                      if (await ideaEditor.save()) ideaEditor.setEditing(false);
-                    }}
-                    onRevert={() => ideaEditor.setText(ideaEditor.saved)}
-                    onClose={() => ideaEditor.setEditing(false)}
-                  />
-                </>
-              )}
-              <Images
-                path={imagesPath("ideas", current.idea.file)}
-                readOnly={current.stage === "archived"}
-                version={jobsVersion}
-                onChanged={load}
-                setError={setError}
-              />
-            </>
-          )}
-          {current.idea?.kind === "issue" && (
-            <p>
-              <IdeaCell idea={current.idea} />
-            </p>
-          )}
-          <ArchiveControls bundle={current} onDone={load} setError={setError} />
-          {current.stage !== "archived" && (
+          <ArchiveControls
+            bundle={current}
+            asking={archiving}
+            setAsking={setArchiving}
+            onDone={load}
+            setError={setError}
+          />
+          {!archived && (
             <BundleActions
               key={`actions:${current.key}`}
               bundle={current}
+              action={action}
+              setAction={setAction}
               start={start}
               dirty={dirtyParts.size > 0}
               ideaDirty={ideaEditor.dirty}
@@ -2207,16 +2406,130 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
                 key={part.file ?? part.run?.dir}
                 part={part}
                 bundle={current}
+                jobs={jobs}
+                drafting={drafting}
+                openIssues={open}
                 start={start}
                 onDirty={markDirty}
                 onSaved={load}
                 setError={setError}
                 version={jobsVersion}
+                openFromAddress={openPart === part.part}
+                onOpenChange={(isOpen) => onPartOpen(part.part, isOpen)}
               />
             ))
+          )}
+          {current.idea && (
+            <details className="idea-section" open={!current.parts.length || undefined}>
+              <summary className="idea-summary">
+                Idea
+                {local && <span className="muted small"> · {local.path}</span>}
+              </summary>
+              {local &&
+                (archived ? (
+                  <Markdown text={local.text} className="idea-text" />
+                ) : (
+                  <>
+                    <Markdown text={ideaEditor.text ?? local.text} className="idea-text" />
+                    <div className="buttons">
+                      <button type="button" onClick={() => ideaEditor.setEditing(true)}>
+                        Edit…
+                      </button>
+                      {ideaEditor.dirty && (
+                        <>
+                          <span className="badge unsaved">unsaved</span>
+                          <button type="button" className="primary" onClick={ideaEditor.save}>
+                            Save
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <EditDialog
+                      open={ideaEditor.editing}
+                      title={`Idea: ${local.title || local.file}`}
+                      text={ideaEditor.text ?? ""}
+                      setText={ideaEditor.setText}
+                      dirty={ideaEditor.dirty}
+                      onSave={async () => {
+                        if (await ideaEditor.save()) ideaEditor.setEditing(false);
+                      }}
+                      onRevert={() => ideaEditor.setText(ideaEditor.saved)}
+                      onClose={() => ideaEditor.setEditing(false)}
+                    />
+                  </>
+                ))}
+              {local && (
+                <Images
+                  path={imagesPath("ideas", local.file)}
+                  readOnly={archived}
+                  version={jobsVersion}
+                  onChanged={load}
+                  setError={setError}
+                />
+              )}
+              {current.idea.kind === "issue" && (
+                <p>
+                  <IdeaCell idea={current.idea} />
+                </p>
+              )}
+            </details>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * A bundle's view (BundleBody) in a modal over the Bundles board, open while
+ * the address is `#/bundles/<id>`. It shows the board's `data` (useSources),
+ * so it opens with the bundle already loaded, and it has a fixed height, so
+ * it does not jump as its images and drafts load. Close, Escape or a click on the backdrop
+ * calls `onClose`, which moves the address back to `#/bundles`; the modal
+ * stays open until the address changes, so leaving a draft with unsaved
+ * edits asks first (App.jsx) and stays put if you cancel.
+ */
+function BundleModal({
+  bundleKey,
+  onStart,
+  onTitle,
+  jobsVersion,
+  onClose,
+  data,
+  jobs,
+  openPart,
+  onOpenPart,
+}) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const d = dialog.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the backdrop click has Escape as its keyboard path
+    <dialog
+      ref={dialog}
+      className="bundle-dialog"
+      aria-label="Bundle"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialog.current) onClose();
+      }}
+    >
+      <BundleBody
+        bundleKey={bundleKey}
+        onStart={onStart}
+        onTitle={onTitle}
+        jobsVersion={jobsVersion}
+        onClose={onClose}
+        data={data}
+        jobs={jobs}
+        openPart={openPart}
+        onOpenPart={onOpenPart}
+      />
+    </dialog>
   );
 }

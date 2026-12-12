@@ -64,7 +64,8 @@ export function App() {
   const serverId = useRef(null);
   // The repository's name from the server (GitHub's owner/name, or the checkout directory's).
   const [repo, setRepo] = useState(null);
-  // The open bundle's title, from BundleView, for the page title, with the key it is for.
+  // The open bundle's title (its own view, or its modal over Bundles), from
+  // BundleView, for the page title, with the key it is for.
   const [bundleTitle, setBundleTitle] = useState({ key: null, title: "" });
   // Whether the Jobs dropdown is open; Escape or a click outside it closes it.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -171,21 +172,34 @@ export function App() {
 
   const list = jobs ?? [];
   const waiting = list.filter((j) => j.state === "waiting").length;
-  const bundleKey = view?.screen === "bundle" ? view.key : null;
+  const bundleKey =
+    view?.screen === "bundle" ? view.key : view?.screen === "bundles" ? (view.open ?? null) : null;
   const onBundleTitle = useCallback(
     (title) => setBundleTitle({ key: bundleKey, title }),
     [bundleKey],
   );
+  // Opening or closing a part in a bundle's view (or modal) puts it in the
+  // address without a history entry of its own, so Back leaves the bundle.
+  const onOpenPart = useCallback(
+    (part) => {
+      if (view?.screen !== "bundle" && !(view?.screen === "bundles" && view.open)) return;
+      const next = { ...view };
+      if (part) next.part = part;
+      else delete next.part;
+      navigate(next, { replace: true });
+    },
+    [view, navigate],
+  );
   const shownJob = view?.screen === "job" ? list.find((j) => j.id === view.id) : undefined;
   // The page title's screen name (title.mjs): a job's command line while it is
-  // in the list, a bundle's title once BundleView has it (its key until then).
+  // in the list, a bundle's title once BundleView has it (its key until then),
+  // also while its modal is open over Bundles.
   let screen = "";
-  if (view?.screen === "bundles") screen = "Bundles";
+  if (bundleKey) screen = (bundleTitle.key === bundleKey && bundleTitle.title) || bundleKey;
+  else if (view?.screen === "bundles") screen = "Bundles";
   else if (view?.screen === "merged") screen = "Merged";
   else if (view?.screen === "archived") screen = "Archived";
   else if (view?.screen === "job") screen = shownJob ? jobLabel(shownJob) : `job ${view.id}`;
-  else if (view?.screen === "bundle")
-    screen = (bundleTitle.key === view.key && bundleTitle.title) || view.key;
   useEffect(() => {
     document.title = pageTitle({ screen, repo, waiting });
   }, [screen, repo, waiting]);
@@ -323,7 +337,16 @@ export function App() {
           />
         )}
         {view?.screen === "bundles" && (
-          <Work jobsVersion={jobsVersion} jobs={list} onStart={startJob} onJobsChanged={refresh} />
+          <Work
+            jobsVersion={jobsVersion}
+            jobs={list}
+            onStart={startJob}
+            onJobsChanged={refresh}
+            openBundle={view.open ?? null}
+            openPart={view.part ?? null}
+            onOpenPart={onOpenPart}
+            onBundleTitle={onBundleTitle}
+          />
         )}
         {view?.screen === "merged" && <Merged jobsVersion={jobsVersion} />}
         {view?.screen === "archived" && <Archived jobsVersion={jobsVersion} />}
@@ -331,6 +354,9 @@ export function App() {
           <BundleView
             key={view.key}
             bundleKey={view.key}
+            openPart={view.part ?? null}
+            onOpenPart={onOpenPart}
+            jobs={list}
             onTitle={onBundleTitle}
             onStart={startJob}
             jobsVersion={jobsVersion}

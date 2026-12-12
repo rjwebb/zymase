@@ -1,11 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { postAnswers, questionOptions, recentSteps, stopJob, withOption } from "./answer.mjs";
-import { eventsUrl } from "./api.mjs";
+import {
+  postAnswers,
+  questionOptions,
+  recentSteps,
+  splitReason,
+  stopJob,
+  withOption,
+} from "./answer.mjs";
+import { api, eventsUrl } from "./api.mjs";
 import { bundleTitle } from "./board.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { displayItems } from "./events.mjs";
 import { Confirm } from "./JobView.jsx";
 import { duration } from "./jobs.mjs";
+import { Markdown } from "./Markdown.jsx";
 
 /** How many of the job's prose and tool items "What Claude has done so far" shows. */
 const RECENT = 10;
@@ -112,6 +120,52 @@ function DrawerQuestions({ id, questions, onAnswered, setError }) {
   );
 }
 
+/**
+ * One part of a split being asked about: "Part n of m: <title>", which opens
+ * to its draft rendered as Markdown, read from its file when first opened.
+ */
+function SplitPart({ part }) {
+  const [text, setText] = useState(null);
+  const [error, setError] = useState("");
+  const load = (e) => {
+    if (!e.currentTarget.open || text !== null) return;
+    api(`/api/packets/${encodeURIComponent(part.file)}`)
+      .then((draft) => setText(draft.text))
+      .catch((err) => setError(err.message));
+  };
+  return (
+    <details className="split-part" onToggle={load}>
+      <summary className="split-part-title">
+        Part {part.part} of {part.of}: {part.title || part.file}
+      </summary>
+      {error ? (
+        <p className="muted small">{error}</p>
+      ) : text === null ? (
+        <p className="muted small">Loading…</p>
+      ) : (
+        <Markdown text={text} className="draft" />
+      )}
+    </details>
+  );
+}
+
+/**
+ * The split a draft or revise asks to keep ("keep the n packets?"): the
+ * session's reason for it (splitReason) and each part (SplitPart), so the
+ * answer can be given without leaving the board. The parts are the bundle's
+ * drafts, written before the question is asked.
+ */
+function SplitSummary({ parts, reason }) {
+  return (
+    <section className="split-summary">
+      {reason && <p className="split-reason">{reason}</p>}
+      {parts.map((part) => (
+        <SplitPart key={part.file} part={part} />
+      ))}
+    </section>
+  );
+}
+
 /** One of the job's recent steps: its prose, or a tool call's line. */
 function Step({ item }) {
   if (item.kind === "text") return <p className="prose step-prose">{item.text}</p>;
@@ -129,7 +183,9 @@ function Step({ item }) {
  * `title` and `card` say which job it is (answer.mjs's drawerTitle; `card` is
  * its card, or a stand-in with its bundle and no part, or null), and `place`
  * is the card's cardPlace() (part and issue); the header also has the bundle,
- * how long it has waited (`waitingSince`) and its cost so far. "What Claude
+ * how long it has waited (`waitingSince`) and its cost so far. A draft's or
+ * revise's "keep the n packets?" shows the split above its Yes and No
+ * (SplitSummary): the reason and each part, opening to its draft. "What Claude
  * has done so far", collapsed at first, lists the job's last RECENT prose and
  * tool steps. Send answers and continue, a confirm's Yes or No, and Stop job
  * (after a second click: "Stop it", or "Stop it (the worktree stays)" for a
@@ -155,6 +211,11 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
         setConfirmStop(false);
       });
   const pending = job?.state === "waiting" ? job.pending : null;
+  // A split to keep: the bundle's drafted parts, when the confirm is draft's or revise's.
+  const splitParts =
+    pending?.kind === "confirm" && (job.command === "draft" || job.command === "revise")
+      ? (card?.bundle.parts ?? []).filter((p) => p.file)
+      : [];
   return (
     <aside
       className="answer-drawer"
@@ -192,6 +253,7 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
           setError={setError}
         />
       )}
+      {splitParts.length > 1 && <SplitSummary parts={splitParts} reason={splitReason(items)} />}
       {pending?.kind === "confirm" && (
         <Confirm
           key={pending.question}
