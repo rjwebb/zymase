@@ -17,6 +17,33 @@
   asks to keep ("keep the n packets?"): the session's reason for it and each
   part's title, opening to its draft rendered as Markdown, above Yes and No.
 
+- A bundle's view (its modal and its own page) is reordered around its
+  parts. Under the title: one small line with the created and updated times
+  and the bundle ID shortened (click to copy); a summary such as "2 parts ·
+  #164, #165 · both posted · next: Build #164"; and a stage strip of the
+  board's columns and Merged, with how many parts are at each. Then the
+  parts, then the idea in a box that starts closed once the bundle has parts.
+  "Refresh from GitHub", "Draft again…" and "Archive (not planned)…" moved
+  into a "⋯" menu by the title.
+- A part in a bundle's view no longer folds: its head is its title and,
+  under it, part n of m, its issue, its status (draft, posted, building, PR
+  open, merged…), what it waits on ("waits on part 1 (#164)") and lint.
+  "lint ok" replaces the bare ✓.
+- A part leads with what to decide or do now, in a sentence with its
+  buttons: "PR #166 is ready: review it and merge it on GitHub." with the
+  run's reasons and cost, "Review PR #166 ↗" and Rebuild…; "#165 is posted
+  and ready to build." with Build…; "Build #165 once part 1 (#164) is
+  merged." with "Build anyway…"; a closed PR or a run with no PR with
+  Rebuild…; a draft with Post…. Under it, the packet (its file, issue, run
+  and PR times, Edit, Check, Revise, "Update issue…", images and draft text)
+  is folded once the part is posted, and open on a draft not posted yet.
+- "Add images" is a small "+ Add image" link, its note now its tooltip, and
+  drafts and the idea take the bundle modal's full width.
+- A bundle's address can name an open part: `#/bundles/<id>/part/<n>` (and
+  `#/bundle/<id>/part/<n>`) opens that part's packet and scrolls to it.
+  Clicking a part's card on the board does the same, and opening or closing a
+  packet updates the address without adding to the history.
+
 ## 0.3.0
 
 - A root CLAUDE.md, read by `zymase draft` and `zymase build` sessions in this

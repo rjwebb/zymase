@@ -24,6 +24,15 @@ describe("parseRoute and routeHash", () => {
     expect(routeHash({ screen: "bundles", open: "5" })).toBe("#/bundles/5");
   });
 
+  it("reads and writes a bundle's open part", () => {
+    expect(parseRoute("#/bundles/5/part/2")).toEqual({ screen: "bundles", open: "5", part: 2 });
+    expect(parseRoute("#/bundle/5/part/2")).toEqual({ screen: "bundle", key: "5", part: 2 });
+    expect(routeHash({ screen: "bundles", open: "a/b", part: 3 })).toBe("#/bundles/a%2Fb/part/3");
+    expect(routeHash({ screen: "bundle", key: "5", part: 1 })).toBe("#/bundle/5/part/1");
+    expect(parseRoute("#/merged/part/2")).toBeNull();
+    expect(parseRoute("#/bundles/5/part/0")).toBeNull();
+  });
+
   it("reads the old Work links as the Bundles list and the bundle's modal", () => {
     expect(parseRoute("#/work")).toEqual({ screen: "bundles" });
     expect(parseRoute("#/work/5")).toEqual({ screen: "bundles", open: "5" });
@@ -55,6 +64,8 @@ describe("parseRoute and routeHash", () => {
     for (const view of [
       { screen: "bundles" },
       { screen: "bundles", open: "a key/with ?odd# chars" },
+      { screen: "bundles", open: "a key/part/2", part: 4 },
+      { screen: "bundle", key: "5", part: 2 },
       { screen: "merged" },
       { screen: "archived" },
       { screen: "bundle", key: "5" },

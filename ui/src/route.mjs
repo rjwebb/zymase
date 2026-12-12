@@ -12,6 +12,8 @@
  *   #/archived            the Archived list: every archived bundle
  *   #/bundle/<id>         one bundle's view, by its bundle ID (or, for a
  *                         bundle with none, its key)
+ *   #/bundles/<id>/part/<n>, #/bundle/<id>/part/<n>
+ *                         the same, with its part n open
  *   #/job/<id>            one job
  *
  * The list was called Work, so the old #/work opens the list and
@@ -24,10 +26,10 @@
  */
 
 /**
- * @typedef {{ screen: "bundles", open?: string }
+ * @typedef {{ screen: "bundles", open?: string, part?: number }
  *   | { screen: "merged" }
  *   | { screen: "archived" }
- *   | { screen: "bundle", key: string }
+ *   | { screen: "bundle", key: string, part?: number }
  *   | { screen: "job", id: string }} View
  */
 
@@ -38,13 +40,18 @@
  */
 export function parseRoute(hash) {
   const [pathPart] = hash.replace(/^#/, "").split("?");
-  const [, screen, rest] = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart) ?? [];
+  const [, screen, whole] = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart) ?? [];
+  // A bundle's address may end in /part/<n>; its key is escaped, so a / in it is %2F.
+  const ofBundle = screen === "bundles" || screen === "work" || screen === "bundle";
+  const [, rest, partText] = (ofBundle && /^(.+?)\/part\/(\d+)$/.exec(whole ?? "")) || ["", whole];
   const arg = rest ? safeDecode(rest) : undefined;
+  if (partText && !Number(partText)) return null;
+  const part = partText ? { part: Number(partText) } : {};
   if (screen === "bundles" || screen === "work")
-    return arg ? { screen: "bundles", open: arg } : { screen: "bundles" };
+    return arg ? { screen: "bundles", open: arg, ...part } : { screen: "bundles" };
   if (screen === "merged" && !arg) return { screen: "merged" };
   if (screen === "archived" && !arg) return { screen: "archived" };
-  if (screen === "bundle" && arg) return { screen: "bundle", key: arg };
+  if (screen === "bundle" && arg) return { screen: "bundle", key: arg, ...part };
   if (screen === "job" && arg) return { screen: "job", id: arg };
   return null;
 }
@@ -57,8 +64,9 @@ export function routeHash(view) {
   if (view.screen === "job") return `#/job/${encodeURIComponent(view.id)}`;
   if (view.screen === "merged") return "#/merged";
   if (view.screen === "archived") return "#/archived";
-  if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}`;
-  if (view.open) return `#/bundles/${encodeURIComponent(view.open)}`;
+  const part = "part" in view && view.part ? `/part/${view.part}` : "";
+  if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}${part}`;
+  if (view.open) return `#/bundles/${encodeURIComponent(view.open)}${part}`;
   return "#/bundles";
 }
 

@@ -178,6 +178,18 @@ export function App() {
     (title) => setBundleTitle({ key: bundleKey, title }),
     [bundleKey],
   );
+  // Opening or closing a part in a bundle's view (or modal) puts it in the
+  // address without a history entry of its own, so Back leaves the bundle.
+  const onOpenPart = useCallback(
+    (part) => {
+      if (view?.screen !== "bundle" && !(view?.screen === "bundles" && view.open)) return;
+      const next = { ...view };
+      if (part) next.part = part;
+      else delete next.part;
+      navigate(next, { replace: true });
+    },
+    [view, navigate],
+  );
   const shownJob = view?.screen === "job" ? list.find((j) => j.id === view.id) : undefined;
   // The page title's screen name (title.mjs): a job's command line while it is
   // in the list, a bundle's title once BundleView has it (its key until then),
@@ -331,6 +343,8 @@ export function App() {
             onStart={startJob}
             onJobsChanged={refresh}
             openBundle={view.open ?? null}
+            openPart={view.part ?? null}
+            onOpenPart={onOpenPart}
             onBundleTitle={onBundleTitle}
           />
         )}
@@ -340,6 +354,9 @@ export function App() {
           <BundleView
             key={view.key}
             bundleKey={view.key}
+            openPart={view.part ?? null}
+            onOpenPart={onOpenPart}
+            jobs={list}
             onTitle={onBundleTitle}
             onStart={startJob}
             jobsVersion={jobsVersion}

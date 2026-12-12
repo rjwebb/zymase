@@ -1,0 +1,251 @@
+// @ts-check
+/**
+ * What a bundle's view (Work.jsx's BundleBody) says about the bundle at a
+ * glance: each part's status, what it waits on and its next step, the
+ * one-line summary under the title, and the stage strip. Built from the
+ * bundle (work.mjs), the job list and the open issues, as the board is
+ * (board.mjs), so a part's status matches its card's column. Pure, so it is
+ * tested without a DOM.
+ */
+import { COLUMN_TITLES, COLUMNS, namesPart, partColumn } from "./board.mjs";
+import { reviewing } from "./review.mjs";
+
+/**
+ * @typedef {import("./work.mjs").Bundle} Bundle
+ * @typedef {import("./work.mjs").Part} Part
+ * @typedef {import("./board.mjs").Job} Job
+ */
+
+/** The stage strip's steps: the board's columns, then Merged. */
+export const STAGES = /** @type {const} */ ([...COLUMNS, "merged"]);
+
+/** The stage strip's labels. */
+export const STAGE_TITLES = { ...COLUMN_TITLES, merged: "Merged" };
+
+/**
+ * Whether a draft or revise of the bundle is running or waiting, from the
+ * bundle's own jobs (those whose ref finds it).
+ * @param {Job[]} own
+ */
+export const isDrafting = (own) =>
+  own.some((j) => (j.command === "draft" || j.command === "revise") && j.state !== "done");
+
+/**
+ * A part's status, a short label for its line: "draft", "drafting",
+ * "posted" (an issue, no run yet), "building" (a build of it runs or waits),
+ * "PR open", "PR closed" or "run <state>" (a run with no open PR), or
+ * "merged". `column` is its board column (partColumn), null once merged.
+ * @param {Part} part
+ * @param {Job[]} jobs
+ * @param {boolean} drafting
+ * @returns {{ column: import("./board.mjs").Column | null, label: string }}
+ */
+export function partStatus(part, jobs, drafting) {
+  const column = partColumn(part, jobs, drafting);
+  if (column === null) return { column, label: "merged" };
+  if (column === "building") {
+    const running = jobs.some(
+      (j) => j.command === "build" && j.state !== "done" && namesPart(j, part),
+    );
+    if (running) return { column, label: "building" };
+    if (part.pr?.state === "CLOSED") return { column, label: "PR closed" };
+    return { column, label: `run ${part.run?.state ?? "ended"}` };
+  }
+  if (column === "toMerge") return { column, label: "PR open" };
+  if (column === "toBuild") return { column, label: "posted" };
+  if (column === "drafting") return { column, label: "drafting" };
+  return { column, label: "draft" };
+}
+
+/**
+ * What a part waits on, such as ["part 1"] or ["part 1 (#164)", "#90"]: the
+ * parts its Blocked by names (`#part-<n>`) that are not merged, and the open
+ * issues it names, each said as its part when a part of the bundle has it.
+ * @param {Part} part
+ * @param {Part[]} parts the bundle's parts
+ * @param {Set<number>} open the open issues
+ * @returns {string[]}
+ */
+export function partWaitsOn(part, parts, open) {
+  /** @type {Map<number, string>} */
+  const byPart = new Map();
+  const other = [];
+  for (const n of part.blockedByParts ?? []) {
+    const sibling = parts.find((p) => p.part === n);
+    if (sibling?.pr?.state === "MERGED") continue;
+    if (sibling?.issue != null && !open.has(sibling.issue)) continue;
+    byPart.set(n, sibling?.issue != null ? `part ${n} (#${sibling.issue})` : `part ${n}`);
+  }
+  for (const issue of part.blockedBy ?? []) {
+    if (!open.has(issue)) continue;
+    const sibling = parts.find((p) => p.issue === issue);
+    if (sibling) byPart.set(sibling.part, `part ${sibling.part} (#${issue})`);
+    else other.push(`#${issue}`);
+  }
+  return [...[...byPart.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s), ...other];
+}
+
+/**
+ * A part's next step, its line's button: "post" a draft not posted (unless
+ * the bundle shows the review screen, which posts), "build" a posted part or
+ * rebuild one whose run ended with no open PR, "pr" (open its PR) while its PR
+ * is open; null while it is drafted or built, once merged, and in an archived
+ * bundle.
+ * @param {Part} part
+ * @param {Bundle} bundle
+ * @param {Job[]} jobs
+ * @param {boolean} drafting
+ * @returns {"post" | "build" | "pr" | null}
+ */
+export function partNext(part, bundle, jobs, drafting) {
+  if (bundle.stage === "archived" || bundle.archived) return null;
+  const { column, label } = partStatus(part, jobs, drafting);
+  if (column === "review") return part.file && !reviewing(bundle) ? "post" : null;
+  if (column === "toBuild") return "build";
+  if (column === "building") return label === "building" ? null : "build";
+  if (column === "toMerge") return part.pr ? "pr" : null;
+  return null;
+}
+
+/**
+ * "both posted", "all 3 merged", "1 posted, 1 draft": the parts' statuses,
+ * in the order they first come.
+ * @param {string[]} labels
+ */
+function statusPhrase(labels) {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  if (counts.size === 1) {
+    const n = labels.length;
+    return n === 1 ? labels[0] : n === 2 ? `both ${labels[0]}` : `all ${n} ${labels[0]}`;
+  }
+  return [...counts].map(([label, n]) => `${n} ${label}`).join(", ");
+}
+
+/**
+ * The line under a bundle's title, as its parts: "2 parts · #164, #165 ·
+ * both posted · next: Build #164". The next step is answering a waiting job,
+ * else drafting an idea, else reviewing a split with nothing posted, else the
+ * first part (in order) with a step and nothing to wait on ("Post part 2",
+ * "Build #164", "Rebuild #164", "Review PR #170"), else none. An archived
+ * bundle has no next step.
+ * @param {Bundle} bundle
+ * @param {Job[]} own the bundle's own jobs (those whose ref finds it)
+ * @param {Job[]} jobs every job
+ * @param {Set<number>} open the open issues
+ * @returns {string[]}
+ */
+export function bundleSummary(bundle, own, jobs, open) {
+  const archived = bundle.stage === "archived" || Boolean(bundle.archived);
+  const drafting = isDrafting(own);
+  const { parts } = bundle;
+  const out = [];
+  if (!parts.length) out.push(drafting ? "idea · drafting" : "idea, not drafted yet");
+  else {
+    out.push(`${parts.length} ${parts.length === 1 ? "part" : "parts"}`);
+    const issues = parts.filter((p) => p.issue != null).map((p) => `#${p.issue}`);
+    if (issues.length) out.push(issues.join(", "));
+    out.push(statusPhrase(parts.map((p) => partStatus(p, jobs, drafting).label)));
+  }
+  if (archived) return out;
+  const allJobs = [...own, ...jobs.filter((j) => parts.some((p) => namesPart(j, p)))];
+  let next = "";
+  if (allJobs.some((j) => j.state === "waiting")) next = "answer its questions";
+  else if (drafting) next = "";
+  else if (!parts.length) next = bundle.idea ? "Draft" : "";
+  else if (reviewing(bundle)) next = "review the split and post it";
+  else
+    for (const part of parts) {
+      const step = partNext(part, bundle, jobs, drafting);
+      if (!step || partWaitsOn(part, parts, open).length) continue;
+      const name = parts.length > 1 ? `part ${part.part}` : "the draft";
+      if (step === "post") next = `Post ${name}`;
+      else if (step === "pr") next = `Review PR #${part.pr?.number}`;
+      else next = `${part.run ? "Rebuild" : "Build"} #${part.issue}`;
+      break;
+    }
+  if (next) out.push(`next: ${next}`);
+  return out;
+}
+
+/**
+ * The stage strip: each stage (STAGES) with how many of the bundle's parts
+ * are at it, by their board column (partColumn), merged parts at Merged. A
+ * bundle with no parts is one at Ideas, or at Drafting while drafted.
+ * @param {Bundle} bundle
+ * @param {Job[]} own
+ * @param {Job[]} jobs
+ * @returns {{ stage: (typeof STAGES)[number], title: string, count: number }[]}
+ */
+export function stageCounts(bundle, own, jobs) {
+  const drafting = isDrafting(own);
+  /** @type {Record<string, number>} */
+  const counts = Object.fromEntries(STAGES.map((s) => [s, 0]));
+  if (!bundle.parts.length) counts[drafting ? "drafting" : "ideas"] = 1;
+  for (const part of bundle.parts) counts[partColumn(part, jobs, drafting) ?? "merged"] += 1;
+  return STAGES.map((stage) => ({ stage, title: STAGE_TITLES[stage], count: counts[stage] }));
+}
+
+/**
+ * A bundle ID shortened for its line: the first 8 characters of a UUID, else
+ * the ID as it is.
+ * @param {string} id
+ */
+export const shortId = (id) => (/^[0-9a-f]{8}-/.test(id) ? id.slice(0, 8) : id);
+
+/**
+ * What an open part leads with: the one thing to decide or do about it now,
+ * as a sentence (`text`), a detail line (`detail`, such as the run's
+ * reasons) and the step's kind, which picks its buttons in PartPanel:
+ * "pr" (review the open PR on GitHub and merge it there; Rebuild… if it is
+ * wrong), "build" (Build… a posted part, or Rebuild… one whose run ended
+ * with no open PR), "post" (Post… a draft), "wait" (a build waits on
+ * another part or issue to merge first), or "none" (building, drafting,
+ * merged: nothing to do but wait or look). Null in an archived bundle and
+ * while the bundle shows its review screen (which posts the split).
+ * @param {Part} part
+ * @param {Bundle} bundle
+ * @param {Job[]} jobs
+ * @param {boolean} drafting
+ * @param {string[]} waitsOn partWaitsOn's answer for the part
+ * @returns {{ kind: "pr" | "build" | "post" | "wait" | "none", text: string, detail: string } | null}
+ */
+export function partStep(part, bundle, jobs, drafting, waitsOn) {
+  if (bundle.stage === "archived" || bundle.archived) return null;
+  const { column, label } = partStatus(part, jobs, drafting);
+  const run = part.run;
+  const reasons = run ? [...run.reasons, `$${Number(run.cost).toFixed(2)}`].join(" · ") : "";
+  const pr = part.pr ? `PR #${part.pr.number}` : "";
+  if (column === null) return { kind: "none", text: `Merged in ${pr}.`, detail: "" };
+  if (label === "building") return { kind: "none", text: "Building now.", detail: "" };
+  if (column === "drafting") return { kind: "none", text: "Drafting now.", detail: "" };
+  if (column === "toMerge") {
+    const ready = run?.state === "PR_READY";
+    return {
+      kind: "pr",
+      text: ready
+        ? `${pr} is ready: review it and merge it on GitHub.`
+        : `${pr} is open: review it and merge it on GitHub.`,
+      detail: reasons,
+    };
+  }
+  if (column === "building") {
+    const text =
+      part.pr?.state === "CLOSED"
+        ? `${pr} was closed without merging. Rebuild to try again.`
+        : `The run ended${run ? ` ${run.state}` : ""} with no PR. Rebuild to try again.`;
+    return { kind: "build", text, detail: reasons };
+  }
+  if (column === "toBuild") {
+    if (waitsOn.length)
+      return {
+        kind: "wait",
+        text: `Build #${part.issue} once ${waitsOn.join(" and ")} ${waitsOn.length > 1 ? "are" : "is"} merged.`,
+        detail: "",
+      };
+    return { kind: "build", text: `#${part.issue} is posted and ready to build.`, detail: "" };
+  }
+  if (reviewing(bundle) || !part.file) return null;
+  return { kind: "post", text: "The draft is ready to post as an issue.", detail: "" };
+}
