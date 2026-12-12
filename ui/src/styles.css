@@ -642,10 +642,6 @@ button.dismiss {
   vertical-align: middle;
 }
 .board-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 22rem;
-  gap: 1rem;
-  align-items: start;
   margin-top: 0.75rem;
 }
 .board {
@@ -808,25 +804,6 @@ button.waiting-tag:hover {
 }
 .step-tool.failed {
   color: var(--bad);
-}
-.card-panel {
-  position: sticky;
-  top: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.75rem;
-}
-.card-panel h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-.card-panel h4 {
-  margin: 1rem 0 0.3rem;
-  font-size: 0.9rem;
-}
-.card-jobs {
-  margin: 0;
-  padding-left: 1.2rem;
 }
 .warnings {
   display: inline-block;
@@ -1007,6 +984,25 @@ dialog.step-dialog h3 {
 dialog.step-dialog .step-does {
   margin: 0 0 0.5rem;
   padding-left: 1.25rem;
+}
+
+/* A bundle's view, a modal over the board at #/bundles/<id>. The dialog's
+   own padding is 0 so a click on its edge is not taken for the backdrop. */
+dialog.bundle-dialog {
+  width: min(64rem, 92vw);
+  height: 88vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+dialog.bundle-dialog::backdrop {
+  background: #0006;
+}
+dialog.bundle-dialog > .bundle-view {
+  padding: 1rem 1.25rem;
+}
+dialog.bundle-dialog .heading h2 {
+  margin-top: 0;
 }
 
 /* The "+ New idea" form, a modal over the board. */

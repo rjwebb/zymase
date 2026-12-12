@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- On the Bundles board, clicking a card (or a row's Open) opens its bundle's
+  view in a modal over the board, at `#/bundles/<id>`, in place of the side
+  panel with the card's summary; the board takes the full width. Close,
+  Escape or a click outside the modal closes it, asking first while a draft
+  has unsaved edits. Reloads, Back and links keep the modal open, and the old
+  `#/bundles/<id>` and `#/work/<key>` links now open it there. `#/bundle/<id>`
+  is still the bundle's view on a page of its own.
+
 ## 0.3.0
 
 - A root CLAUDE.md, read by `zymase draft` and `zymase build` sessions in this

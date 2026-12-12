@@ -5,16 +5,18 @@
  * its own. Pure, so it is tested without a DOM.
  *
  *   #/bundles             the Bundles list
+ *   #/bundles/<id>        the Bundles list with one bundle's view open in a
+ *                         modal over it, by its bundle ID (or, for a bundle
+ *                         with none, its key)
  *   #/merged              the Merged list: every bundle whose parts are all merged
  *   #/archived            the Archived list: every archived bundle
  *   #/bundle/<id>         one bundle's view, by its bundle ID (or, for a
  *                         bundle with none, its key)
  *   #/job/<id>            one job
  *
- * A bundle was once opened on the list, so the older #/bundles/<id>,
- * #/bundles/<key> and #/bundles/<issue> links still open its view. The list
- * was called Work, so the old #/work opens the list and #/work/<key> the
- * bundle's view. Nothing writes those old addresses.
+ * The list was called Work, so the old #/work opens the list and
+ * #/work/<key> the list with that bundle's modal. Nothing writes those old
+ * addresses.
  *
  * A bundle's address carries its bundle ID, or its key when it has none. With
  * no address (or an unknown one) the app opens a job that is waiting for you,
@@ -22,7 +24,7 @@
  */
 
 /**
- * @typedef {{ screen: "bundles" }
+ * @typedef {{ screen: "bundles", open?: string }
  *   | { screen: "merged" }
  *   | { screen: "archived" }
  *   | { screen: "bundle", key: string }
@@ -39,7 +41,7 @@ export function parseRoute(hash) {
   const [, screen, rest] = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart) ?? [];
   const arg = rest ? safeDecode(rest) : undefined;
   if (screen === "bundles" || screen === "work")
-    return arg ? { screen: "bundle", key: arg } : { screen: "bundles" };
+    return arg ? { screen: "bundles", open: arg } : { screen: "bundles" };
   if (screen === "merged" && !arg) return { screen: "merged" };
   if (screen === "archived" && !arg) return { screen: "archived" };
   if (screen === "bundle" && arg) return { screen: "bundle", key: arg };
@@ -56,6 +58,7 @@ export function routeHash(view) {
   if (view.screen === "merged") return "#/merged";
   if (view.screen === "archived") return "#/archived";
   if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}`;
+  if (view.open) return `#/bundles/${encodeURIComponent(view.open)}`;
   return "#/bundles";
 }
 

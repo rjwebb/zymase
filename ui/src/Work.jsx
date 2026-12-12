@@ -19,7 +19,6 @@ import {
   COLUMNS,
   cardPlace,
   dropStep,
-  nextAction,
   splitParts,
   stepPlan,
   waitingCount,
@@ -1248,21 +1247,23 @@ export function SourceErrors({ sources, error, setError }) {
  * Drafting, Ready to Review, Ready to Build, Building, Ready to Merge), a top row
  * of the ideas, drafts and one-part bundles, and a row per bundle of two or
  * more parts once one is posted; merged bundles are on the Merged screen
- * instead, linked from the header. Clicking a card opens it in a side panel;
- * dragging an idea to Drafting or a posted part from Ready to Build to
+ * instead, linked from the header. Clicking a card, or a row's Open, opens its
+ * bundle's view in a modal over the board (BundleModal), at `#/bundles/<id>`
+ * (`openBundle`), so the modal has a link of its own and Back closes it; the open
+ * bundle's cards are highlighted. Dragging an idea to Drafting or a posted part from Ready to Build to
  * Building, within its own
  * row, opens that step's confirm dialog (any other drop snaps back);
  * jobs start through `onStart`. "+ New idea" opens its form in a modal over
  * the board; the idea it adds shows on the board, which stays open.
- * A waiting job's "Answer n questions" (on its card or in the side panel),
- * and the header's "n waiting on you" (the job that has waited longest),
+ * A waiting job's "Answer n questions" (on its card), and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
  * list once it has answered or stopped a job. The header has "Bundles", "n
  * waiting on you" (when any job waits), "+ New idea", "Refresh from GitHub",
  * and links to the Merged and Archived screens.
  */
-export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
-  const { sources, error, setError, load, refresh } = useSources(jobsVersion);
+export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, onBundleTitle }) {
+  const data = useSources(jobsVersion);
+  const { sources, error, setError, load, refresh } = data;
   // Whether the "+ New idea" form is open, and why a new idea's draft did not start.
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
@@ -1270,7 +1271,6 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
   useEffect(() => {
     window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
   }, [collapsed]);
-  const [selected, setSelected] = useState(null);
   // The key of the card being dragged, and of the card dropped whose step's dialog is open.
   const [dragged, setDragged] = useState(null);
   const [dropped, setDropped] = useState(null);
@@ -1284,14 +1284,20 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
   const cards = [top, ...rows.map((r) => r.cells)].flatMap((cells) =>
     COLUMNS.flatMap((c) => cells[c].cards),
   );
-  const card = cards.find((c) => c.key === selected) ?? null;
+  // The open bundle's key, whatever names it in the address (ID, key or issue).
+  const selected = openBundle ? (findBundle(all, openBundle)?.key ?? null) : null;
   const droppedCard = cards.find((c) => c.key === dropped) ?? null;
   const drag = { dragged, onDrag: setDragged, onDrop: setDropped };
   const toggleRow = (key) =>
     setCollapsed(
       collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
     );
-  const select = (key) => setSelected(selected === key ? null : key);
+  const select = (bundle) => {
+    window.location.hash = routeHash({ screen: "bundles", open: bundle.id ?? bundle.key });
+  };
+  const closeModal = () => {
+    window.location.hash = routeHash({ screen: "bundles" });
+  };
   const topCount = COLUMNS.reduce((n, c) => n + top[c].cards.length, 0);
   const longest = firstWaiting(jobs ?? []);
   const answerJob = (jobs ?? []).find((j) => j.id === answering);
@@ -1382,7 +1388,10 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
                     {row.parts} parts · {row.merged} merged · ${row.cost.toFixed(2)}
                   </span>
                   {row.waiting && <span className="waiting-tag">waiting on you</span>}
-                  <a className="small" href={routeHash({ screen: "bundle", key: row.key })}>
+                  <a
+                    className="small"
+                    href={routeHash({ screen: "bundles", open: row.bundle.id ?? row.key })}
+                  >
                     Open
                   </a>
                 </div>
@@ -1399,21 +1408,18 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
             );
           })}
         </div>
-        {/* The side panel is always there, so the board's width does not change. */}
-        {card ? (
-          <CardPanel
-            key={card.key}
-            card={card}
-            cards={cards}
-            jobs={jobs ?? []}
-            onStart={onStart}
-            onAnswer={setAnswering}
-            onClose={() => setSelected(null)}
-          />
-        ) : (
-          <EmptyPanel />
-        )}
       </div>
+      {openBundle && (
+        <BundleModal
+          key={`bundle:${openBundle}`}
+          bundleKey={openBundle}
+          onStart={onStart}
+          onTitle={onBundleTitle}
+          jobsVersion={jobsVersion}
+          onClose={closeModal}
+          data={data}
+        />
+      )}
       {droppedCard && (
         <StepDialog
           key={`step:${droppedCard.key}`}
@@ -1460,7 +1466,9 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged }) {
  * `onDrop` with the card's key, which opens the step's confirm dialog, and
  * moves nothing: the card's column follows from the board's data, so it
  * moves with the board's next reload once the job starts. Dragging is by
- * mouse only; the side panel's button is the keyboard path.
+ * mouse only; the bundle modal's actions are the keyboard path. A card is
+ * `selected` (highlighted) while its bundle's modal is open; clicking one
+ * calls `onSelect` with its bundle.
  */
 function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDrop }) {
   const [over, setOver] = useState(null);
@@ -1497,8 +1505,8 @@ function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDr
             <BoardCard
               key={card.key}
               card={card}
-              selected={selected === card.key}
-              onSelect={() => onSelect(card.key)}
+              selected={selected === card.bundle.key}
+              onSelect={() => onSelect(card.bundle)}
               onAnswer={onAnswer}
               onDrag={onDrag}
             />
@@ -1564,34 +1572,6 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
     </div>
   );
 }
-
-/**
- * What a card is doing: its running or waiting job (a link to the job
- * screen, "… is waiting for you"), else its latest run's state, reasons and
- * cost with its PR, else its PR, else nothing.
- */
-function CardStatus({ card }) {
-  const live = card.jobs.find((j) => j.state !== "done");
-  if (live)
-    return (
-      <p>
-        <a href={routeHash({ screen: "job", id: live.id })}>
-          {live.command} {live.state === "waiting" ? "is waiting for you" : "is running"}
-        </a>
-      </p>
-    );
-  const part = card.part;
-  if (part?.run || part?.pr)
-    return (
-      <p>
-        <RunCell run={part.run} pr={part.pr} />
-      </p>
-    );
-  return <p className="muted">Nothing is running.</p>;
-}
-
-/** A step button's label, by command. */
-const STEP_LABELS = { draft: "Draft…", post: "Post…", build: "Build…" };
 
 /**
  * Whether an earlier run of `issue` left a worktree or branch, which build
@@ -1726,8 +1706,7 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
  * refused, with "Build #n instead", which shows the build of #n: through its
  * card among `cards` when one is on the board, so it is refused in turn when
  * it is blocked too. Built from the card and the job list alone, so it can
- * open from anywhere a card is: the side panel's step button (focus returns
- * to it on close) or a drop. A drop moves nothing: "Cancel, put it back"
+ * open from a drop on the board. A drop moves nothing: "Cancel, put it back"
  * leaves the card where it was, and a blocked part dropped on Building gets
  * the refusal and stays in Ready to Build.
  */
@@ -1760,107 +1739,6 @@ function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
         </form>
       )}
     </dialog>
-  );
-}
-
-/** The side panel with no card selected: only a prompt to select one. */
-function EmptyPanel() {
-  return (
-    <aside className="card-panel">
-      <p className="muted">Select a card to see its summary.</p>
-    </aside>
-  );
-}
-
-/**
- * The side panel for the selected card: where it is (cardPlace) with its
- * bundle's title linking to the bundle's view, "blocked by #n (still open)"
- * for a blocked part, what is happening (CardStatus), its next step as a
- * button opening the step's confirm dialog (or "Answer n questions", opening
- * the answer drawer on the waiting job), and its jobs, each linking to its
- * view. The step is "Draft…" on an idea, "Post…" on a one-part draft or on one
- * part of a split in Ready to Review (posting that part alone), "Review…" (a
- * link to the bundle's view) on a split none of whose parts is posted, and
- * "Build…" (see nextAction); a card in Drafting has none. A blocked part's
- * button stays enabled, so its dialog's refusal can be reached. Its Close, or
- * clicking the selected card again, clears the selection, bringing back the
- * empty panel's prompt.
- */
-function CardPanel({ card, cards, jobs, onStart, onAnswer, onClose }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef(null);
-  const next = nextAction(card);
-  const { bundle } = card;
-  const plan = stepPlan(card, jobs);
-  // A finished split with nothing posted is reviewed in its bundle's view, not posted from here.
-  const review = plan?.command === "post" && reviewing(bundle);
-  const label = plan && !review ? STEP_LABELS[plan.command] : null;
-  const shut = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
-  return (
-    <aside className="card-panel">
-      <div className="heading">
-        <h3>{cardTitle(card)}</h3>
-        <button type="button" className="link small" onClick={onClose}>
-          Close
-        </button>
-      </div>
-      <p className="muted">
-        {cardPlace(card)} ·{" "}
-        <a href={routeHash({ screen: "bundle", key: bundle.key })}>{bundleTitle(bundle)}</a>
-      </p>
-      {card.blockedBy.length > 0 && (
-        <p className="blocked-note">{blockedText(card)} (still open)</p>
-      )}
-      <CardStatus card={card} />
-      {next?.action === "answer" && (
-        <div className="buttons">
-          <button type="button" className="primary" onClick={() => onAnswer(next.job.id)}>
-            {answerLabel(next.job)}
-          </button>
-        </div>
-      )}
-      {review && (
-        <div className="buttons">
-          <a className="button primary" href={routeHash({ screen: "bundle", key: bundle.key })}>
-            Review…
-          </a>
-        </div>
-      )}
-      {label && (
-        <div className="buttons">
-          <button
-            type="button"
-            ref={button}
-            className={open ? "primary active" : "primary"}
-            aria-haspopup="dialog"
-            onClick={() => setOpen(true)}
-          >
-            {label}
-          </button>
-        </div>
-      )}
-      {open && (
-        <StepDialog card={card} cards={cards} jobs={jobs} onStart={onStart} onClose={shut} />
-      )}
-      <h4>Jobs</h4>
-      {card.jobs.length ? (
-        <ul className="card-jobs">
-          {card.jobs.map((job) => (
-            <li key={job.id}>
-              <a href={routeHash({ screen: "job", id: job.id })}>
-                {job.command} {job.target.split("/").pop()}
-              </a>{" "}
-              <span className="muted small">{job.state}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted small">None.</p>
-      )}
-    </aside>
   );
 }
 
@@ -2050,10 +1928,20 @@ function useIdeaEditor(idea, setError, onSaved) {
  * archive controls, the bundle's actions, and each part (or the review
  * screen). An archived bundle's idea is read-only, with no "Edit…", and it
  * has no actions. `onTitle` is called with the bundle's title once it is
- * loaded (the key if no bundle has it), for the page title.
+ * loaded (the key if no bundle has it), for the page title. It loads its own
+ * sources; BundleModal shows BundleBody with the board's instead.
  */
-export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
-  const { sources, error, setError, load, refresh } = useSources(jobsVersion);
+export function BundleView(props) {
+  const data = useSources(props.jobsVersion);
+  return <BundleBody {...props} data={data} />;
+}
+
+/**
+ * A bundle's view (see BundleView) from `data`, what useSources gives. Given
+ * `onClose` (in BundleModal) it has a Close button in place of the link back.
+ */
+function BundleBody({ bundleKey, onStart, onTitle, jobsVersion, onClose, data }) {
+  const { sources, error, setError, load, refresh } = data;
   // The bundle's parts with unsaved edits, for Draft again's warning.
   const [dirtyParts, setDirtyParts] = useState(() => new Set());
   const markDirty = useCallback(
@@ -2075,7 +1963,7 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
   useEffect(() => {
     if (sources) onTitle?.(title);
   }, [sources, title, onTitle]);
-  const back = (
+  const back = onClose ? null : (
     <a className="small" href={routeHash({ screen: "bundles" })}>
       ← Bundles
     </a>
@@ -2083,15 +1971,22 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
 
   return (
     <section className="bundle-view">
-      <p>{back}</p>
+      {back && <p>{back}</p>}
       <div className="heading">
         <h2>
           {current ? bundleTitle(current) : bundleKey}
           {current && <span className="muted"> · {current.stage}</span>}
         </h2>
-        <button type="button" onClick={refresh}>
-          Refresh from GitHub
-        </button>
+        <div className="buttons">
+          <button type="button" onClick={refresh}>
+            Refresh from GitHub
+          </button>
+          {onClose && (
+            <button type="button" onClick={onClose}>
+              Close
+            </button>
+          )}
+        </div>
       </div>
       <SourceErrors sources={sources} error={error} setError={setError} />
       {!sources && !error && <p className="muted">Loading…</p>}
@@ -2204,5 +2099,46 @@ export function BundleView({ bundleKey, onStart, onTitle, jobsVersion }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * A bundle's view (BundleBody) in a modal over the Bundles board, open while
+ * the address is `#/bundles/<id>`. It shows the board's `data` (useSources),
+ * so it opens with the bundle already loaded, and it has a fixed height, so
+ * it does not jump as its images and drafts load. Close, Escape or a click on the backdrop
+ * calls `onClose`, which moves the address back to `#/bundles`; the modal
+ * stays open until the address changes, so leaving a draft with unsaved
+ * edits asks first (App.jsx) and stays put if you cancel.
+ */
+function BundleModal({ bundleKey, onStart, onTitle, jobsVersion, onClose, data }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const d = dialog.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the backdrop click has Escape as its keyboard path
+    <dialog
+      ref={dialog}
+      className="bundle-dialog"
+      aria-label="Bundle"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialog.current) onClose();
+      }}
+    >
+      <BundleBody
+        bundleKey={bundleKey}
+        onStart={onStart}
+        onTitle={onTitle}
+        jobsVersion={jobsVersion}
+        onClose={onClose}
+        data={data}
+      />
+    </dialog>
   );
 }
