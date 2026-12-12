@@ -724,6 +724,24 @@ button.waiting-tag:hover {
 .card .blocked-note {
   display: block;
 }
+/* A part whose build is approved on the build queue: its card's Queued mark,
+   and the line under its head in the bundle modal, with Unqueue. */
+.card.queued {
+  border-left: 3px solid var(--accent);
+}
+.queued-note {
+  color: var(--accent);
+}
+.card .queued-note {
+  display: block;
+}
+.part-queued {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
 /* A card with a waiting job, and its "Answer n questions" beside it. */
 .card-wrap {
   display: flex;

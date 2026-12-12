@@ -7,7 +7,8 @@
  * Merged bundles are left off; the Merged view lists them. Built from
  * the bundles (work.mjs), the job list (GET /api/jobs) and the open issues
  * (the keys of GET /api/ideas's `issueTimes`: the server's copy of the open
- * issues). Pure, so it is tested without a DOM. There are no stage chips: a
+ * issues), and the build queue (GET /api/queue). Pure, so it is tested
+ * without a DOM. There are no stage chips: a
  * card's column is its stage.
  */
 import { duration } from "./jobs.mjs";
@@ -46,10 +47,32 @@ export const COLUMN_TITLES = {
  * those whose target names its part (namesPart) and, on a top-row card, those
  * whose bundle is the card's; `waiting` whether one of them waits for answers;
  * `blockedBy` the open issues its part's Blocked by (`blockedBy` on GET
- * /api/packets) names.
+ * /api/packets) names; `queued` its part's approved build on the build queue
+ * (GET /api/queue): when it was approved and why it waits (`waiting`, the
+ * server's reason, such as "blocked by #9", or null when it starts at the
+ * queue's next run), or null when its part is not queued.
  * @typedef {{ key: string, bundle: Bundle, part: Part | null, column: Column, jobs: Job[],
- *   waiting: boolean, blockedBy: number[] }} Card
+ *   waiting: boolean, blockedBy: number[], queued: Queued | null }} Card
  */
+
+/**
+ * An entry of the build queue (GET /api/queue in lib/ui-server.mjs): a build
+ * approved and not started yet.
+ * @typedef {{ issue: number, bundle?: string, approved: string, opts?: Record<string, unknown>,
+ *   waiting: string | null }} QueueEntry
+ * @typedef {{ approved: string, waiting: string | null }} Queued
+ */
+
+/**
+ * A part's entry on the queue, as a card's `queued`, or null.
+ * @param {Part | null} part
+ * @param {QueueEntry[]} queue
+ * @returns {Queued | null}
+ */
+const queuedFor = (part, queue) => {
+  const entry = part?.issue != null ? queue.find((e) => e.issue === part.issue) : undefined;
+  return entry ? { approved: entry.approved, waiting: entry.waiting ?? null } : null;
+};
 
 /**
  * A cell's cards.
@@ -162,12 +185,16 @@ const bundleJobs = (list, bundle, jobs) =>
  * A draft or revise never moves a posted part. A draft or revise names a
  * whole bundle, not one part, so in a row a waiting one marks only the row's
  * header (`waiting`), while on a top-row card it marks the card.
+ * A part on the build queue (`queue`) stays in Ready to Build, with its
+ * entry as its card's `queued`; it moves to Building when the server starts
+ * its build, as any build does. There is no Queued column.
  * @param {Bundle[]} list every bundle, archived ones included (a job's ref may name one)
  * @param {Job[]} jobs
  * @param {Iterable<number>} openIssues
+ * @param {QueueEntry[]} [queue] the build queue (GET /api/queue), empty by default
  * @returns {{ top: Cells, rows: Row[] }}
  */
-export function board(list, jobs, openIssues) {
+export function board(list, jobs, openIssues, queue = []) {
   const open = new Set(openIssues);
   const top = emptyCells();
   /** @type {Row[]} */
@@ -194,6 +221,7 @@ export function board(list, jobs, openIssues) {
           jobs: partJobs,
           waiting: partJobs.some((j) => j.state === "waiting"),
           blockedBy: blockers(part, open),
+          queued: queuedFor(part, queue),
         });
       }
       rows.push({
@@ -226,6 +254,7 @@ export function board(list, jobs, openIssues) {
       jobs: cardJobs,
       waiting: cardJobs.some((j) => j.state === "waiting"),
       blockedBy: part ? blockers(part, open) : [],
+      queued: queuedFor(part, queue),
     });
   }
   return { top, rows };
@@ -283,7 +312,7 @@ export function cardPlace(card) {
 
 /**
  * The card's next step, for the side panel's button: answer its waiting job;
- * else draft an idea, post a draft in Ready to Review, or build a part in
+ * else unqueue a part on the build queue (`queued`); else draft an idea, post a draft in Ready to Review, or build a part in
  * Ready to Build, or rebuild one whose run ended without a merged PR (in
  * Building) or one in Ready to Merge; none while a build runs, or while a card is in Drafting (its draft or revise runs).
  * Only a top-row card can show a waiting draft or revise's answer: a row's
@@ -292,12 +321,13 @@ export function cardPlace(card) {
  * the dialog's refusal can be reached).
  * @param {Card} card
  * @returns {{ action: "answer", job: Job, disabled: boolean }
- *   | { action: "draft" | "post" | "build", disabled: boolean } | null}
+ *   | { action: "draft" | "post" | "build" | "unqueue", disabled: boolean } | null}
  */
 export function nextAction(card) {
   const disabled = card.blockedBy.length > 0;
   const waiting = card.jobs.find((j) => j.state === "waiting");
   if (waiting) return { action: "answer", job: waiting, disabled: false };
+  if (card.queued) return { action: "unqueue", disabled: false };
   if (card.column === "ideas") return { action: "draft", disabled };
   if (card.column === "drafting") return null;
   if (card.column === "review") return { action: "post", disabled };
@@ -415,23 +445,28 @@ const BUILD_DOES = [
  * and, for a build blocked by an open issue, a refusal naming the first one
  * and offering to build it instead. `parts` is the post's `parts` option: the
  * card's own part number, for a draft part's card in a bundle's row, which
- * posts only that part.
+ * posts only that part. `queue`, on the build of a part in Ready to Build
+ * (blocked or not), is the Approve step beside it: approve the build and put
+ * it on the build queue (POST /api/queue), labelled "Approve", or "Approve,
+ * and build once #n is merged" for a part blocked by #n.
  * @typedef {{ command: "draft" | "post" | "build", target: string, part: Part | null,
  *   does: string[], estimate: ReturnType<typeof stepEstimate>,
  *   refusal: { issue: number, text: string, offer: string } | null,
- *   parts?: string }} StepPlan
+ *   parts?: string, queue?: { command: "queue", target: string, label: string } | null }} StepPlan
  */
 
 /**
  * A build of issue `issue`, refused while `blockedBy` names an open issue,
- * naming the first open issue its Blocked by names.
+ * naming the first open issue its Blocked by names; with an Approve step
+ * (`queue`) when `approvable` (its part is in Ready to Build, not queued).
  * @param {number} issue
  * @param {Part | null} part
  * @param {number[]} blockedBy
  * @param {Job[]} jobs
+ * @param {boolean} [approvable]
  * @returns {StepPlan}
  */
-const buildPlan = (issue, part, blockedBy, jobs) => {
+const buildPlan = (issue, part, blockedBy, jobs, approvable = false) => {
   const n = blockedBy[0];
   return {
     command: "build",
@@ -447,13 +482,23 @@ const buildPlan = (issue, part, blockedBy, jobs) => {
             text: `blocked by #${n}, which isn't merged yet, so build would stop without doing anything`,
             offer: `Build #${n} instead`,
           },
+    queue: approvable
+      ? {
+          command: "queue",
+          target: String(issue),
+          label: n == null ? "Approve" : `Approve, and build once #${n} is merged`,
+        }
+      : null,
   };
 };
 
 /**
  * The confirm dialog's plan for a card's next step (nextAction): draft from
- * the idea's source, post the draft's path, or build the part's issue. Null
- * when the next step is none or Answer, or cannot be taken from the card (no
+ * the idea's source, post the draft's path, or build the part's issue (with
+ * an Approve step for a part in Ready to Build not queued yet). A queued
+ * part's plan (its next step is Unqueue) is its build now, with no Approve,
+ * so a queued card dropped on Building can still be built at once. Null when
+ * the next step is none or Answer, or cannot be taken from the card (no
  * source, draft or issue).
  * @param {Card} card
  * @param {Job[]} jobs
@@ -508,15 +553,21 @@ export function stepPlan(card, jobs) {
       refusal: null,
     };
   }
-  if (next?.action === "build" && card.part?.issue != null)
-    return buildPlan(card.part.issue, card.part, card.blockedBy, jobs);
+  if ((next?.action === "build" || next?.action === "unqueue") && card.part?.issue != null)
+    return buildPlan(
+      card.part.issue,
+      card.part,
+      card.blockedBy,
+      jobs,
+      card.column === "toBuild" && !card.queued,
+    );
   return null;
 }
 
 /**
  * The plan for "Build #n instead": a build of issue `n`, through its card
- * when one is on the board (so a blocker blocked in turn is refused in turn),
- * else of `n` alone.
+ * when one is on the board (so a blocker blocked in turn is refused in turn,
+ * and one in Ready to Build and not queued can be approved), else of `n` alone.
  * @param {number} n
  * @param {Card[]} cards the board's cards
  * @param {Job[]} jobs
@@ -524,5 +575,11 @@ export function stepPlan(card, jobs) {
  */
 export function blockerPlan(n, cards, jobs) {
   const card = cards.find((c) => c.part?.issue === n);
-  return buildPlan(n, card?.part ?? null, card?.blockedBy ?? [], jobs);
+  return buildPlan(
+    n,
+    card?.part ?? null,
+    card?.blockedBy ?? [],
+    jobs,
+    card?.column === "toBuild" && !card.queued,
+  );
 }

@@ -3,11 +3,14 @@ import { AnswerDrawer } from "./AnswerDrawer.jsx";
 import { answerLabel, drawerTitle, firstWaiting } from "./answer.mjs";
 import {
   api,
+  approveBuild,
   archiveBundle,
+  buildQueue,
   bundleRecords,
   imagesPath,
   imageUrl,
   refreshGithub,
+  unqueueBuild,
   upload,
   watchGithub,
 } from "./api.mjs";
@@ -753,6 +756,9 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
  * ends (`version`) the draft is read again: an unedited editor takes the new
  * text, and an edited one says the file changed and offers to load it.
  * Build… shows at `posted` and `built` on a part with an issue.
+ * A part whose build is on the build queue (`queued`, its GET /api/queue
+ * entry; given only over the board) shows "Queued" and why it waits under its
+ * head, with Unqueue (`onUnqueue`); the queue runs only while `zymase ui` runs.
  * An archived bundle's part shows its text read-only, with no actions. On the
  * review screen (`review`) it labels Check "Check against code",
  * has no Post of its own, and gives the screen its save through `onSaver`, so
@@ -773,6 +779,8 @@ function PartPanel({
   onSaver,
   openFromAddress = false,
   onOpenChange,
+  queued = null,
+  onUnqueue,
 }) {
   const [text, setText] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -896,6 +904,15 @@ function PartPanel({
           </span>
         </span>
       </div>
+      {queued && (
+        <div className="part-queued small">
+          <span className="queued-note">{queuedText(queued)}</span>
+          <span className="muted">The queue runs only while zymase ui runs.</span>
+          <button type="button" onClick={onUnqueue}>
+            Unqueue
+          </button>
+        </div>
+      )}
       {step && (
         <PartStep
           step={step}
@@ -1409,6 +1426,26 @@ export function useSources(jobsVersion) {
 }
 
 /**
+ * The build queue (GET /api/queue) for the board: `queue`, its entries
+ * (empty until loaded, or when it cannot be read), and `load`, which reads
+ * it again. Read each time the board's `sources` (useSources) load: at the
+ * start, each time a job starts waiting or ends, and each time the server's
+ * copy of GitHub changes. The queue runs only while `zymase ui` runs.
+ */
+function useQueue(sources) {
+  const [queue, setQueue] = useState([]);
+  const load = useCallback(() => {
+    buildQueue()
+      .then(setQueue)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (sources) load();
+  }, [sources, load]);
+  return { queue, load };
+}
+
+/**
  * The load's errors, above the board, a bundle's view, Merged and Archived,
  * and a notice when the server's copy of GitHub is not kept in sync. When gh
  * fails to list the issues or the PRs, its error shows and the rest is still
@@ -1443,7 +1480,11 @@ export function SourceErrors({ sources, error, setError }) {
  * the modal calls `onOpenPart`. Dragging an idea to Drafting or a posted part from Ready to Build to
  * Building, within its own
  * row, opens that step's confirm dialog (any other drop snaps back);
- * jobs start through `onStart`. "+ New idea" opens its form in a modal over
+ * jobs start through `onStart`. The dialog's Approve puts a Ready to Build
+ * part's build on the build queue (useQueue, GET /api/queue) instead: the
+ * part stays in Ready to Build marked Queued, with why it waits, until the
+ * server starts its build, and its part in the bundle modal has Unqueue. The
+ * queue runs only while `zymase ui` runs. "+ New idea" opens its form in a modal over
  * the board; the idea it adds shows on the board, which stays open.
  * A waiting job's "Answer n questions" (on its card), and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
@@ -1463,6 +1504,7 @@ export function Work({
 }) {
   const data = useSources(jobsVersion);
   const { sources, error, setError, load, refresh } = data;
+  const { queue, load: loadQueue } = useQueue(sources);
   // Whether the "+ New idea" form is open, and why a new idea's draft did not start.
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
@@ -1478,7 +1520,7 @@ export function Work({
 
   const all = sources ? bundles(sources) : [];
   const open = Object.keys(sources?.ideas.issueTimes ?? {}).map(Number);
-  const { top, rows } = board(all, jobs ?? [], open);
+  const { top, rows } = board(all, jobs ?? [], open, queue);
   const waiting = waitingCount(jobs ?? []);
   const cards = [top, ...rows.map((r) => r.cells)].flatMap((cells) =>
     COLUMNS.flatMap((c) => cells[c].cards),
@@ -1621,6 +1663,8 @@ export function Work({
           jobs={jobs ?? []}
           openPart={openPart}
           onOpenPart={onOpenPart}
+          queue={queue}
+          onQueueChanged={loadQueue}
         />
       )}
       {droppedCard && (
@@ -1630,6 +1674,7 @@ export function Work({
           cards={cards}
           jobs={jobs ?? []}
           onStart={onStart}
+          onApproved={loadQueue}
           onClose={() => setDropped(null)}
         />
       )}
@@ -1729,9 +1774,17 @@ const cardTitle = (card) =>
 const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).join(", ")}`;
 
 /**
+ * A queued build's state: "Queued" and why it waits, as the server gives it
+ * ("Queued · conflicts with PR #12"), or "Queued · starts next" when nothing holds it.
+ * @param {{ waiting: string | null }} queued
+ */
+const queuedText = (queued) => `Queued · ${queued.waiting ?? "starts next"}`;
+
+/**
  * A card: its title, "· n parts" for a split with nothing posted, and #n once
  * posted; an amber border while a job waits, and "blocked by #n" with a
- * dashed border, greyed, while blocked. Draggable: `onDrag` gets its key when a drag starts and
+ * dashed border, greyed, while blocked; "Queued" and why it waits (queuedText)
+ * while its build is approved on the build queue. Draggable: `onDrag` gets its key when a drag starts and
  * null when it ends. A card with a waiting job has "Answer n questions" beside
  * it (not inside: the card is a button), which calls `onAnswer` with the
  * job's id, opening the answer drawer rather than selecting the card.
@@ -1743,6 +1796,7 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
     "card",
     card.waiting && "waiting",
     card.blockedBy.length > 0 && "blocked",
+    card.queued && "queued",
     selected && "selected",
   ].filter(Boolean);
   const button = (
@@ -1763,6 +1817,7 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
       {parts != null && <span className="muted small"> · {parts} parts</span>}
       {card.part?.issue != null && <span className="muted small"> #{card.part.issue}</span>}
       {card.blockedBy.length > 0 && <span className="small blocked-note">{blockedText(card)}</span>}
+      {card.queued && <span className="small queued-note">{queuedText(card.queued)}</span>}
     </button>
   );
   if (!waiting) return button;
@@ -1814,8 +1869,14 @@ function estimateText(command, estimate) {
  * branch; a part's post posts that part alone, so it has no "post every part
  * of a split without asking"), with Start and "Cancel, put it back". A
  * refused build says why and offers "Build #n instead" in place of Start.
+ * A build with an Approve step (the plan's `queue`: a part in Ready to Build,
+ * blocked or not) has Approve beside Start ("Approve, and build once #n is
+ * merged" beside "Build #n instead" when refused), which puts the build, with
+ * the options the form holds, on the build queue (POST /api/queue), calls
+ * `onApproved` and closes; zymase starts it once nothing blocks or conflicts
+ * with it, while `zymase ui` runs.
  */
-function StepBody({ plan, onStart, onCancel, onInstead }) {
+function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
   const { command, part, refusal } = plan;
   const left = useLeftovers(command === "build" && !refusal ? plan.target : null);
   const context =
@@ -1859,6 +1920,18 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
       setBusy(false);
     }
   };
+  const approve = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await approveBuild(Number(plan.queue.target), jobOpts("build", values, context));
+      onApproved?.();
+      onCancel();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
   return (
     <form method="dialog" className="inline-form" onSubmit={submit}>
       <h3>{title}</h3>
@@ -1893,6 +1966,16 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
         <button type="submit" className="primary" disabled={busy}>
           {refusal ? refusal.offer : "Start"}
         </button>
+        {plan.queue && (
+          <button
+            type="button"
+            disabled={busy}
+            title="Put the build on the queue; zymase starts it once nothing blocks or conflicts with it, while zymase ui runs"
+            onClick={approve}
+          >
+            {plan.queue.label}
+          </button>
+        )}
         <button type="button" onClick={onCancel}>
           Cancel, put it back
         </button>
@@ -1911,9 +1994,10 @@ function StepBody({ plan, onStart, onCancel, onInstead }) {
  * it is blocked too. Built from the card and the job list alone, so it can
  * open from a drop on the board. A drop moves nothing: "Cancel, put it back"
  * leaves the card where it was, and a blocked part dropped on Building gets
- * the refusal and stays in Ready to Build.
+ * the refusal and stays in Ready to Build. A Ready to Build part's build has
+ * Approve too, which queues it (StepBody) and calls `onApproved`.
  */
-function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
+function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
   const dialog = useRef(null);
   // The blocker the user chose to build instead, if any.
   const [instead, setInstead] = useState(null);
@@ -1930,6 +2014,7 @@ function StepDialog({ card, jobs, cards = [], onStart, onClose }) {
           key={`${plan.command}:${plan.target}`}
           plan={plan}
           onStart={onStart}
+          onApproved={onApproved}
           onCancel={close}
           onInstead={setInstead}
         />
@@ -2267,7 +2352,9 @@ function StageStrip({ stages }) {
  * opens and scrolls into view; opening or closing a part calls `onOpenPart`
  * with its number, or null, to put it in the address. `onTitle` is called
  * with the bundle's title once it is loaded (the key if no bundle has it),
- * for the page title.
+ * for the page title. `queue` is the build queue (GET /api/queue), given only
+ * in BundleModal, over the board: a queued part shows Queued, with why it
+ * waits, and Unqueue (DELETE /api/queue/:issue, then `onQueueChanged`).
  */
 function BundleBody({
   bundleKey,
@@ -2279,6 +2366,8 @@ function BundleBody({
   jobs = [],
   openPart = null,
   onOpenPart,
+  queue = [],
+  onQueueChanged,
 }) {
   const { sources, error, setError, load, refresh } = data;
   // The bundle's parts with unsaved edits, for Draft again's warning.
@@ -2416,6 +2505,14 @@ function BundleBody({
                 version={jobsVersion}
                 openFromAddress={openPart === part.part}
                 onOpenChange={(isOpen) => onPartOpen(part.part, isOpen)}
+                queued={
+                  part.issue != null ? (queue.find((e) => e.issue === part.issue) ?? null) : null
+                }
+                onUnqueue={() =>
+                  unqueueBuild(part.issue)
+                    .then(() => onQueueChanged?.())
+                    .catch((e) => setError(e.message))
+                }
               />
             ))
           )}
@@ -2487,7 +2584,9 @@ function BundleBody({
  * it does not jump as its images and drafts load. Close, Escape or a click on the backdrop
  * calls `onClose`, which moves the address back to `#/bundles`; the modal
  * stays open until the address changes, so leaving a draft with unsaved
- * edits asks first (App.jsx) and stays put if you cancel.
+ * edits asks first (App.jsx) and stays put if you cancel. It is given the
+ * board's build `queue`, so a queued part shows Queued and Unqueue
+ * (`onQueueChanged` reads the queue again after an Unqueue).
  */
 function BundleModal({
   bundleKey,
@@ -2499,6 +2598,8 @@ function BundleModal({
   jobs,
   openPart,
   onOpenPart,
+  queue,
+  onQueueChanged,
 }) {
   const dialog = useRef(null);
   useEffect(() => {
@@ -2529,6 +2630,8 @@ function BundleModal({
         jobs={jobs}
         openPart={openPart}
         onOpenPart={onOpenPart}
+        queue={queue}
+        onQueueChanged={onQueueChanged}
       />
     </dialog>
   );
