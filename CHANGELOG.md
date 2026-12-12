@@ -31,10 +31,10 @@
   "lint ok" replaces the bare ✓.
 - A part leads with what to decide or do now, in a sentence with its
   buttons: "PR #166 is ready: review it and merge it on GitHub." with the
-  run's reasons and cost, "Review PR #166 ↗" and Rebuild…; "#165 is posted
+  run's reasons and cost, "Review PR #166 ↗" and "Build again…"; "#165 is posted
   and ready to build." with Build…; "Build #165 once part 1 (#164) is
   merged." with "Build anyway…"; a closed PR or a run with no PR with
-  Rebuild…; a draft with Post…. Under it, the packet (its file, issue, run
+  "Build again…"; a draft with Post…. Under it, the packet (its file, issue, run
   and PR times, Edit, Check, Revise, "Update issue…", images and draft text)
   is folded once the part is posted, and open on a draft not posted yet.
 - "Add images" is a small "+ Add image" link, its note now its tooltip, and
@@ -45,6 +45,13 @@
   packet updates the address without adding to the history.
 
 ## 0.3.0
+
+- In `zymase ui`, a part that has already been built (it has a run, whatever
+  its state and with or without a PR, or an open PR) labels its build button
+  "Build again…": on the board's side panel of a Ready to Merge card or of a
+  Building card whose run ended, and on the bundle view's per-part button.
+  A Ready to Merge card's side panel also has a "View PR" button that opens
+  the part's PR on GitHub.
 
 - A root CLAUDE.md, read by `zymase draft` and `zymase build` sessions in this
   repository, says where each behaviour is documented next to the code, and

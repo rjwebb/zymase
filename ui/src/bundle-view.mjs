@@ -128,7 +128,7 @@ function statusPhrase(labels) {
  * both posted · next: Build #164". The next step is answering a waiting job,
  * else drafting an idea, else reviewing a split with nothing posted, else the
  * first part (in order) with a step and nothing to wait on ("Post part 2",
- * "Build #164", "Rebuild #164", "Review PR #170"), else none. An archived
+ * "Build #164", "Build #164 again", "Review PR #170"), else none. An archived
  * bundle has no next step.
  * @param {Bundle} bundle
  * @param {Job[]} own the bundle's own jobs (those whose ref finds it)
@@ -162,7 +162,7 @@ export function bundleSummary(bundle, own, jobs, open) {
       const name = parts.length > 1 ? `part ${part.part}` : "the draft";
       if (step === "post") next = `Post ${name}`;
       else if (step === "pr") next = `Review PR #${part.pr?.number}`;
-      else next = `${part.run ? "Rebuild" : "Build"} #${part.issue}`;
+      else next = `Build #${part.issue}${part.run ? " again" : ""}`;
       break;
     }
   if (next) out.push(`next: ${next}`);
@@ -198,8 +198,8 @@ export const shortId = (id) => (/^[0-9a-f]{8}-/.test(id) ? id.slice(0, 8) : id);
  * What an open part leads with: the one thing to decide or do about it now,
  * as a sentence (`text`), a detail line (`detail`, such as the run's
  * reasons) and the step's kind, which picks its buttons in PartPanel:
- * "pr" (review the open PR on GitHub and merge it there; Rebuild… if it is
- * wrong), "build" (Build… a posted part, or Rebuild… one whose run ended
+ * "pr" (review the open PR on GitHub and merge it there; "Build again…" if it
+ * is wrong), "build" (Build… a posted part, or "Build again…" one whose run ended
  * with no open PR), "post" (Post… a draft), "wait" (a build waits on
  * another part or issue to merge first), or "none" (building, drafting,
  * merged: nothing to do but wait or look). Null in an archived bundle and
@@ -233,8 +233,8 @@ export function partStep(part, bundle, jobs, drafting, waitsOn) {
   if (column === "building") {
     const text =
       part.pr?.state === "CLOSED"
-        ? `${pr} was closed without merging. Rebuild to try again.`
-        : `The run ended${run ? ` ${run.state}` : ""} with no PR. Rebuild to try again.`;
+        ? `${pr} was closed without merging. Build it again to try again.`
+        : `The run ended${run ? ` ${run.state}` : ""} with no PR. Build it again to try again.`;
     return { kind: "build", text, detail: reasons };
   }
   if (column === "toBuild") {

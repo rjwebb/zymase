@@ -14,6 +14,7 @@ import {
 import {
   blockerPlan,
   board,
+  buildLabel,
   bundleTitle,
   COLUMN_TITLES,
   COLUMNS,
@@ -1020,8 +1021,9 @@ function PartPanel({
  * The top of an open part: its step (bundle-view.mjs partStep), the one thing
  * to decide or do about it now, as a sentence with a detail line under it and
  * the step's buttons. An open PR: "Review PR #n ↗" (opens it on GitHub, where
- * it is merged) and "Rebuild…" for when it is wrong; a part to build or
- * rebuild: Build… or Rebuild…; one whose build waits on another to merge:
+ * it is merged) and "Build again…" for when it is wrong; a part to build or
+ * build again: its buildLabel (Build… or "Build again…"); one whose build
+ * waits on another to merge:
  * "Build anyway…"; a draft: Post…. Build… and Post… open their forms here.
  */
 function PartStep({
@@ -1035,7 +1037,7 @@ function PartStep({
   saveThenStart,
   dirty,
 }) {
-  const buildLabel = step.kind === "wait" ? "Build anyway…" : part.run ? "Rebuild…" : "Build…";
+  const label = step.kind === "wait" ? "Build anyway…" : buildLabel(part);
   const button = (name, label, primary) => (
     <button
       type="button"
@@ -1058,7 +1060,7 @@ function PartStep({
         {canBuild &&
           step.kind !== "none" &&
           step.kind !== "post" &&
-          button("build", buildLabel, step.kind === "build")}
+          button("build", label, step.kind === "build")}
         {step.kind === "post" && button("post", "Post…", true)}
       </div>
       {action === "build" && (
@@ -1123,7 +1125,7 @@ function PartButtons({
             className={action === "build" ? "active" : ""}
             onClick={() => toggle("build")}
           >
-            {part.run ? "Rebuild…" : "Build…"}
+            {buildLabel(part)}
           </button>
         )}
         {canPost && !part.issue && !stepPosts && (

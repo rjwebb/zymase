@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   blockerPlan,
   board,
+  buildLabel,
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
@@ -362,7 +363,7 @@ describe("board: blocked parts", () => {
 });
 
 describe("board: Ready to Merge", () => {
-  it("puts a part with a run and an open PR in Ready to Merge, with Build… as its step", () => {
+  it("puts a part with a run and an open PR in Ready to Merge, with Build again… as its step", () => {
     const list = all({
       packets: [packet({ file: "one.md", issue: 7 })],
       runs: [run(7, 100)],
@@ -404,6 +405,36 @@ describe("board: Ready to Merge", () => {
     const { top } = board(list, [job("j1", "build", "7", "running", "7")], []);
     expect(keys(top.building)).toEqual(["one"]);
     expect(top.toMerge.cards).toEqual([]);
+  });
+
+  it("labels a part with an open PR Build again…, with or without a run", () => {
+    for (const runs of [[run(7, 100)], []]) {
+      const list = all({
+        packets: [packet({ file: "one.md", issue: 7 })],
+        runs,
+        prs: [pr(7, "OPEN")],
+      });
+      expect(buildLabel(list[0].parts[0])).toBe("Build again…");
+    }
+  });
+
+  it("labels a part Build again… once it has a run, whatever its state or PR", () => {
+    const escalated = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [{ ...run(7, 100), state: "ESCALATE" }],
+    });
+    const closed = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "CLOSED")],
+    });
+    for (const list of [escalated, closed])
+      expect(buildLabel(list[0].parts[0])).toBe("Build again…");
+  });
+
+  it("labels a part with no run and no PR Build…", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7 })] });
+    expect(buildLabel(list[0].parts[0])).toBe("Build…");
   });
 
   it("keeps a part with a run and a closed PR in Building", () => {

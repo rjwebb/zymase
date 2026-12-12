@@ -134,7 +134,7 @@ describe("bundleSummary", () => {
       "2 parts",
       "#164",
       "1 run ESCALATE, 1 draft",
-      "next: Rebuild #164",
+      "next: Build #164 again",
     ]);
   });
 
@@ -211,12 +211,12 @@ describe("partStep", () => {
   it("asks for a rebuild after a closed PR or a run with no PR", () => {
     const closed = part({ issue: 5, run, pr: pr("CLOSED") });
     expect(partStep(closed, bundle([closed]), [], false, [])?.text).toBe(
-      "PR #9 was closed without merging. Rebuild to try again.",
+      "PR #9 was closed without merging. Build it again to try again.",
     );
     const noPr = part({ issue: 5, run });
     expect(partStep(noPr, bundle([noPr]), [], false, [])).toMatchObject({
       kind: "build",
-      text: "The run ended ESCALATE with no PR. Rebuild to try again.",
+      text: "The run ended ESCALATE with no PR. Build it again to try again.",
     });
   });
 
