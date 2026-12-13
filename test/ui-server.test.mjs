@@ -724,7 +724,7 @@ describe("the zymase ui ideas routes", () => {
       return call[call.indexOf("--json") + 1];
     };
     expect(json("issue")).toBe("number,title,labels,url,createdAt,updatedAt");
-    expect(json("pr")).toBe("number,title,url,state,headRefName,createdAt,updatedAt");
+    expect(json("pr")).toBe("number,title,url,state,headRefName,baseRefName,createdAt,updatedAt");
   });
 
   it("answers no PRs and prsError when gh fails", async () => {
@@ -1196,6 +1196,32 @@ describe("the zymase ui ideas routes", () => {
       expect(calls.length).toBe(before);
     });
 
+    it("keeps the branch a delivered PR was opened against", async () => {
+      const { request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await request("/api/prs");
+      const sent = await deliver(request, "pull_request", {
+        action: "opened",
+        pull_request: {
+          number: 12,
+          title: "On top",
+          html_url: "https://github.com/o/r/pull/12",
+          state: "open",
+          head: { ref: "factory/4-on-top" },
+          base: { ref: "factory/3-fix-it" },
+        },
+      });
+      expect(sent.status).toBe(204);
+      const { prs } = await (await request("/api/prs")).json();
+      expect(prs).toContainEqual({
+        number: 12,
+        title: "On top",
+        url: "https://github.com/o/r/pull/12",
+        state: "OPEN",
+        headRefName: "factory/4-on-top",
+        baseRefName: "factory/3-fix-it",
+      });
+    });
+
     it("refuses a missing or wrong signature and changes nothing", async () => {
       const { request } = ideasSetup(workingGh, { webhookSecret: secret });
       await request("/api/ideas");
@@ -1434,6 +1460,32 @@ describe("the build queue's routes", () => {
     await request("/api/queue", { method: "POST", body: { issue: 12, opts: { budget: "7" } } });
     const { queue } = await (await request("/api/queue")).json();
     expect(queue.map((/** @type {any} */ e) => [e.issue, e.opts.budget])).toEqual([[12, "7"]]);
+  });
+
+  it("keeps a stackOn in the entry, which waits for the parent's PR", async () => {
+    const { bundle, started, request } = queueSetup();
+    const res = await request("/api/queue", {
+      method: "POST",
+      body: { issue: 12, opts: { stackOn: 13 } },
+    });
+    expect(res.status).toBe(201);
+    expect((await res.json()).opts).toEqual({ budget: "5", repairs: 1, stackOn: 13 });
+    expect(started).toEqual([]);
+    expect(await (await request("/api/queue")).json()).toEqual({
+      queue: [
+        {
+          issue: 12,
+          bundle: bundle.id,
+          approved: expect.any(String),
+          opts: { budget: "5", repairs: 1, stackOn: 13 },
+          waiting: "waiting for #13's PR",
+        },
+      ],
+    });
+    const post = async (/** @type {any} */ body) =>
+      (await request("/api/queue", { method: "POST", body })).status;
+    expect(await post({ issue: 12, opts: { stackOn: 12 } })).toBe(400);
+    expect(await post({ issue: 12, opts: { stackOn: "x" } })).toBe(400);
   });
 
   it("refuses a request validateJob rejects, and an issue no bundle holds", async () => {
