@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   postAnswers,
   questionOptions,
+  questionsWording,
   recentSteps,
   splitReason,
   stopJob,
@@ -46,28 +47,35 @@ function useItems(id) {
 }
 
 /**
- * Draft's or revise's questions: a text box each, with a button per choice
- * the question offers (questionOptions), which puts its label at the start of
- * the box and keeps any comment after it, so the box stays free text. An
- * empty box keeps the draft's guess; Cmd-Enter or Ctrl-Enter sends.
+ * A waiting job's questions: a text box each. For draft and revise, a button
+ * per choice the question offers (questionOptions) puts its label at the
+ * start of the box and keeps any comment after it, so the box stays free
+ * text, and an empty box keeps the draft's guess. For brainstorm
+ * (questionsWording), the questions are open, an empty box skips one, and
+ * "End and write the idea" sends the answers typed so far with `end: true`,
+ * which is how a brainstorm is finished. Cmd-Enter or Ctrl-Enter sends.
  */
-function DrawerQuestions({ id, questions, onAnswered, setError }) {
+function DrawerQuestions({ id, command, questions, onAnswered, setError }) {
   const [answers, setAnswers] = useState(() => questions.map(() => ""));
   const [busy, setBusy] = useState(false);
   const first = useRef(null);
+  const wording = questionsWording(command);
   useEffect(() => first.current?.focus({ preventScroll: true }), []);
   const set = (i, value) => setAnswers(answers.map((a, j) => (j === i ? value : a)));
-  const submit = async (e) => {
-    e.preventDefault();
+  const send = async (end) => {
     setBusy(true);
     setError("");
     try {
-      await postAnswers(id, { answers });
+      await postAnswers(id, end ? { answers, end: true } : { answers });
       onAnswered();
     } catch (err) {
       setError(err.message);
       setBusy(false);
     }
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    send(false);
   };
   // Cmd-Enter or Ctrl-Enter sends the answers from any field, as on the job screen.
   const onKeyDown = (e) => {
@@ -78,9 +86,9 @@ function DrawerQuestions({ id, questions, onAnswered, setError }) {
   };
   return (
     <form className="drawer-questions" onSubmit={submit}>
-      <p className="muted small drawer-note">An empty answer keeps the draft's guess.</p>
+      <p className="muted small drawer-note">{wording.note}</p>
       {questions.map((q, i) => {
-        const options = questionOptions(q);
+        const options = wording.options ? questionOptions(q) : [];
         return (
           <div key={q} className="drawer-question">
             <label htmlFor={`answer-${i}`}>
@@ -116,6 +124,11 @@ function DrawerQuestions({ id, questions, onAnswered, setError }) {
       <button type="submit" className="primary drawer-send" disabled={busy}>
         Send answers and continue
       </button>
+      {wording.end && (
+        <button type="button" className="drawer-end" disabled={busy} onClick={() => send(true)}>
+          {wording.end}
+        </button>
+      )}
     </form>
   );
 }
@@ -187,7 +200,8 @@ function Step({ item }) {
  * revise's "keep the n packets?" shows the split above its Yes and No
  * (SplitSummary): the reason and each part, opening to its draft. "What Claude
  * has done so far", collapsed at first, lists the job's last RECENT prose and
- * tool steps. Send answers and continue, a confirm's Yes or No, and Stop job
+ * tool steps. Send answers and continue, a brainstorm's End and write the
+ * idea (DrawerQuestions), a confirm's Yes or No, and Stop job
  * (after a second click: "Stop it", or "Stop it (the worktree stays)" for a
  * build, / "Keep it running") post, then call `onChanged` (refreshing the job
  * list, so the card's amber border goes at once) and close; Later and Escape
@@ -248,6 +262,7 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
         <DrawerQuestions
           key={pending.questions.join("\n")}
           id={id}
+          command={job.command}
           questions={pending.questions}
           onAnswered={done}
           setError={setError}

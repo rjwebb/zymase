@@ -417,3 +417,97 @@ describe("createJobs stop and clear", () => {
     expect(jobs.list()).toEqual([]);
   });
 });
+
+describe("brainstorm jobs", () => {
+  it("takes an idea file or a description, and not an issue number", () => {
+    expect(
+      validateJob({ command: "brainstorm", target: ".factory/ideas/x.md" }, repoRoot),
+    ).toMatchObject({
+      spec: {
+        command: "brainstorm",
+        target: path.join(repoRoot, ".factory", "ideas", "x.md"),
+        opts: { budget: "2", ask: true },
+      },
+    });
+    expect(
+      validateJob({ command: "brainstorm", target: "add a dark mode" }, repoRoot),
+    ).toMatchObject({ spec: { target: "add a dark mode" } });
+    for (const target of ["12", "#12"])
+      expect(validateJob({ command: "brainstorm", target }, repoRoot)).toEqual({
+        error: "brainstorm takes an idea file or a description, not an issue number.",
+      });
+    expect(validateJob({ command: "brainstorm", target: "docs/x.md" }, repoRoot)).toEqual({
+      error: "Not an idea file in .factory/ideas/.",
+    });
+    expect(
+      validateJob(
+        { command: "brainstorm", target: ".factory/ideas/x.md", opts: { force: true } },
+        repoRoot,
+      ),
+    ).toEqual({ error: 'brainstorm has no option "force"' });
+    const spec = specOf({
+      command: "brainstorm",
+      target: ".factory/ideas/x.md",
+      opts: { model: "opus", effort: "high", budget: "3", ask: false },
+    });
+    expect(commandLine(spec, repoRoot)).toBe(
+      "pnpm exec zymase brainstorm .factory/ideas/x.md --budget 3 --no-ask --model opus --effort high",
+    );
+  });
+
+  it("clashes with a draft of the same idea, and names the idea as its work", () => {
+    const brainstorm = specOf({ command: "brainstorm", target: ".factory/ideas/some-idea.md" });
+    const draft = specOf({ command: "draft", target: ".factory/ideas/some-idea.md" });
+    expect(clashKey(brainstorm)).toBe("idea:some-idea");
+    expect(clashKey(specOf({ command: "brainstorm", target: "Some idea" }))).toBe("idea:some-idea");
+    expect(workRef(brainstorm)).toBe("some-idea");
+    // Either way round, while the first runs.
+    for (const [a, b] of [
+      [brainstorm, draft],
+      [draft, brainstorm],
+    ]) {
+      const jobs = createJobs({ runner: () => new Promise(() => {}) });
+      const first = jobs.start(a);
+      if (!("job" in first)) throw new Error("clash");
+      expect(jobs.start(b)).toEqual({ clash: first.job });
+    }
+    // A draft of another idea, or of an issue, does not clash.
+    const jobs = createJobs({ runner: () => new Promise(() => {}) });
+    jobs.start(brainstorm);
+    expect(
+      jobs.start(specOf({ command: "draft", target: ".factory/ideas/other.md" })),
+    ).toHaveProperty("job");
+    expect(jobs.start(specOf({ command: "draft", target: "12" }))).toHaveProperty("job");
+  });
+
+  it("ends a waiting job's questions when the answers say end", async () => {
+    /** @type {any} */
+    let got;
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        got = await io.ask(["First?", "Second?"]);
+        return 0;
+      },
+    });
+    const started = jobs.start(specOf({ command: "brainstorm", target: ".factory/ideas/x.md" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    await vi.waitFor(() => expect(job.state).toBe("waiting"));
+    expect(jobs.answer(job.id, { answers: ["Yes"], end: "soon" })).toEqual({
+      status: 400,
+      error: "end is not true or false",
+    });
+    expect(jobs.answer(job.id, { answers: ["Yes"], end: true })).toEqual({ status: 200 });
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect([...got]).toEqual([
+      { q: "First?", a: "Yes" },
+      { q: "Second?", a: "" },
+    ]);
+    expect(got.ended).toBe(true);
+    expect(job.events.find((e) => e.type === "answered")).toEqual({
+      type: "answered",
+      answers: got,
+      ended: true,
+    });
+  });
+});

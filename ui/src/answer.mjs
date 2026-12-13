@@ -9,7 +9,8 @@
  * numbered choices, `(a) …, (b) …` or `1. …, 2. …`, or a yes/no question,
  * each ending "(the draft assumes …)". questionOptions() reads those choices
  * as option buttons, and withOption() is what a button puts in the question's
- * text box, which stays free text.
+ * text box, which stays free text. Brainstorm asks open questions instead,
+ * and ends only when the owner ends it (questionsWording()).
  */
 import { api } from "./api.mjs";
 import { bundleTitle } from "./board.mjs";
@@ -182,10 +183,31 @@ export const recentSteps = (items, n = 10) =>
   items.filter((i) => i.kind === "text" || i.kind === "tool").slice(-n);
 
 /**
- * Answers a waiting job: `{ answers }` for its questions or `{ confirm }` for
- * a yes-or-no one (POST /api/jobs/:id/answers).
+ * How the drawer asks a waiting job's questions, by its command. Brainstorm's
+ * are open questions: no option buttons, an empty answer skips one, and since
+ * it asks round after round with no limit, an "End and write the idea" button
+ * (`end`) sends the answers typed so far with `end: true`, after which it
+ * writes the final idea. Draft's and revise's keep the draft's guess when
+ * left empty, offer their choices as buttons, and have no end button.
+ * @param {string} command
+ * @returns {{ note: string, options: boolean, end: string | null }}
+ */
+export function questionsWording(command) {
+  if (command === "brainstorm")
+    return {
+      note: "An empty answer skips the question. Brainstorm keeps asking until you end it.",
+      options: false,
+      end: "End and write the idea",
+    };
+  return { note: "An empty answer keeps the draft's guess.", options: true, end: null };
+}
+
+/**
+ * Answers a waiting job: `{ answers }` for its questions, with `end: true` to
+ * end the conversation with them (brainstorm then writes its final idea), or
+ * `{ confirm }` for a yes-or-no one (POST /api/jobs/:id/answers).
  * @param {string} id
- * @param {{ answers: string[] } | { confirm: boolean }} body
+ * @param {{ answers: string[], end?: boolean } | { confirm: boolean }} body
  */
 export const postAnswers = (id, body) =>
   api(`/api/jobs/${encodeURIComponent(id)}/answers`, { method: "POST", body });

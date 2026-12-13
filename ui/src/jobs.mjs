@@ -5,7 +5,7 @@
  * without a DOM. Also the job view's name, purpose line and model.
  */
 
-import { bundleTitle } from "./board.mjs";
+import { bundleTitle, namesBundle } from "./board.mjs";
 
 /**
  * A job as GET /api/jobs returns it (the fields used here).
@@ -96,7 +96,8 @@ export function partName(bundle, part) {
 /**
  * The job view's heading: "Check part 4", "Build #12", "Draft <bundle title>",
  * or, with no bundle found, the verb and the target's file name or issue.
- * Draft and revise name the whole bundle; the others the part they name
+ * Brainstorm, draft and revise name the whole bundle (namesBundle() in
+ * board.mjs); the others the part they name
  * (namesPart() in board.mjs), when one does.
  * @param {Pick<Job, "command" | "target">} job
  * @param {import("./work.mjs").Bundle} [bundle]
@@ -105,8 +106,7 @@ export function partName(bundle, part) {
 export function jobName(job, bundle, part) {
   const verb = jobVerb(job.command);
   if (bundle) {
-    if (job.command === "draft" || job.command === "revise")
-      return `${verb} ${bundleTitle(bundle)}`;
+    if (namesBundle(job)) return `${verb} ${bundleTitle(bundle)}`;
     const name = partName(bundle, part);
     if (name) return `${verb} ${name}`;
   }
@@ -121,6 +121,8 @@ export function jobName(job, bundle, part) {
  * subcommands in bin/zymase.mjs.
  */
 const PURPOSES = {
+  brainstorm:
+    "Asks questions about the idea and the code, and replaces the idea file with a more detailed idea; it writes no draft.",
   draft:
     "Reads the issue or idea and the code and writes a draft under .factory/packets/; it doesn't edit the issue.",
   revise: "Rewrites the draft from your comment; it doesn't edit the issue.",
