@@ -83,7 +83,7 @@ const queuedFor = (part, queue) => {
 /**
  * A bundle's row: its parts' cards, the count of its parts and of those
  * merged, its cost (its parts' latest build runs'), whether any of its
- * jobs waits for answers, and `jobs`: its bundle's draft and revise jobs,
+ * jobs waits for answers, and `jobs`: its bundle's brainstorm, draft and revise jobs (namesBundle),
  * oldest first, which name the whole bundle and so are on none of its cards.
  * @typedef {{ key: string, bundle: Bundle, parts: number, merged: number, cost: number,
  *   waiting: boolean, jobs: Job[], cells: Cells }} Row
@@ -96,13 +96,22 @@ const queuedFor = (part, queue) => {
 const targetIssue = (target) => (/^#?\d+$/.test(target) ? Number(target.replace("#", "")) : null);
 
 /**
+ * Whether a job works on its whole bundle rather than one part: a brainstorm
+ * of its idea, or a draft or revise. Its pill goes on the bundle's card (or
+ * its row's header), as a draft's does.
+ * @param {Pick<Job, "command">} job
+ */
+export const namesBundle = (job) =>
+  job.command === "brainstorm" || job.command === "draft" || job.command === "revise";
+
+/**
  * Whether a job names a part: its issue number, or its draft's path or file.
- * A draft or revise names the whole bundle, not one part.
+ * A brainstorm, draft or revise names the whole bundle, not one part (namesBundle).
  * @param {Job} job
  * @param {Part} part
  */
 export function namesPart(job, part) {
-  if (job.command === "draft" || job.command === "revise") return false;
+  if (namesBundle(job)) return false;
   const t = job.target;
   if (part.issue != null && targetIssue(t) === part.issue) return true;
   if (!part.file || !part.path) return false;
@@ -230,7 +239,7 @@ export function board(list, jobs, openIssues, queue = []) {
         bundle,
         ...rowSummary(bundle),
         waiting: own.some((j) => j.state === "waiting"),
-        jobs: own.filter((j) => j.command === "draft" || j.command === "revise"),
+        jobs: own.filter(namesBundle),
         cells,
       });
       continue;

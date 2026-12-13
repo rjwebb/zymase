@@ -10,6 +10,7 @@
  * GET /api/ideas, GET /api/packets, GET /api/runs and GET /api/prs return.
  * Pure, so it is tested without a DOM.
  */
+import { jobOpts, workFields } from "./options.mjs";
 import { reviseTarget } from "./targets.mjs";
 
 /**
@@ -219,6 +220,44 @@ export function draftLabel({ again, ideaDirty }) {
   if (ideaDirty) return "Save and draft";
   return again ? "Overwrite and draft again" : "Draft";
 }
+
+/**
+ * The idea file a bundle's "Brainstorm…" brainstorms (its local idea's path,
+ * `.factory/ideas/<key>.md`), or null when it offers none: only a bundle at
+ * the idea stage whose idea is a local file, not an issue idea.
+ * @param {Pick<Bundle, "stage" | "idea">} bundle
+ * @returns {string | null}
+ */
+export function brainstormTarget(bundle) {
+  if (bundle.stage !== "idea" || bundle.idea?.kind !== "local") return null;
+  return bundle.idea.path;
+}
+
+/**
+ * The Brainstorm form's fields: draft's and revise's model, effort and budget
+ * (per round), under "Options" (workFields in options.mjs). Its questions are
+ * always asked in the answer drawer, so it has no "ask" field.
+ * @returns {import("./options.mjs").Field[]}
+ */
+export const brainstormFields = () => workFields("revise").filter((f) => f.name !== "ask");
+
+/**
+ * The `opts` of a `brainstorm` job for the Brainstorm form's values, as
+ * jobOpts gives them (an empty model or effort left out).
+ * @param {Record<string, string | boolean>} values
+ */
+export function brainstormOpts(values) {
+  const { ask: _ask, ...opts } = jobOpts("revise", values);
+  return opts;
+}
+
+/**
+ * The submit label of the bundle's Brainstorm form: "Brainstorm", or "Save
+ * and brainstorm" while the idea has unsaved edits, which it saves first.
+ * @param {{ ideaDirty: boolean }} state
+ */
+export const brainstormLabel = ({ ideaDirty }) =>
+  ideaDirty ? "Save and brainstorm" : "Brainstorm";
 
 /**
  * The pull requests from a run's branch, on GitHub: a search for `is:pr head:<branch>`.
