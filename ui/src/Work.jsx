@@ -31,8 +31,10 @@ import {
   waitingCount,
 } from "./board.mjs";
 import {
+  buildAllPlan,
   bundleJobs,
   bundleSummary,
+  canBuildAll,
   isDrafting,
   partJobs,
   partStatus,
@@ -310,16 +312,18 @@ function IdeaCell({ idea, href }) {
  * A form's option fields (ui/src/options.mjs), the options `zymase
  * <subcommand>` takes with the CLI's defaults: ticks first, then model and
  * effort (dropdowns of the claude CLI's aliases and effort levels), budget and
- * repairs under an "Options" that opens. `extra` adds to a tick's label.
+ * repairs under an "Options" that opens. `extra` adds to a tick's label;
+ * a tick named in `locked` shows that value, ticked or not, and is disabled.
  */
-function OptionFields({ fields, values, setValues, extra = {} }) {
+function OptionFields({ fields, values, setValues, extra = {}, locked = {} }) {
   const set = (name, value) => setValues({ ...values, [name]: value });
   const input = (f) =>
     f.kind === "bool" ? (
       <label key={f.name} className="check">
         <input
           type="checkbox"
-          checked={Boolean(values[f.name])}
+          disabled={f.name in locked}
+          checked={Boolean(f.name in locked ? locked[f.name] : values[f.name])}
           onChange={(e) => set(f.name, e.target.checked)}
         />
         <span>
@@ -530,6 +534,117 @@ function BuildForm({ issue, run, dirty, onStart, onCancel }) {
 }
 
 /**
+ * "Build all…"'s form, in the bundle view (BundleActions) and in a dialog
+ * over the Bundles board (BuildAllDialog, from a bundle's row header): it
+ * puts every part buildAllPlan picks on the build queue, never starting a
+ * job itself. "stacked" (ticked at first) makes each part's PR build on the
+ * part before it (`stackOn`, as `zymase build --stack-on`); while it is
+ * ticked, post is forced on and shown ticked and disabled, since a stacked
+ * part needs the part below it pushed. Then build's options (workFields
+ * "build"; force when a part to build has an earlier run). It lists the
+ * issues it builds, each with what it stacks on. "Approve all" calls
+ * approveBuild (POST /api/queue) for each, in part order; a failed approval
+ * shows its error and stops the rest. Either way it then calls `onApproved`
+ * (which reads the queue again), and on success `onDone`. The queue starts
+ * each part once nothing blocks or conflicts, a stacked one once the PR
+ * below it is open.
+ */
+function BuildAllForm({ parts, jobs, queue, onApproved, onDone, onCancel }) {
+  const [stacked, setStacked] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const plan = buildAllPlan(parts, jobs, queue, stacked);
+  const context = {
+    run: plan.some((e) => parts.find((p) => p.issue === e.issue)?.run),
+  };
+  const fields = workFields("build", context);
+  const [values, setValues] = useState(() => initialValues(workFields("build", { run: true })));
+  const locked = stacked ? { post: true } : {};
+  const approveAll = async () => {
+    const opts = { ...jobOpts("build", values, context), ...locked };
+    setBusy(true);
+    setError("");
+    let ok = true;
+    for (const { issue, stackOn } of plan) {
+      try {
+        await approveBuild(issue, { ...opts, ...(stackOn ? { stackOn } : {}) });
+      } catch (e) {
+        setError(`Could not approve #${issue}: ${e.message}`);
+        ok = false;
+        break;
+      }
+    }
+    setBusy(false);
+    onApproved?.();
+    if (ok) onDone?.();
+  };
+  return (
+    <form
+      className="inline-form build-all"
+      onSubmit={(e) => {
+        e.preventDefault();
+        approveAll();
+      }}
+    >
+      <label className="check">
+        <input type="checkbox" checked={stacked} onChange={(e) => setStacked(e.target.checked)} />
+        <span>stacked: each part's PR builds on the one before it</span>
+      </label>
+      <OptionFields
+        fields={fields}
+        values={values}
+        setValues={setValues}
+        locked={locked}
+        extra={{ force: values.post || stacked ? ", and close its PR" : "" }}
+      />
+      <ul className="build-all-plan">
+        {plan.map(({ issue, stackOn }) => (
+          <li key={issue}>
+            #{issue}
+            <span className="muted">{stackOn ? ` on #${stackOn}` : " on main"}</span>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error">{error}</p>}
+      <div className="buttons">
+        <button type="submit" className="primary" disabled={busy || !plan.length}>
+          Approve all
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * BuildAllForm in a modal over the Bundles board, opened from a bundle's row
+ * header, as StepDialog is: Escape or Cancel closes it, as does approving.
+ */
+function BuildAllDialog({ bundle, jobs, queue, onApproved, onClose }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const d = dialog.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  const close = () => dialog.current?.close();
+  return (
+    <dialog ref={dialog} className="step-dialog" onClose={onClose}>
+      <h3>Build all of {bundleTitle(bundle)}</h3>
+      <BuildAllForm
+        parts={bundle.parts}
+        jobs={jobs}
+        queue={queue}
+        onApproved={onApproved}
+        onDone={close}
+        onCancel={close}
+      />
+    </dialog>
+  );
+}
+
+/**
  * The name a bundle's drafts have in .factory/packets/: its first draft's key,
  * else its local idea's, else its key (a bundle with an ID is keyed by it).
  */
@@ -552,23 +667,49 @@ function draftKeyOf(bundle) {
  * ask a question: the form closes, or stays open if the job could not start
  * (the error shows in the view), and the job is in the Jobs list at once.
  *
+ * When more than one part can be built now (canBuildAll, from `jobs` and the
+ * build queue `queue`), "Build all…" opens BuildAllForm (`action`
+ * "buildAll"), which puts those parts on the build queue, stacked or as
+ * separate PRs, then calls `onQueueChanged` and closes.
+ *
  * `dirty` is whether the drafts have unsaved edits, for Draft again's warning;
  * `ideaDirty` whether the idea has, which Draft and Draft again save first with
  * `saveIdea`, starting no job when that fails.
  */
-function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = false, saveIdea }) {
+function BundleActions({
+  bundle,
+  action,
+  setAction,
+  start,
+  dirty,
+  ideaDirty = false,
+  saveIdea,
+  jobs = [],
+  queue = [],
+  onQueueChanged,
+}) {
   const idea = bundle.idea;
   const source =
     idea?.kind === "local" ? idea.path : idea?.kind === "issue" ? String(idea.number) : "";
   const issueIdea = bundle.stage === "idea" && idea?.kind === "issue";
   const canDraft = bundle.stage === "idea" && Boolean(source);
   const canDraftAgain = bundle.parts.some((p) => p.file) && Boolean(source);
-  if (!canDraft && !canDraftAgain && !issueIdea) return null;
+  const buildAll = canBuildAll(bundle.parts, jobs, queue);
+  if (!canDraft && !canDraftAgain && !issueIdea && !buildAll) return null;
   const toggle = (name) => setAction(action === name ? null : name);
   return (
     <>
-      {(canDraft || issueIdea) && (
+      {(canDraft || issueIdea || buildAll) && (
         <div className="buttons bundle-actions">
+          {buildAll && (
+            <button
+              type="button"
+              className={action === "buildAll" ? "active" : ""}
+              onClick={() => toggle("buildAll")}
+            >
+              Build all…
+            </button>
+          )}
           {canDraft && (
             <button
               type="button"
@@ -617,6 +758,16 @@ function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = fa
           onStart={(opts) =>
             start({ command: "build", target: source, opts }).then((job) => job && setAction(null))
           }
+          onCancel={() => setAction(null)}
+        />
+      )}
+      {action === "buildAll" && buildAll && (
+        <BuildAllForm
+          parts={bundle.parts}
+          jobs={jobs}
+          queue={queue}
+          onApproved={onQueueChanged}
+          onDone={() => setAction(null)}
           onCancel={() => setAction(null)}
         />
       )}
@@ -1502,7 +1653,9 @@ export function SourceErrors({ sources, error, setError }) {
  * part's build on the build queue (useQueue, GET /api/queue) instead: the
  * part stays in Ready to Build marked Queued, with why it waits, until the
  * server starts its build, and its part in the bundle modal has Unqueue. The
- * queue runs only while `zymase ui` runs. "+ New idea" opens its form in a modal over
+ * queue runs only while `zymase ui` runs. A bundle's row header has "Build
+ * all…" when more than one of its parts can be built now: BuildAllDialog
+ * queues them all, stacked or as separate PRs. "+ New idea" opens its form in a modal over
  * the board; the idea it adds shows on the board, which stays open.
  * A waiting job's "Answer n questions" (on its card), and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
@@ -1535,6 +1688,8 @@ export function Work({
   const [dropped, setDropped] = useState(null);
   // The id of the job whose questions the answer drawer shows.
   const [answering, setAnswering] = useState(null);
+  // The key of the row whose "Build all…" dialog is open.
+  const [buildingAll, setBuildingAll] = useState(null);
 
   const all = sources ? bundles(sources) : [];
   const open = Object.keys(sources?.ideas.issueTimes ?? {}).map(Number);
@@ -1635,7 +1790,10 @@ export function Work({
                     parts · n merged · $cost" (rowSummary), "waiting on you" while any
                     job of its bundle waits, a pill (JobPill) for each running or
                     waiting draft or revise of the bundle (row.jobs, which no card of
-                    the row holds), and Open (the bundle's view). */}
+                    the row holds), "Build all…" when more than one of its parts
+                    can be built now (canBuildAll, with the board's jobs and build
+                    queue), which opens BuildAllDialog and reads the queue again
+                    once it approves, and Open (the bundle's view). */}
                 <div className="board-lane-head">
                   <button
                     type="button"
@@ -1653,6 +1811,17 @@ export function Work({
                   {liveJobs(row.jobs).map((job) => (
                     <JobPill key={job.id} job={job} />
                   ))}
+                  {!row.bundle.archived &&
+                    row.bundle.stage !== "archived" &&
+                    canBuildAll(row.bundle.parts, jobs ?? [], queue) && (
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => setBuildingAll(row.key)}
+                      >
+                        Build all…
+                      </button>
+                    )}
                   <a
                     className="small"
                     href={routeHash({ screen: "bundles", open: row.bundle.id ?? row.key })}
@@ -1699,6 +1868,16 @@ export function Work({
           onStart={onStart}
           onApproved={loadQueue}
           onClose={() => setDropped(null)}
+        />
+      )}
+      {buildingAll && rows.some((r) => r.key === buildingAll) && (
+        <BuildAllDialog
+          key={`build-all:${buildingAll}`}
+          bundle={rows.find((r) => r.key === buildingAll).bundle}
+          jobs={jobs ?? []}
+          queue={queue}
+          onApproved={loadQueue}
+          onClose={() => setBuildingAll(null)}
         />
       )}
       {adding && (
@@ -2401,8 +2580,10 @@ function StageStrip({ stages }) {
  * - the stage strip (StageStrip);
  * - Unarchive with when it was archived (an archived bundle), or the archive
  *   confirm once chosen from "⋯", and the bundle's actions (BundleActions:
- *   Draft…, an issue's Check and Build…, and Draft again's form once chosen
- *   from "⋯");
+ *   Draft…, an issue's Check and Build…, Draft again's form once chosen
+ *   from "⋯", and "Build all…" when more than one part can be built now,
+ *   which queues them all, stacked or as separate PRs, then calls
+ *   `onQueueChanged`);
  * - each part (PartPanel), or the review screen of a split with nothing
  *   posted (Review);
  * - its idea, in a box closed at first once the bundle has parts: a local
@@ -2434,7 +2615,7 @@ function BundleBody({
   const { sources, error, setError, load, refresh } = data;
   // The bundle's parts with unsaved edits, for Draft again's warning.
   const [dirtyParts, setDirtyParts] = useState(() => new Set());
-  // The bundle action open ("draft", "again" or "build"), and whether the archive confirm is.
+  // The bundle action open ("draft", "again", "build" or "buildAll"), and whether the archive confirm is.
   const [action, setAction] = useState(null);
   const [archiving, setArchiving] = useState(false);
   const markDirty = useCallback(
@@ -2544,6 +2725,9 @@ function BundleBody({
               dirty={dirtyParts.size > 0}
               ideaDirty={ideaEditor.dirty}
               saveIdea={ideaEditor.save}
+              jobs={jobs}
+              queue={queue}
+              onQueueChanged={onQueueChanged}
             />
           )}
           {reviewing(current) ? (
