@@ -16,6 +16,7 @@ const PR = {
   url: "https://github.com/o/r/pull/11",
   state: "OPEN",
   headRefName: "factory/3-fix-it",
+  baseRefName: "main",
 };
 
 /**
@@ -98,6 +99,22 @@ describe("the zymase ui GitHub copy", () => {
     cache.upsertPr(thirteen);
     expect(cache.prs().prs).toEqual([thirteen, { ...PR, state: "MERGED" }]);
     expect(state.calls.filter((c) => c[0] === "issue")).toHaveLength(1);
+  });
+
+  it("keeps the branch each PR was opened against, from the fetch and through upserts", () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    expect(cache.prs().prs[0].baseRefName).toBe("main");
+    const prList = state.calls.find((c) => c[0] === "pr") ?? [];
+    expect(prList[prList.indexOf("--json") + 1]).toContain("baseRefName");
+    const stacked = {
+      ...PR,
+      number: 12,
+      headRefName: "factory/4-on-top",
+      baseRefName: "factory/3-fix-it",
+    };
+    cache.upsertPr(stacked);
+    expect(cache.prs().prs).toEqual([stacked, PR]);
   });
 
   it("keeps the issues' and PRs' createdAt and updatedAt, from the fetch and through upserts", () => {
