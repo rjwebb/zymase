@@ -724,8 +724,8 @@ Files:
 Each prints "wrote <file>", or, when it exists and --force is not given,
 "left <file>: it exists; --force overwrites it".
 
-.gitignore: each of .factory/packets/, .factory/ideas/, .factory/runs/ and
-.factory/bundles/ that the root .gitignore (made if needed) does not already ignore
+.gitignore: each of .factory/packets/, .factory/ideas/, .factory/runs/,
+.factory/bundles/ and .factory/log/ (the action log) that the root .gitignore (made if needed) does not already ignore
 is added under a "# zymase's local files" line, printing "added … to .gitignore",
 or "left .gitignore: it ignores zymase's local files" when there is none to add.
 

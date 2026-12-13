@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { bundleOf, setBundleArchived } from "../lib/bundle.mjs";
+import { queryLog } from "../lib/log.mjs";
 import { listIdeas, renderDraft, writeIdea } from "../lib/packet.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
@@ -125,6 +126,14 @@ esac
     expect(r.out).toContain(path.join(".factory", "ideas", "add-a-dark-mode.md"));
     expect(r.out).toContain("zymase draft .factory/ideas/add-a-dark-mode.md");
     expect(ghCalls()).toEqual([]);
+    expect(queryLog(checkout, { bundle: id ?? "" })).toMatchObject([
+      {
+        action: "idea",
+        via: "cli",
+        job: null,
+        details: { file: path.join(".factory", "ideas", "add-a-dark-mode.md") },
+      },
+    ]);
   });
 
   it("exits 1 for an idea that exists, unless --force is given", async () => {

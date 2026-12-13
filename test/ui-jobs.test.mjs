@@ -297,6 +297,21 @@ describe("createJobs stop and clear", () => {
     expect(job.events[2]).toEqual({ type: "answered", stopped: true });
   });
 
+  it("gives the command an I/O carrying the job's ID", async () => {
+    /** @type {string | undefined} */
+    let seen;
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        seen = io.job;
+        return 0;
+      },
+    });
+    const started = jobs.start(specOf({ command: "check", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    await vi.waitFor(() => expect(started.job.state).toBe("done"));
+    expect(seen).toBe(started.job.id);
+  });
+
   it("keeps each event's time in job.times, at the event's index", async () => {
     const before = Date.now();
     const jobs = createJobs({

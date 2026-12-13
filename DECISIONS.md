@@ -444,3 +444,28 @@ and its answer is an idea under fixed headings, not a packet.
   line, so the idea keeps its bundle and its stage. The original text is not
   kept in the file or beside it; it survives only in the session log
   (`.factory/ideas/<key>.jsonl`), so there is one idea file to edit and draft.
+
+## A local action log, kept from sessions
+
+Every action taken in zymase (a draft, revise, check, post, build, archive or
+backfill, an idea written, and the actions only `zymase ui` has, such as
+approving a build or answering a job's questions) is recorded with its time,
+bundle and issue in a SQLite database, `.factory/log/actions.db`, in the main
+checkout (lib/log.mjs). It is the chronological record of the owner's work,
+which bundle records and the in-memory job registry do not keep.
+
+- It is a SQLite database, read and written with Node's built-in
+  `node:sqlite`, so it can be queried with `sqlite3` or any SQLite client and
+  adds no dependency. Node's ExperimentalWarning about SQLite is kept out of
+  the commands' stderr; every other warning goes through.
+- It is local: `zymase init` gitignores `.factory/log/`, and nothing about it
+  goes to GitHub. It has no rotation, retention or size limit.
+- A failed write warns once and the command goes on: the log never changes
+  what a command does or how it exits.
+- Draft and revise sessions run in the main checkout and may read all of it,
+  and build sessions and the station's checks run code from an issue, so all
+  of them are denied the whole `.factory/log/` directory (a Read deny rule
+  from `readDenials()` and a sandbox `denyRead` entry from
+  `checkSandboxSettings()` in lib/factory.mjs), its SQLite `-wal` and
+  `-journal` files included. The log is the owner's record, not context for
+  an agent.

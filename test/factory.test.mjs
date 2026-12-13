@@ -698,6 +698,7 @@ describe("session tools", () => {
       "Read(./.certs/**)",
       "Read(./e2e/.state/**)",
     ]);
+    expect(readDenials(station)).toContain("Read(./.factory/log/**)");
     for (const p of HOME_CREDENTIALS) {
       expect(readDenials(station)).toContain(`Read(~/${p})`);
       expect(readDenials(station)).toContain(`Read(~/${p}/**)`);
@@ -753,6 +754,7 @@ describe("session tools", () => {
         "/r/**/.env",
       ]),
     );
+    expect(settings.filesystem.denyRead).toContain("/r/.factory/log");
   });
 
   it("let lint and the other read-only checks write nothing outside their scratch directory", () => {

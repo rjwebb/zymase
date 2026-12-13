@@ -526,10 +526,10 @@ describe("zymase init", () => {
     });
     expect(r.stdout).toBe(
       `wrote ${TEMPLATE}\nwrote ${CONFIG}\n` +
-        "added .factory/packets/, .factory/ideas/, .factory/runs/, .factory/bundles/ to .gitignore\n",
+        "added .factory/packets/, .factory/ideas/, .factory/runs/, .factory/bundles/, .factory/log/ to .gitignore\n",
     );
     expect(c.read(".gitignore")).toBe(
-      "# zymase's local files\n.factory/packets/\n.factory/ideas/\n.factory/runs/\n.factory/bundles/\n",
+      "# zymase's local files\n.factory/packets/\n.factory/ideas/\n.factory/runs/\n.factory/bundles/\n.factory/log/\n",
     );
   });
 

@@ -11,6 +11,7 @@ import {
   newBundleId,
   readBundle,
 } from "../lib/bundle.mjs";
+import { queryLog } from "../lib/log.mjs";
 
 /**
  * A stub gh that records its calls, answers `repo view`, and fails
@@ -97,6 +98,10 @@ describe("archiveBundle", () => {
     expect(readBundle(root, id)?.archived).toBeNull();
     expect(r.closed).toEqual([]);
     expect(calls).toEqual([]);
+    expect(queryLog(root, { bundle: id })).toMatchObject([
+      { action: "unarchived", via: "cli", bundle: id, details: { closed: [] } },
+      { action: "archived", via: "cli", bundle: id, details: { closed: [4] } },
+    ]);
   });
 
   it("throws for an ID with no record", async () => {

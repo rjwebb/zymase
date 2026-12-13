@@ -12,6 +12,7 @@ import {
   listBundles,
   readBundle,
 } from "../lib/bundle.mjs";
+import { queryLog } from "../lib/log.mjs";
 import { isLogStamp, readDraft, renderDraft, sessionLogStamp } from "../lib/packet.mjs";
 
 const SECTIONS = { "What happens": "It breaks." };
@@ -59,6 +60,9 @@ describe("backfillBundles", () => {
     expect(record?.logs).toEqual([".factory/packets/slow.jsonl"]);
     expect(steps.map((s) => s.kind)).toEqual(["idea", "draft", "draft", "log"]);
     expect(listBundles(root)).toHaveLength(1);
+    expect(queryLog(root, { action: "backfilled" })).toMatchObject([
+      { via: "cli", details: { minted: [id], steps: 4 } },
+    ]);
   });
 
   it("reuses the bundle a log is already stamped with, giving its record the idea", () => {

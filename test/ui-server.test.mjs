@@ -24,6 +24,7 @@ import {
   readBundle,
   setBundleDraft,
 } from "../lib/bundle.mjs";
+import { queryLog } from "../lib/log.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -44,7 +45,13 @@ function setup(runner, distDir = path.join(here, "fixtures", "no-such-dist")) {
   const gh = () => {
     throw new Error("no gh in these tests");
   };
-  const app = createApp({ repoRoot, jobs, distDir, port, gh });
+  // A checkout of its own, so the action log the routes write (lib/log.mjs)
+  // is not this repository's.
+  const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-setup-"));
+  mkdirSync(path.join(root, ".git"));
+  writeFileSync(path.join(root, "package.json"), readFileSync(path.join(repoRoot, "package.json")));
+  writeFileSync(path.join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  const app = createApp({ repoRoot: root, jobs, distDir, port, gh });
   /**
    * @param {string} url
    * @param {{ method?: string, body?: any, headers?: Record<string, string> }} [init]
@@ -59,7 +66,7 @@ function setup(runner, distDir = path.join(here, "fixtures", "no-such-dist")) {
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
-  return { app, jobs, request };
+  return { app, jobs, request, root };
 }
 
 /** The hex HMAC-SHA256 of `body` with `key`, as GitHub signs a webhook delivery. */
@@ -230,7 +237,7 @@ describe("the zymase ui server", () => {
   it("starts a brainstorm of an idea file, and ends its questions when the answers say end", async () => {
     /** @type {any[]} */
     const received = [];
-    const { jobs, request } = setup(async (_job, io) => {
+    const { jobs, request, root } = setup(async (_job, io) => {
       received.push(await io.ask(["Who?", "When?"]));
       return 0;
     });
@@ -242,7 +249,7 @@ describe("the zymase ui server", () => {
     const job = await started.json();
     expect(job).toMatchObject({
       command: "brainstorm",
-      target: path.join(repoRoot, ".factory", "ideas", "add-a-dark-mode.md"),
+      target: path.join(root, ".factory", "ideas", "add-a-dark-mode.md"),
       ref: "add-a-dark-mode",
       commandLine: "pnpm exec zymase brainstorm .factory/ideas/add-a-dark-mode.md",
     });
@@ -584,6 +591,10 @@ describe("the zymase ui ideas routes", () => {
         text: "Add a dark mode\n\nWith a toggle in the header.\n",
         bundle: id,
       });
+      expect(queryLog(root, { bundle: id }).map((e) => [e.action, e.via])).toEqual([
+        ["idea-edited", "ui"],
+        ["idea", "ui"],
+      ]);
     });
 
     it("keeps the file name when the first line changes, and ignores a bundle line in the body", async () => {
@@ -1464,7 +1475,7 @@ describe("the build queue's routes", () => {
   }
 
   it("starts the build of an approved issue that nothing conflicts with, and empties the queue", async () => {
-    const { bundle, jobs, started, request } = queueSetup();
+    const { root, bundle, jobs, started, request } = queueSetup();
     const res = await request("/api/queue", {
       method: "POST",
       body: { issue: 12, opts: { budget: "3" } },
@@ -1477,6 +1488,9 @@ describe("the build queue's routes", () => {
       approved: expect.any(String),
       opts: { budget: "3", repairs: 1 },
     });
+    expect(queryLog(root, { action: "build-approved" })).toMatchObject([
+      { via: "ui", bundle: bundle.id, issue: 12, details: { opts: entry.opts } },
+    ]);
     await vi.waitFor(() => expect(started.length).toBe(1));
     expect(started[0]).toMatchObject({ command: "build", target: "12", opts: entry.opts });
     expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });
