@@ -45,7 +45,7 @@ import { partList } from "../lib/packet.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
 
 /**
- * Runs an idea, draft, revise, check or post at the terminal and ends the process
+ * Runs an idea, brainstorm, draft, revise, check or post at the terminal and ends the process
  * with the exit code it returns.
  * @param {Parameters<typeof packetCommand>[0]} parsed
  */
@@ -93,7 +93,7 @@ const program = new Command("zymase")
   .description(
     "A factory station. `zymase build` works one GitHub issue, written as a task packet " +
       "(.github/ISSUE_TEMPLATE/factory.yml), in one headless Claude Code session, and " +
-      "`zymase idea`, `draft`, `revise`, `check` and `post` help write those packets. Ideas go " +
+      "`zymase idea`, `brainstorm`, `draft`, `revise`, `check` and `post` help write those packets. Ideas go " +
       "to .factory/ideas/ and drafts to .factory/packets/; nothing is posted to GitHub until `post`. An issue that holds several " +
       "independent changes is split into one packet per change (part n in <key>-<n>.md), and " +
       "`post` posts every part of a split after asking, or with --yes. `zymase ui` serves a " +
@@ -117,7 +117,8 @@ pnpm exec zymase <subcommand> from anywhere in the checkout; no package script i
 needed. Set a repository up with zymase init, then check it with zymase doctor.
 
 Work goes through three stages: an idea (a GitHub issue, or a local idea file
-.factory/ideas/<key>.md), a draft (.factory/packets/<key>.md, made by draft) and
+.factory/ideas/<key>.md, which brainstorm may make more detailed before it is
+drafted), a draft (.factory/packets/<key>.md, made by draft) and
 posted (the draft written to GitHub by post as an issue labelled factory; the
 draft's marker then names that issue, and posting again overwrites it). A bundle
 is an idea with everything made from it: its packets, their issues, build runs
@@ -162,9 +163,11 @@ program
   .command("idea")
   .summary("write an idea down, or list the ideas not yet drafted")
   .description(
-    "Work goes from an idea to a draft (zymase draft) to an issue labelled factory (zymase " +
-      'post). With a "description" in quotes, write it to .factory/ideas/<slug>.md, start no ' +
-      "session and call no gh, and print the next step, zymase draft .factory/ideas/<slug>.md. " +
+    "Work goes from an idea to (optionally) a brainstormed idea (zymase brainstorm) to a draft " +
+      "(zymase draft) to an issue labelled factory (zymase post). With a " +
+      '"description" in quotes, write it to .factory/ideas/<slug>.md, start no ' +
+      "session and call no gh, and print the next step, zymase draft .factory/ideas/<slug>.md " +
+      "(or zymase brainstorm .factory/ideas/<slug>.md first, to work out the problem). " +
       "With none, list each local idea with its first line and its stage (idea, draft or " +
       "posted #<n>), leaving out those whose bundle is archived (zymase archive), then the repository's open GitHub issues that have no draft: no " +
       ".factory/packets/<n>.md and no factory label, since an issue labelled factory was " +
@@ -212,10 +215,72 @@ ${packageManagerHelp}`,
     runPacketCommand({ command: "idea", target: description ?? "", comment: "", opts }),
   );
 program
+  .command("brainstorm")
+  .summary("ask questions about an idea and write a more detailed one")
+  .description(
+    "An optional step between an idea and a draft: work out what the idea's problem actually " +
+      "is. Given an idea file (.factory/ideas/<slug>.md) or a description in quotes (written to " +
+      "its idea file first, as zymase idea does), one headless Claude Code session reads the " +
+      "code for context and asks you questions about the problem, round by round: what it is, " +
+      "when it happens, how often, how painful it is, who is affected, how it is dealt with " +
+      "today, and what solution you propose. It asks about the problem, not about how to build " +
+      "the change; that is zymase draft's job. When the conversation ends, the improved idea " +
+      "replaces the idea file's text; draft it next with zymase draft .factory/ideas/<slug>.md.",
+  )
+  .addArgument(
+    new Argument(
+      "<target>",
+      'an idea file (.factory/ideas/<slug>.md) or a "description"',
+    ).argParser((value) => {
+      if (!value.trim()) throw new InvalidArgumentError("The description is empty.");
+      return value;
+    }),
+  )
+  .addOption(modelOption())
+  .addOption(effortOption())
+  .addOption(budgetOption())
+  .addOption(askOption())
+  .addHelpText(
+    "after",
+    `
+A target ending in .md must be an existing file directly in .factory/ideas/
+(exit 1 otherwise). Any other target is a description: brainstorm writes it to
+.factory/ideas/<slug>.md with a new bundle, as zymase idea does, and exits 1 if
+that file exists. It takes no issue number and calls no gh.
+
+The session runs on the current checkout with the same tools as draft's (see
+zymase draft --help): it may read the code, the specs and the history, but not
+edit, commit or call gh. When .factory/ideas/<slug>.images/ holds images, it may
+read them too, and they are listed in its prompt. Its log is
+.factory/ideas/<slug>.jsonl.
+
+Each round the session answers with the idea as it understands it, under the
+headings Problem, When it happens, How often, How painful, Who is affected, How it
+is handled today, Proposed solution and Open questions, holding only what you said
+or the code shows, and with up to five open questions about the biggest gaps. At a
+terminal each question is asked in turn (Enter skips one), and the session is
+resumed with your answers. There is no round limit: it goes on until you end it
+with Ctrl-D or by leaving every answer in a round empty, or until the session has
+nothing left to ask. Ctrl-D after some answers in a round sends those answers for
+one last turn that writes the final idea. With --no-ask, or without a terminal,
+there is one round and its questions are printed.
+
+The improved idea replaces the idea file's text, keeping its bundle line, so the
+idea's bundle and stage do not change. The original words are not kept in the
+file or beside it: they survive only in the session log. A session that ends
+without an idea exits 1 naming the log and leaves the file as it was. Then it
+prints the file, the next step (zymase draft .factory/ideas/<slug>.md), the
+sessions' total cost and time. --budget (per round), --model and --effort work as
+for zymase draft.
+${packageManagerHelp}`,
+  )
+  .action((target, opts) => runPacketCommand({ command: "brainstorm", target, comment: "", opts }));
+program
   .command("draft")
   .summary("draft a packet from an issue number, an idea file or a description")
   .description(
-    "Draft a packet from an issue number (123 or #123), from an idea file " +
+    "Draft a packet: the step after an idea (zymase idea, then optionally zymase brainstorm) " +
+      "and before zymase post. It drafts from an issue number (123 or #123), from an idea file " +
       "(.factory/ideas/<slug>.md, written by zymase idea; the draft is filed under the same " +
       "slug), or for a new issue from a description in quotes. One headless Claude Code session reads the code, specs and history, fills every " +
       "section, runs the Reproduction it proposes, and lists the decisions it guessed at as " +

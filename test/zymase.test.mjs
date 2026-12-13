@@ -99,6 +99,18 @@ describe("the zymase command", () => {
     expect(r.stdout).toMatch(/^ +idea\b.*\S {2,}\S/m);
   });
 
+  it("lists the brainstorm subcommand and its options", () => {
+    const r = cli("--help");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^ +brainstorm\b.*\S {2,}\S/m);
+    const sub = cli("brainstorm", "--help");
+    expect(sub.status).toBe(0);
+    expect(sub.stdout).toContain("Usage: zymase brainstorm");
+    for (const o of ["--model", "--effort", "--budget", "--no-ask"])
+      expect(sub.stdout).toContain(o);
+    expect(sub.stdout).toContain("session log");
+  });
+
   it("lists the init subcommand and its --force", () => {
     const r = cli("--help");
     expect(r.status).toBe(0);
@@ -222,8 +234,51 @@ describe("the bundle ID on drafts", () => {
       const file = path.join(dir, "bodies");
       return existsSync(file) ? readFileSync(file, "utf8") : "";
     };
-    return { root, answer, run, read, bundleOfDraft, record, bodies };
+    /** @param {string} idea */
+    const answerIdea = (idea) =>
+      writeFileSync(
+        path.join(dir, "answer.jsonl"),
+        `${JSON.stringify({
+          type: "result",
+          subtype: "success",
+          session_id: "s1",
+          total_cost_usd: 0,
+          structured_output: { idea, questions: [] },
+        })}\n`,
+      );
+    return { root, answer, answerIdea, run, read, bundleOfDraft, record, bodies };
   }
+
+  it("brainstorms an idea file, writing the idea over its text and keeping its bundle line", () => {
+    const c = checkout();
+    const idea = c.run("idea", "add a dark mode");
+    expect(idea.status, idea.stderr).toBe(0);
+    const id = /bundle: (\S+)/.exec(idea.stdout)?.[1];
+    c.answerIdea("## Problem\n\nThe screen is too bright at night.");
+    const r = c.run("brainstorm", ".factory/ideas/add-a-dark-mode.md", "--no-ask");
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.read(".factory/ideas/add-a-dark-mode.md")).toBe(
+      `## Problem\n\nThe screen is too bright at night.\n\n<!-- zymase-bundle ${id} -->\n`,
+    );
+    expect(r.stdout).toContain("zymase draft .factory/ideas/add-a-dark-mode.md");
+  });
+
+  it("brainstorms a description, writing a new idea file first", () => {
+    const c = checkout();
+    c.answerIdea("## Problem\n\nBuilds are slow.");
+    const r = c.run("brainstorm", "slow builds", "--no-ask");
+    expect(r.status, r.stderr).toBe(0);
+    const text = c.read(".factory/ideas/slow-builds.md");
+    expect(text).toMatch(/^## Problem\n\nBuilds are slow\.\n\n<!-- zymase-bundle \S+ -->\n$/);
+    expect(r.stdout).toContain("zymase draft .factory/ideas/slow-builds.md");
+  });
+
+  it("exits 1 for a missing idea file", () => {
+    const c = checkout();
+    const r = c.run("brainstorm", ".factory/ideas/missing.md", "--no-ask");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("missing.md");
+  });
 
   it("stamps every part of a split with one new ID, and records the parts and the log", () => {
     const c = checkout();
