@@ -1071,6 +1071,12 @@ dialog.step-dialog .step-does {
   padding-left: 1.25rem;
 }
 
+/* Build all's list of the issues it queues, each with what it stacks on. */
+.build-all-plan {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
 /* A bundle's view, a modal over the board at #/bundles/<id>. The dialog's
    own padding is 0 so a click on its edge is not taken for the backdrop. */
 dialog.bundle-dialog {

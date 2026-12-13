@@ -208,6 +208,52 @@ export function stageCounts(bundle, own, jobs) {
 }
 
 /**
+ * What "Build all…" approves (BuildAllForm in Work.jsx): the parts to put on
+ * the build queue, in part order, each `{ issue, stackOn }`. A part is built
+ * when it has an issue, its column (partStatus) is Ready to Build or Building
+ * with no build running (posted, or a run that ended with no open PR), and it
+ * is not on the build queue (`queue`). Merged parts are skipped. A part with
+ * an open PR, a running build or a queued build is not built again but stays
+ * a link in the stack: when `stacked`, each part built stacks on the issue of
+ * the nearest earlier part that has an issue and is not merged (none for the
+ * first such part); unstacked, no part has `stackOn`.
+ * @param {Part[]} parts the bundle's parts
+ * @param {Job[]} jobs every job
+ * @param {import("./board.mjs").QueueEntry[]} queue the build queue (GET /api/queue)
+ * @param {boolean} stacked
+ * @returns {{ issue: number, stackOn?: number }[]}
+ */
+export function buildAllPlan(parts, jobs, queue, stacked) {
+  const plan = [];
+  /** @type {number | null} */
+  let below = null;
+  for (const part of [...parts].sort((a, b) => a.part - b.part)) {
+    if (part.issue == null) continue;
+    const { column, label } = partStatus(part, jobs, false);
+    if (column === null) continue;
+    const queued = queue.some((e) => e.issue === part.issue);
+    const buildable =
+      (column === "toBuild" || (column === "building" && label !== "building")) && !queued;
+    if (buildable)
+      plan.push(
+        stacked && below != null ? { issue: part.issue, stackOn: below } : { issue: part.issue },
+      );
+    below = part.issue;
+  }
+  return plan;
+}
+
+/**
+ * Whether a bundle shows "Build all…": when more than one of its parts can be
+ * built now (buildAllPlan, unstacked), not merely when it has several parts.
+ * @param {Part[]} parts
+ * @param {Job[]} jobs
+ * @param {import("./board.mjs").QueueEntry[]} queue
+ */
+export const canBuildAll = (parts, jobs, queue) =>
+  buildAllPlan(parts, jobs, queue, false).length > 1;
+
+/**
  * A bundle ID shortened for its line: the first 8 characters of a UUID, else
  * the ID as it is.
  * @param {string} id
