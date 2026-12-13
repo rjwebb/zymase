@@ -1,7 +1,9 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
 import {
+  bundleJobs,
   bundleSummary,
+  partJobs,
   partNext,
   partStatus,
   partStep,
@@ -243,5 +245,28 @@ describe("partStep", () => {
   it("has no step in an archived bundle", () => {
     const p = part({ issue: 5 });
     expect(partStep(p, bundle([p], { stage: "archived" }), [], false, [])).toBeNull();
+  });
+});
+
+describe("partJobs", () => {
+  it("returns the part's running or waiting jobs, not done ones or another part's", () => {
+    const five = part({ part: 1, issue: 5 });
+    const running = job({ id: "a", command: "build", target: "5" });
+    const waiting = job({ id: "b", command: "build", target: "#5", state: "waiting" });
+    const done = job({ id: "c", command: "build", target: "5", state: "done" });
+    const other = job({ id: "d", command: "build", target: "6" });
+    const draft = job({ id: "e", command: "draft", target: "t.md" });
+    expect(partJobs(five, [running, waiting, done, other, draft])).toEqual([running, waiting]);
+  });
+});
+
+describe("bundleJobs", () => {
+  it("returns the bundle's running or waiting jobs that name none of its parts", () => {
+    const five = part({ part: 1, issue: 5 });
+    const draft = job({ id: "a", command: "draft", target: "t.md" });
+    const revise = job({ id: "b", command: "revise", target: "t.md", state: "waiting" });
+    const done = job({ id: "c", command: "draft", target: "t.md", state: "done" });
+    const build = job({ id: "d", command: "build", target: "5" });
+    expect(bundleJobs([draft, revise, done, build], [five])).toEqual([draft, revise]);
   });
 });

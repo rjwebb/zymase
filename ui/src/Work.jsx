@@ -31,8 +31,10 @@ import {
   waitingCount,
 } from "./board.mjs";
 import {
+  bundleJobs,
   bundleSummary,
   isDrafting,
+  partJobs,
   partStatus,
   partStep,
   partWaitsOn,
@@ -765,6 +767,10 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
  * review screen (`review`) it labels Check "Check against code",
  * has no Post of its own, and gives the screen its save through `onSaver`, so
  * the screen's Post saves unsaved edits first.
+ * Each running or waiting job of the part (partJobs: a build, post or check
+ * of it) has a pill (JobPill, "build · running") linking to the job's view:
+ * beside the step's sentence, or in the head when there is no step (the
+ * review screen, an archived bundle).
  */
 function PartPanel({
   part,
@@ -865,6 +871,7 @@ function PartPanel({
   const status = partStatus(part, jobs, drafting);
   const waitsOn = partWaitsOn(part, bundle.parts, openIssues);
   const step = review ? null : partStep(part, bundle, jobs, drafting, waitsOn);
+  const pills = partJobs(part, jobs).map((job) => <JobPill key={job.id} job={job} />);
   // The packet (its file, history, tools and text) is open on a draft not
   // posted yet, where the draft is what to look at, and when the address
   // names the part; folded once it is posted, under the step.
@@ -903,6 +910,7 @@ function PartPanel({
             )}
             <Lint lint={part.lint} />
             {dirty && <span className="badge unsaved">unsaved</span>}
+            {!step && pills.length > 0 && <span className="job-pills">{pills}</span>}
           </span>
         </span>
       </div>
@@ -918,6 +926,7 @@ function PartPanel({
       {step && (
         <PartStep
           step={step}
+          pills={pills}
           part={part}
           canBuild={canBuild}
           action={action}
@@ -1044,9 +1053,13 @@ function PartPanel({
  * build again: its buildLabel (Build… or "Build again…"); one whose build
  * waits on another to merge:
  * "Build anyway…"; a draft: Post…. Build… and Post… open their forms here.
+ * Beside the sentence, `pills`: a JobPill for each running or waiting job of
+ * the part (partJobs), such as "Building now." then "build · running", each
+ * linking to the job's view.
  */
 function PartStep({
   step,
+  pills = [],
   part,
   canBuild,
   action,
@@ -1068,7 +1081,10 @@ function PartStep({
   );
   return (
     <div className={`part-step step-${step.kind}`}>
-      <p className="part-step-text">{step.text}</p>
+      <p className="part-step-text">
+        {step.text}
+        {pills.length > 0 && <span className="job-pills">{pills}</span>}
+      </p>
       {step.detail && <p className="muted small part-step-detail">{step.detail}</p>}
       <div className="buttons part-step-buttons">
         {step.kind === "pr" && part.pr && (
@@ -2083,8 +2099,10 @@ function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
  * a part that stays a draft is warned about (blockedWarnings) but still
  * posted. "Keep as draft" goes to the board without posting. Unticked parts
  * stay drafts, posted later from their own cards in the bundle's row.
+ * `jobs`, the job list, gives each part the pills of its running or waiting
+ * jobs (PartPanel).
  */
-function Review({ bundle, start, onDirty, onSaved, setError, version }) {
+function Review({ bundle, jobs = [], start, onDirty, onSaved, setError, version }) {
   const parts = bundle.parts;
   const [ticked, setTicked] = useState(() => new Set(parts.map((p) => p.part)));
   const [selected, setSelected] = useState(parts[0]?.part ?? 1);
@@ -2155,6 +2173,7 @@ function Review({ bundle, start, onDirty, onSaved, setError, version }) {
               <PartPanel
                 part={part}
                 bundle={bundle}
+                jobs={jobs}
                 start={start}
                 onDirty={onDirty}
                 onSaved={onSaved}
@@ -2375,7 +2394,10 @@ function StageStrip({ stages }) {
  *   out when not known) and its bundle ID shortened, which copies the ID;
  * - its summary (bundleSummary): how many parts, their issues, their
  *   statuses and the next step, such as "2 parts · #164, #165 · both posted ·
- *   next: Build #164";
+ *   next: Build #164", then a pill (JobPill, "draft · running") for each
+ *   running or waiting job of the bundle that names none of its parts
+ *   (bundleJobs: a draft or revise, or a post of the split), linking to the
+ *   job's view; a part's own jobs have their pills on the part (PartPanel);
  * - the stage strip (StageStrip);
  * - Unarchive with when it was archived (an archived bundle), or the archive
  *   confirm once chosen from "⋯", and the bundle's actions (BundleActions:
@@ -2488,7 +2510,12 @@ function BundleBody({
         </p>
       )}
       {current && (
-        <p className="bundle-summary">{bundleSummary(current, own, jobs, open).join(" · ")}</p>
+        <p className="bundle-summary">
+          {bundleSummary(current, own, jobs, open).join(" · ")}
+          {bundleJobs(own, current.parts).map((job) => (
+            <JobPill key={job.id} job={job} />
+          ))}
+        </p>
       )}
       {current && <StageStrip stages={stageCounts(current, own, jobs)} />}
       <SourceErrors sources={sources} error={error} setError={setError} />
@@ -2523,6 +2550,7 @@ function BundleBody({
             <Review
               key={`review:${current.key}`}
               bundle={current}
+              jobs={jobs}
               start={start}
               onDirty={markDirty}
               onSaved={load}

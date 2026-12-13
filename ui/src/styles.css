@@ -762,6 +762,17 @@ button.waiting-tag:hover {
 .job-pill.waiting {
   color: var(--wait);
 }
+/* In a bundle's view: pills beside a part's step sentence or in its head,
+   and after the summary line. */
+.part-step-text .job-pills,
+.part-facts .job-pills {
+  display: inline-flex;
+  margin-left: 0.4rem;
+  font-weight: normal;
+}
+.bundle-summary .job-pill {
+  margin-left: 0.4rem;
+}
 /* A card with a running or waiting job: its pills and, for a waiting job,
    "Answer n questions" beside it. */
 .card-wrap {
