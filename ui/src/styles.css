@@ -742,7 +742,28 @@ button.waiting-tag:hover {
   gap: 0.5rem;
   margin: 0.25rem 0;
 }
-/* A card with a waiting job, and its "Answer n questions" beside it. */
+/* A running or waiting job's pill, linking to its view: on a card and in a
+   split's row header. Amber while the job waits. */
+.job-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.job-pill {
+  display: inline-block;
+  padding: 0 0.4em;
+  border: 1px solid currentColor;
+  border-radius: 0.6em;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  text-decoration: none;
+  vertical-align: middle;
+}
+.job-pill.waiting {
+  color: var(--wait);
+}
+/* A card with a running or waiting job: its pills and, for a waiting job,
+   "Answer n questions" beside it. */
 .card-wrap {
   display: flex;
   flex-direction: column;

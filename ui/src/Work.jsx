@@ -24,6 +24,8 @@ import {
   cardPlace,
   draftSource,
   dropStep,
+  jobPillText,
+  liveJobs,
   splitParts,
   stepPlan,
   waitingCount,
@@ -1615,7 +1617,9 @@ export function Work({
               <div key={row.key} className={`board-lane ${row.waiting ? "waiting" : ""}`}>
                 {/* A row's header: a toggle that collapses it, the bundle's title, "n
                     parts · n merged · $cost" (rowSummary), "waiting on you" while any
-                    job of its bundle waits, and Open (the bundle's view). */}
+                    job of its bundle waits, a pill (JobPill) for each running or
+                    waiting draft or revise of the bundle (row.jobs, which no card of
+                    the row holds), and Open (the bundle's view). */}
                 <div className="board-lane-head">
                   <button
                     type="button"
@@ -1630,6 +1634,9 @@ export function Work({
                     {row.parts} parts · {row.merged} merged · ${row.cost.toFixed(2)}
                   </span>
                   {row.waiting && <span className="waiting-tag">waiting on you</span>}
+                  {liveJobs(row.jobs).map((job) => (
+                    <JobPill key={job.id} job={job} />
+                  ))}
                   <a
                     className="small"
                     href={routeHash({ screen: "bundles", open: row.bundle.id ?? row.key })}
@@ -1781,16 +1788,40 @@ const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).j
 const queuedText = (queued) => `Queued · ${queued.waiting ?? "starts next"}`;
 
 /**
+ * A job's pill: its command and state (jobPillText, as "build · running"),
+ * amber while it waits, linking to the job's view (#/job/<id>); its title is
+ * the job's command line, as the Jobs dropdown shows it. Not draggable, so
+ * dragging it moves no card.
+ */
+function JobPill({ job }) {
+  const line = `${job.command} ${job.target.split("/").pop()}${job.comment ? ` "${job.comment}"` : ""}`;
+  return (
+    <a
+      className={`job-pill${job.state === "waiting" ? " waiting" : ""}`}
+      href={routeHash({ screen: "job", id: job.id })}
+      title={line}
+      draggable={false}
+    >
+      {jobPillText(job)}
+    </a>
+  );
+}
+
+/**
  * A card: its title, "· n parts" for a split with nothing posted, and #n once
  * posted; an amber border while a job waits, and "blocked by #n" with a
  * dashed border, greyed, while blocked; "Queued" and why it waits (queuedText)
  * while its build is approved on the build queue. Draggable: `onDrag` gets its key when a drag starts and
- * null when it ends. A card with a waiting job has "Answer n questions" beside
- * it (not inside: the card is a button), which calls `onAnswer` with the
- * job's id, opening the answer drawer rather than selecting the card.
+ * null when it ends. A card with a running or waiting job (liveJobs) has a
+ * pill for each (JobPill) beside it, not inside: the card is a button, so a
+ * pill's click opens the job's view and neither selects nor drags the card.
+ * A card with a waiting job also has "Answer n questions" beside it, which
+ * calls `onAnswer` with the job's id, opening the answer drawer rather than
+ * selecting the card.
  */
 function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
   const waiting = card.jobs.find((j) => j.state === "waiting");
+  const live = liveJobs(card.jobs);
   const parts = splitParts(card);
   const classes = [
     "card",
@@ -1820,13 +1851,22 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
       {card.queued && <span className="small queued-note">{queuedText(card.queued)}</span>}
     </button>
   );
-  if (!waiting) return button;
+  if (!waiting && live.length === 0) return button;
   return (
     <div className="card-wrap">
       {button}
-      <button type="button" className="card-answer small" onClick={() => onAnswer(waiting.id)}>
-        {answerLabel(waiting)}
-      </button>
+      {live.length > 0 && (
+        <div className="job-pills">
+          {live.map((job) => (
+            <JobPill key={job.id} job={job} />
+          ))}
+        </div>
+      )}
+      {waiting && (
+        <button type="button" className="card-answer small" onClick={() => onAnswer(waiting.id)}>
+          {answerLabel(waiting)}
+        </button>
+      )}
     </div>
   );
 }
