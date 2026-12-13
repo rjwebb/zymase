@@ -476,8 +476,8 @@ function PostConfirm({ part, dirty, onPost, onCancel }) {
 }
 
 /**
- * Build's options, under the part: post (ticked: push and open the draft
- * PR), force (after an earlier run), and model, effort, budget and repairs
+ * Build's options, under the part: post (ticked: push and open the PR, a
+ * draft unless the run is PR_READY), force (after an earlier run), and model, effort, budget and repairs
  * under "Options"; the button says "Build and open a PR" or "Build locally".
  * An earlier run is the part's `run`, or a worktree or branch the server says
  * a run of `issue` left: a run that stopped before writing its result.json

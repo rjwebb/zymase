@@ -449,7 +449,10 @@ program
       return Number(value);
     }),
   )
-  .option("--post", "push and open the draft PR, or comment on the issue, after the run")
+  .option(
+    "--post",
+    "push and open the PR (ready for review when PR_READY, a draft when ESCALATE), or comment on the issue, after the run",
+  )
   .option(
     "--force",
     "remove this issue's earlier worktree and branch, and with --post close its earlier PR, before running",
@@ -474,7 +477,9 @@ program
     `
 Without --post nothing leaves the machine, and a run with a PR to open prints one
 shell command line, with every value quoted, that pushes the branch and opens the
-draft PR with the same title --post uses. When --force found earlier open PRs or
+PR with the same title --post uses: ready for review (not a draft, and not
+auto-merged) for a PR_READY run, and a draft for an ESCALATE run, as --post opens
+it. When --force found earlier open PRs or
 remote branches, the line does what --post does with --force, in the same order,
 joined by &&: gh pr close for each earlier PR, git push --force-with-lease, gh pr
 create, and git push origin --delete for each earlier remote branch with another
@@ -498,7 +503,7 @@ revise, check and post (zymase draft <issue>; see zymase --help).
 
 Examples:
   zymase build 123                  run, and report locally only
-  zymase build 123 --post           run, then push and open the draft PR or comment
+  zymase build 123 --post           run, then push and open the PR (a draft unless PR_READY) or comment
   zymase build 123 --force --post   rerun over the earlier run's worktree, branch and PR
   zymase build 123 --budget 10      raise the run's spending cap to $10`,
   )
