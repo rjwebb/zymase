@@ -39,6 +39,7 @@ import {
   OPTIONAL_SECTIONS,
   operatorStepsFrom,
   packetCommands,
+  prCreateArgs,
   prTitle,
   publishCommand,
   READ_DENIALS,
@@ -1294,6 +1295,80 @@ describe("publish command", () => {
       "git -C '/r/.claude/worktrees/factory-219' push --force-with-lease -u origin 'feat/219-new'",
       "gh pr create -R 'acme/widgets' --draft --head 'feat/219-new' --title 'T' --body-file '/r/e.md'",
       "git -C '/r/.claude/worktrees/factory-219' push origin --delete 'feat/219-old'",
+    ]);
+  });
+
+  it("opens the PR ready for review, with no --draft, with draft false", () => {
+    const line = publishCommand({
+      worktree: "/r/w",
+      branch: "feat/219-x",
+      repo: "acme/widgets",
+      title: "T",
+      bodyFile: "/r/e.md",
+      draft: false,
+    });
+    expect(line).toBe(
+      "git -C '/r/w' push -u origin 'feat/219-x' && gh pr create -R 'acme/widgets' --head 'feat/219-x' --title 'T' --body-file '/r/e.md'",
+    );
+  });
+
+  it("changes only the create part with draft false, force, supersedes and deleteBranches", () => {
+    const line = publishCommand({
+      worktree: "/r/.claude/worktrees/factory-219",
+      branch: "feat/219-new",
+      repo: "acme/widgets",
+      title: "T",
+      bodyFile: "/r/e.md",
+      draft: false,
+      force: true,
+      supersedes: [12, 34],
+      deleteBranches: ["feat/219-old"],
+    });
+    expect(line.split(" && ")).toEqual([
+      "gh pr close '12' -R 'acme/widgets' --comment 'Superseded by a new factory run.'",
+      "gh pr close '34' -R 'acme/widgets' --comment 'Superseded by a new factory run.'",
+      "git -C '/r/.claude/worktrees/factory-219' push --force-with-lease -u origin 'feat/219-new'",
+      "gh pr create -R 'acme/widgets' --head 'feat/219-new' --title 'T' --body-file '/r/e.md'",
+      "git -C '/r/.claude/worktrees/factory-219' push origin --delete 'feat/219-old'",
+    ]);
+  });
+});
+
+describe("prCreateArgs", () => {
+  const run = { repo: "acme/widgets", branch: "feat/219-x", title: "T", bodyFile: "/r/e.md" };
+
+  it("passes --draft with draft true", () => {
+    expect(prCreateArgs({ ...run, draft: true })).toEqual([
+      "pr",
+      "create",
+      "-R",
+      "acme/widgets",
+      "--draft",
+      "--base",
+      "main",
+      "--head",
+      "feat/219-x",
+      "--title",
+      "T",
+      "--body-file",
+      "/r/e.md",
+    ]);
+  });
+
+  it("leaves out --draft with draft false", () => {
+    expect(prCreateArgs({ ...run, draft: false })).toEqual([
+      "pr",
+      "create",
+      "-R",
+      "acme/widgets",
+      "--base",
+      "main",
+      "--head",
+      "feat/219-x",
+      "--title",
+      "T",
+      "--body-file",
+      "/r/e.md",
     ]);
   });
 });

@@ -84,7 +84,7 @@ export const FIELDS = {
   build: [
     {
       name: "post",
-      label: "post: push and open the draft PR, or comment on the issue",
+      label: "post: push and open the PR (a draft unless PR_READY), or comment on the issue",
       kind: "bool",
       value: true,
     },

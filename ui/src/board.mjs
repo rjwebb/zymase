@@ -452,7 +452,7 @@ export function stepEstimate(command, jobs) {
 const BUILD_DOES = [
   "works in a separate worktree",
   "runs the checks",
-  "opens a draft PR (or comments on the issue when post is off)",
+  "opens a PR, ready for review when PR_READY and a draft otherwise (or comments on the issue when post is off)",
 ];
 
 /**
