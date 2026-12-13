@@ -2,12 +2,13 @@
 /**
  * What a bundle's view (Work.jsx's BundleBody) says about the bundle at a
  * glance: each part's status, what it waits on and its next step, the
- * one-line summary under the title, and the stage strip. Built from the
+ * one-line summary under the title, the stage strip, and which running or
+ * waiting jobs it links from each part and from the summary. Built from the
  * bundle (work.mjs), the job list and the open issues, as the board is
  * (board.mjs), so a part's status matches its card's column. Pure, so it is
  * tested without a DOM.
  */
-import { COLUMN_TITLES, COLUMNS, namesPart, partColumn } from "./board.mjs";
+import { COLUMN_TITLES, COLUMNS, liveJobs, namesPart, partColumn } from "./board.mjs";
 import { reviewing } from "./review.mjs";
 
 /**
@@ -29,6 +30,25 @@ export const STAGE_TITLES = { ...COLUMN_TITLES, merged: "Merged" };
  */
 export const isDrafting = (own) =>
   own.some((j) => (j.command === "draft" || j.command === "revise") && j.state !== "done");
+
+/**
+ * A part's running or waiting jobs (liveJobs), those that name it (namesPart),
+ * such as a build, post or check of it: PartPanel links each from the part
+ * with a JobPill.
+ * @param {Part} part
+ * @param {Job[]} jobs
+ */
+export const partJobs = (part, jobs) => liveJobs(jobs).filter((j) => namesPart(j, part));
+
+/**
+ * The bundle's own running or waiting jobs that name none of its parts: a
+ * draft or revise, or a post of the split from the review screen. BundleBody
+ * links each from the summary line with a JobPill.
+ * @param {Job[]} own the bundle's own jobs (those whose ref finds it)
+ * @param {Part[]} parts the bundle's parts
+ */
+export const bundleJobs = (own, parts) =>
+  liveJobs(own).filter((j) => !parts.some((p) => namesPart(j, p)));
 
 /**
  * A part's status, a short label for its line: "draft", "drafting",
