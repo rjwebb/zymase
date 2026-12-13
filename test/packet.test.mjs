@@ -564,7 +564,7 @@ describe("packet's arguments", () => {
     ["init", ["--force", ".gitignore", "Exit status"]],
     ["doctor", ["✓ <name>", "✗ <name>", "looked up, not run"]],
     ["idea", ["--force", "zymase-bundle", "packageManager"]],
-    ["draft", ["--no-ask", "--budget", "--effort", "#part-<n>", "packageManager"]],
+    ["draft", ["--no-ask", "--budget", "--effort", "#part-<n>", "packageManager", "origin/main"]],
     ["revise", ["--no-ask", "--budget", "images", "packageManager"]],
     ["check", ["Exit status", "ISSUE_TEMPLATE"]],
     ["post", ["--parts", "--yes", "Drafted with zymase", "Exit status"]],
@@ -1018,6 +1018,104 @@ describe("packet's arguments", () => {
       const plain = run("draft", "slow pages", "--force", "--no-ask");
       expect(plain.status, plain.stderr).toBe(0);
       expect(passed("--effort")).toBeUndefined();
+    });
+  });
+
+  describe("draft and revise fetch origin main first", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-fetch-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const origin = path.join(dir, "origin.git");
+    const root = path.join(dir, "repo");
+    const other = path.join(dir, "other");
+    const bin = path.join(dir, "bin");
+    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: dir };
+    const git = (cwd, ...args) => {
+      const r = spawnSync("git", args, { cwd, encoding: "utf8", env });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return r.stdout;
+    };
+    const identify = (cwd) => {
+      git(cwd, "config", "user.name", "Test");
+      git(cwd, "config", "user.email", "test@example.com");
+    };
+    mkdirSync(bin);
+    git(dir, "init", "--bare", "-b", "main", origin);
+    git(dir, "clone", origin, root);
+    identify(root);
+    git(root, "checkout", "-B", "main");
+    mkdirSync(path.join(root, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+    writeFileSync(path.join(root, ".github", "ISSUE_TEMPLATE", "factory.yml"), "name: packet\n");
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    git(root, "add", ".");
+    git(root, "commit", "-m", "first");
+    git(root, "push", "origin", "main");
+    git(dir, "clone", origin, other);
+    identify(other);
+    for (const n of ["second", "third"]) {
+      writeFileSync(path.join(other, `${n}.txt`), `${n}\n`);
+      git(other, "add", ".");
+      git(other, "commit", "-m", n);
+    }
+    git(other, "push", "origin", "main");
+    // A stand-in claude: it answers with one result event and a one-packet draft.
+    writeFileSync(
+      path.join(dir, "answer.jsonl"),
+      `${JSON.stringify({
+        type: "result",
+        subtype: "success",
+        session_id: "s1",
+        total_cost_usd: 0.1,
+        duration_ms: 1000,
+        structured_output: {
+          packets: [{ title: "One", sections: good, reproduced: "fails" }],
+          split_reason: "",
+          questions: [],
+        },
+      })}\n`,
+    );
+    writeFileSync(
+      path.join(bin, "claude"),
+      `#!/bin/sh\ncat "${path.join(dir, "answer.jsonl")}"\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const run = (...args) =>
+      spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env,
+        timeout: 30_000,
+      });
+    const draftFile = path.join(root, ".factory", "packets", "a-description.md");
+
+    it("warns that the checkout is behind origin/main, for draft and revise", () => {
+      const drafted = run("draft", "a description", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(drafted.stderr).toContain("2 commits behind origin/main");
+      expect(drafted.stderr).toContain("git pull");
+      expect(existsSync(draftFile)).toBe(true);
+
+      const revised = run("revise", "a-description", "a comment", "--no-ask");
+      expect(revised.status, revised.stderr).toBe(0);
+      expect(revised.stderr).toContain("2 commits behind origin/main");
+    });
+
+    it("says nothing about origin once the checkout is up to date", () => {
+      git(root, "pull", "--ff-only", "origin", "main");
+      const drafted = run("draft", "a description", "--force", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(drafted.stderr).not.toContain("behind");
+      expect(drafted.stderr).not.toContain("could not fetch");
+    });
+
+    it("warns and goes on when origin main cannot be fetched", () => {
+      git(root, "remote", "set-url", "origin", path.join(dir, "missing.git"));
+      rmSync(draftFile);
+      const drafted = run("draft", "a description", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(drafted.stderr).toContain("could not fetch origin main");
+      expect(existsSync(draftFile)).toBe(true);
     });
   });
 });

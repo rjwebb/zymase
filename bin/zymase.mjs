@@ -229,7 +229,10 @@ program
   .addHelpText(
     "after",
     `
-The session runs on the current checkout. It may read the code, the specs and the
+The session runs on the current checkout. First zymase runs git fetch origin main
+and, when the checkout is behind origin/main, warns with the number of commits and
+points to git pull; when the fetch fails it warns and goes on. It never pulls or
+changes the checkout. The session may read the code, the specs and the
 history (git log, git show, git grep) and run tests with pnpm --filter <package>
 test, pnpm --filter <package> exec vitest, pnpm exec vitest and pnpm run test; it
 may not edit, commit or call gh. Its Read, Glob and Grep rules reach only the
@@ -295,7 +298,9 @@ program
       "the same rounds as draft's. Every part of a split draft is sent and written back; a part " +
       "that drops out is deleted, or kept with a warning if it was posted. A comment such as " +
       '"make this one packet" merges a split. A draft whose session cannot be resumed is drafted ' +
-      "again with zymase draft --force (zymase draft <issue> --force for an issue's draft).",
+      "again with zymase draft --force (zymase draft <issue> --force for an issue's draft). " +
+      "Like draft, it first runs git fetch origin main and warns when the checkout is behind " +
+      "origin/main (update it with git pull) or when the fetch fails; it goes on either way.",
   )
   .addArgument(
     new Argument(
