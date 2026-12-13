@@ -24,7 +24,7 @@ import {
   readBundle,
   setBundleDraft,
 } from "../lib/bundle.mjs";
-import { queryLog } from "../lib/log.mjs";
+import { LOG_PATH, queryLog, recordAction } from "../lib/log.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -134,6 +134,99 @@ describe("GET /api/runs/leftovers/:issue", () => {
       worktrees: [path.join(worktrees, "factory-74-393b8db0")],
       branches: [],
     });
+  });
+});
+
+describe("GET /api/log", () => {
+  /** A checkout whose log holds four actions, a day apart, oldest first. */
+  function seeded() {
+    const { request, root } = setup(async () => 0);
+    const bundle = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
+      recordAction(root, { action: "idea", via: "cli", bundle });
+      vi.setSystemTime(new Date("2026-12-02T10:00:00.000Z"));
+      recordAction(root, { action: "draft-started", via: "ui", bundle, job: "3" });
+      vi.setSystemTime(new Date("2026-12-03T10:00:00.000Z"));
+      recordAction(root, { action: "posted", via: "cli", bundle, issue: 12 });
+      vi.setSystemTime(new Date("2026-12-04T10:00:00.000Z"));
+      recordAction(root, {
+        action: "idea",
+        via: "import",
+        details: { file: ".factory/ideas/other.md", approximate: true },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const get = async (/** @type {string} */ url) => {
+      const res = await request(url);
+      return { status: res.status, body: await res.json() };
+    };
+    return { get, bundle };
+  }
+
+  it("gives the entries newest first, with their details parsed", async () => {
+    const { get, bundle } = seeded();
+    const { status, body } = await get("/api/log");
+    expect(status).toBe(200);
+    expect(body.entries.map((/** @type {any} */ e) => e.action)).toEqual([
+      "idea",
+      "posted",
+      "draft-started",
+      "idea",
+    ]);
+    expect(body.entries[0]).toMatchObject({
+      time: "2026-12-04T10:00:00.000Z",
+      via: "import",
+      bundle: null,
+      details: { file: ".factory/ideas/other.md", approximate: true },
+    });
+    expect(body.entries[1]).toMatchObject({ bundle, issue: 12, via: "cli" });
+  });
+
+  it("filters by bundle, issue, action and an inclusive time range, and limits", async () => {
+    const { get, bundle } = seeded();
+    const actions = async (/** @type {string} */ url) =>
+      (await get(url)).body.entries.map((/** @type {any} */ e) => e.action);
+    expect(await actions(`/api/log?bundle=${bundle}`)).toEqual(["posted", "draft-started", "idea"]);
+    expect(await actions("/api/log?issue=12")).toEqual(["posted"]);
+    expect(await actions("/api/log?action=idea")).toEqual(["idea", "idea"]);
+    expect(await actions(`/api/log?action=idea&bundle=${bundle}`)).toEqual(["idea"]);
+    expect(await actions("/api/log?since=2026-12-02&until=2026-12-03")).toEqual([
+      "posted",
+      "draft-started",
+    ]);
+    expect(
+      await actions("/api/log?since=2026-12-02T10:00:00.000Z&until=2026-12-03T10:00:00.000Z"),
+    ).toEqual(["posted", "draft-started"]);
+    expect(await actions("/api/log?limit=2")).toEqual(["idea", "posted"]);
+    expect(await actions("/api/log?limit=99999")).toHaveLength(4);
+    expect(await actions("/api/log?action=&bundle=")).toHaveLength(4);
+  });
+
+  it("gives 400 for a malformed filter", async () => {
+    const { get } = seeded();
+    for (const query of [
+      "issue=x",
+      "issue=0",
+      "since=yesterday",
+      "until=2026-13-45",
+      "limit=0",
+      "limit=ten",
+    ]) {
+      const { status, body } = await get(`/api/log?${query}`);
+      expect(status, query).toBe(400);
+      expect(body.error).toBeTruthy();
+    }
+  });
+
+  it("gives no entries, and makes no log, in a checkout with none", async () => {
+    const { request, root } = setup(async () => 0);
+    const res = await request("/api/log");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ entries: [] });
+    expect(existsSync(path.join(root, LOG_PATH))).toBe(false);
   });
 });
 

@@ -18,6 +18,12 @@ describe("pageTitle", () => {
     );
   });
 
+  it("names the Log screen", () => {
+    expect(pageTitle({ screen: "Log", repo: "rjwebb/zymase", waiting: 0 })).toBe(
+      "Log | zymase @ rjwebb/zymase",
+    );
+  });
+
   it("names the checkout directory when GitHub's repository was not found", () => {
     expect(pageTitle({ screen: "Bundles", repo: "bobnet", waiting: 0 })).toBe(
       "Bundles | zymase @ bobnet",

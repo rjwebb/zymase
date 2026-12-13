@@ -12,6 +12,12 @@ describe("parseRoute and routeHash", () => {
     expect(parseRoute("#/job/7")).toEqual({ screen: "job", id: "7" });
   });
 
+  it("round-trips the Log screen", () => {
+    expect(parseRoute("#/log")).toEqual({ screen: "log" });
+    expect(routeHash({ screen: "log" })).toBe("#/log");
+    expect(parseRoute("#/log/x")).toBeNull();
+  });
+
   it("round-trips a bundle's ID", () => {
     const id = "0f3a9c1e-2b4d-4e6f-8a1b-3c5d7e9f1a2b";
     expect(routeHash({ screen: "bundle", key: id })).toBe(`#/bundle/${id}`);
