@@ -62,7 +62,14 @@ describe("the zymase command", () => {
     const r = cli("build", "--help");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("Usage: zymase build");
-    for (const o of ["--post", "--force", "--budget", "--repairs"]) expect(r.stdout).toContain(o);
+    for (const o of ["--post", "--force", "--budget", "--repairs", "--stack-on"])
+      expect(r.stdout).toContain(o);
+  });
+
+  it("rejects build 123 --stack-on x with exit 2", () => {
+    const r = cli("build", "123", "--stack-on", "x");
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe("");
   });
 
   it.each([["build"], ["draft"], ["revise"]])("lists %s's --effort", (sub) => {

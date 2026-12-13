@@ -58,6 +58,15 @@ const runPacketCommand = async (parsed) => {
   }
 };
 
+/**
+ * An issue number, as build's <issue> and --stack-on take it: a whole number above 0.
+ * @param {string} value
+ */
+const parseIssueNumber = (value) => {
+  if (!/^\d+$/.test(value) || !Number(value))
+    throw new InvalidArgumentError("Not an issue number.");
+  return Number(value);
+};
 /** @param {string} value */
 const parseBudget = (value) => {
   if (!value.trim() || !Number.isFinite(Number(value)))
@@ -442,13 +451,7 @@ program
       "PR_READY, NO_OP, ESCALATE or " +
       "RETRYABLE_FAILURE. The run's record goes to .factory/runs/.",
   )
-  .addArgument(
-    new Argument("<issue>", "the issue number").argParser((value) => {
-      if (!/^\d+$/.test(value) || !Number(value))
-        throw new InvalidArgumentError("Not an issue number.");
-      return Number(value);
-    }),
-  )
+  .addArgument(new Argument("<issue>", "the issue number").argParser(parseIssueNumber))
   .option(
     "--post",
     "push and open the PR (ready for review when PR_READY, a draft when ESCALATE), or comment on the issue, after the run",
@@ -456,6 +459,12 @@ program
   .option(
     "--force",
     "remove this issue's earlier worktree and branch, and with --post close its earlier PR, before running",
+  )
+  .addOption(
+    new Option(
+      "--stack-on <issue>",
+      "build on top of that issue's open factory PR: branch from its branch and open the PR against it (from main once that issue is closed)",
+    ).argParser(parseIssueNumber),
   )
   .option("--model <m>", "the model to pass through to claude")
   .addOption(effortOption())
@@ -494,9 +503,19 @@ The worktree stays for inspection: git worktree remove
 .claude/worktrees/factory-<n>-<id8> when done, or rerun the issue with --force
 after revising its packet. Uses your Claude Code and gh logins.
 
+--stack-on <issue> builds this issue on top of another issue's open factory PR,
+such as an earlier part of the same bundle: the run branches from that PR's
+factory/<issue>-… branch, checks only its own changes against it, and opens its
+PR against that branch. Being Blocked by that issue then does not stop the run;
+any other open blocker still does. When the issue has no open factory PR, or
+more than one, the run ends NO_OP before any worktree; once the issue is closed,
+the run branches from main as usual. GitHub retargets the PR to main when the
+parent's branch is deleted on merge.
+
 The issue number is the only argument: an unknown option, an extra word (zymase
-build draft 123), a missing issue, or a --budget or --repairs that is not a number
-exits 2 with a message, before anything runs.
+build draft 123), a missing issue, a --budget or --repairs that is not a number,
+or a --stack-on that is not an issue number or is the issue itself exits 2 with
+a message, before anything runs.
 
 Task packets are drafted, revised, checked and posted with zymase draft,
 revise, check and post (zymase draft <issue>; see zymase --help).
@@ -505,10 +524,16 @@ Examples:
   zymase build 123                  run, and report locally only
   zymase build 123 --post           run, then push and open the PR (a draft unless PR_READY) or comment
   zymase build 123 --force --post   rerun over the earlier run's worktree, branch and PR
-  zymase build 123 --budget 10      raise the run's spending cap to $10`,
+  zymase build 123 --budget 10      raise the run's spending cap to $10
+  zymase build 12 --stack-on 11 --post
+                                    build #12 on #11's open PR, and open its PR against #11's branch`,
   )
   // build ends the process as it always has, which also stops the sandbox it started.
-  .action(async (issue, opts) => process.exit(await build(issue, opts)));
+  .action(async (issue, opts, cmd) => {
+    if (opts.stackOn === issue)
+      cmd.error(`error: option '--stack-on <issue>' cannot be the issue being built (#${issue})`);
+    process.exit(await build(issue, opts));
+  });
 /**
  * archive's and unarchive's target: a bundle ID (a UUID) or an issue number (123 or #123).
  * @param {string} value
