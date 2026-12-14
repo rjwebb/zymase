@@ -650,6 +650,10 @@ describe("session tools", () => {
     ]);
   });
 
+  it("let the session run node", () => {
+    expect(SESSION_ALLOWED_TOOLS).toContain("Bash(node:*)");
+  });
+
   it("let Edit and Write reach the worktree only, and pnpm run no arbitrary binary", () => {
     expect(SESSION_ALLOWED_TOOLS.filter((t) => /^(Edit|Write)\b/.test(t))).toEqual([
       "Edit(./**)",
@@ -1013,6 +1017,7 @@ describe("built from pnpm's entry", () => {
       "Bash(pnpm install:*)",
       "Bash(pnpm remove:*)",
       "Bash(pnpm check-config:*)",
+      "Bash(node:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",

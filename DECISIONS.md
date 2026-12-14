@@ -444,3 +444,22 @@ and its answer is an idea under fixed headings, not a packet.
   line, so the idea keeps its bundle and its stage. The original text is not
   kept in the file or beside it; it survives only in the session log
   (`.factory/ideas/<key>.jsonl`), so there is one idea file to edit and draft.
+
+## Build sessions may run node
+
+Dec 14, 2026, rjwebb/zymase#202.
+
+`node` is on the `zymase build` session's tool list (sessionAllowedTools())
+because the sandbox from sessionSettings() and the stripped environment from
+sessionEnv(), not the tool list, bound the session.
+
+- The session could already run arbitrary code through Edit plus `pnpm run`
+  or `pnpm exec vitest`. Refusing `node` bought no safety; it only pushed the
+  session to write permanent tests to learn one-off facts, such as whether
+  Node prints a warning when a module loads (PR #200), and to leave what it
+  could not check that way in its Uncertainty section.
+- The station's rules tell the session to settle a question with a command it
+  can run (`node -e`, a package script, a test) before reporting it as
+  uncertain.
+- The check sandbox (step 4) and the denied tools (sessionDeniedTools()) are
+  unchanged.
