@@ -40,6 +40,7 @@ import {
   partStatus,
   partStep,
   partWaitsOn,
+  postingParts,
   shortId,
   stageCounts,
 } from "./bundle-view.mjs";
@@ -992,6 +993,10 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
  * of it) has a pill (JobPill, "build · running") linking to the job's view:
  * beside the step's sentence, or in the head when there is no step (the
  * review screen, an archived bundle).
+ * While a post that posts the part runs or waits (postingParts: every part
+ * for a post of the whole split, only the named parts for a post with
+ * `parts`), its Post buttons (Post…, Update issue…) are disabled
+ * (`posting`, given to PartStep and PartButtons).
  */
 function PartPanel({
   part,
@@ -1093,6 +1098,7 @@ function PartPanel({
   const waitsOn = partWaitsOn(part, bundle.parts, openIssues);
   const step = review ? null : partStep(part, bundle, jobs, drafting, waitsOn);
   const pills = partJobs(part, jobs).map((job) => <JobPill key={job.id} job={job} />);
+  const posting = postingParts(bundle, jobs).has(part.part);
   // The packet (its file, history, tools and text) is open on a draft not
   // posted yet, where the draft is what to look at, and when the address
   // names the part; folded once it is posted, under the step.
@@ -1156,6 +1162,7 @@ function PartPanel({
           start={start}
           saveThenStart={saveThenStart}
           dirty={dirty}
+          posting={posting}
         />
       )}
       <details
@@ -1230,6 +1237,7 @@ function PartPanel({
             onEdit={() => setEditing(true)}
             review={review}
             stepPosts={step?.kind === "post"}
+            posting={posting}
           />
         )}
         {packetOpen && part.file && (
@@ -1276,7 +1284,10 @@ function PartPanel({
  * "Build anyway…"; a draft: Post…. Build… and Post… open their forms here.
  * Beside the sentence, `pills`: a JobPill for each running or waiting job of
  * the part (partJobs), such as "Building now." then "build · running", each
- * linking to the job's view.
+ * linking to the job's view. While a post that posts the part runs or waits
+ * (`posting`: every part for a post of the whole split, only the named parts
+ * for a post with `parts`), Post… is disabled and its form not shown, and
+ * the step says "Posting now.".
  */
 function PartStep({
   step,
@@ -1289,12 +1300,15 @@ function PartStep({
   start,
   saveThenStart,
   dirty,
+  posting = false,
 }) {
   const label = step.kind === "wait" ? "Build anyway…" : buildLabel(part);
-  const button = (name, label, primary) => (
+  const button = (name, label, primary, disabled = false) => (
     <button
       type="button"
       className={[primary && "primary", action === name && "active"].filter(Boolean).join(" ")}
+      disabled={disabled}
+      title={disabled ? "Being posted now" : undefined}
       onClick={() => toggle(name)}
     >
       {label}
@@ -1317,7 +1331,7 @@ function PartStep({
           step.kind !== "none" &&
           step.kind !== "post" &&
           button("build", label, step.kind === "build")}
-        {step.kind === "post" && button("post", "Post…", true)}
+        {step.kind === "post" && button("post", "Post…", true, posting)}
       </div>
       {action === "build" && (
         <BuildForm
@@ -1332,7 +1346,7 @@ function PartStep({
           onCancel={() => setAction(null)}
         />
       )}
-      {action === "post" && step.kind === "post" && (
+      {action === "post" && step.kind === "post" && !posting && (
         <PostConfirm
           part={part}
           dirty={dirty}
@@ -1353,7 +1367,10 @@ function PartStep({
  * Post…: Edit, Save, Check and Revise on its draft, then, on a posted draft,
  * "Update issue…", which posts the draft to its issue again. With no step
  * (the review screen, an archived bundle) Build… comes first here, when the
- * part can be built (`canBuild`).
+ * part can be built (`canBuild`). While a post that posts the part runs or
+ * waits (`posting`: every part for a post of the whole split, only the named
+ * parts for a post with `parts`), Post… and "Update issue…" are disabled and
+ * the post form is not shown.
  */
 function PartButtons({
   part,
@@ -1369,6 +1386,7 @@ function PartButtons({
   onEdit,
   review,
   stepPosts,
+  posting = false,
 }) {
   const check = review ? "Check against code" : "Check";
   const canPost = part.file && !review;
@@ -1388,6 +1406,8 @@ function PartButtons({
           <button
             type="button"
             className={action === "post" ? "active" : ""}
+            disabled={posting}
+            title={posting ? "Being posted now" : undefined}
             onClick={() => toggle("post")}
           >
             Post…
@@ -1422,6 +1442,8 @@ function PartButtons({
           <button
             type="button"
             className={action === "post" ? "active" : ""}
+            disabled={posting}
+            title={posting ? "Being posted now" : undefined}
             onClick={() => toggle("post")}
           >
             Update issue…
@@ -1439,7 +1461,7 @@ function PartButtons({
           onCancel={() => setAction(null)}
         />
       )}
-      {action === "post" && !stepPosts && (
+      {action === "post" && !stepPosts && !posting && (
         <PostConfirm
           part={part}
           dirty={dirty}
@@ -2352,7 +2374,9 @@ function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
  * posted. "Keep as draft" goes to the board without posting. Unticked parts
  * stay drafts, posted later from their own cards in the bundle's row.
  * `jobs`, the job list, gives each part the pills of its running or waiting
- * jobs (PartPanel).
+ * jobs (PartPanel). "Post n issues" is disabled while a post that posts any
+ * ticked part runs or waits (postingParts: every part for a post of the
+ * whole split, only the named parts for a post with `parts`).
  */
 function Review({ bundle, jobs = [], start, onDirty, onSaved, setError, version }) {
   const parts = bundle.parts;
@@ -2365,6 +2389,8 @@ function Review({ bundle, jobs = [], start, onDirty, onSaved, setError, version 
     else savers.current.delete(id);
   }, []);
   const chosen = parts.filter((p) => ticked.has(p.part)).length;
+  const posting = postingParts(bundle, jobs);
+  const tickedPosting = parts.some((p) => ticked.has(p.part) && posting.has(p.part));
   const warnings = blockedWarnings(parts, ticked);
   const summary = draftSummary(bundle);
   const board = routeHash({ screen: "bundles" });
@@ -2445,7 +2471,13 @@ function Review({ bundle, jobs = [], start, onDirty, onSaved, setError, version 
           </p>
         ))}
         <div className="buttons">
-          <button type="button" className="primary" disabled={chosen === 0 || busy} onClick={post}>
+          <button
+            type="button"
+            className="primary"
+            disabled={chosen === 0 || busy || tickedPosting}
+            title={tickedPosting ? "Being posted now" : undefined}
+            onClick={post}
+          >
             Post {chosen} issue{chosen === 1 ? "" : "s"}
           </button>
           <a className="button" href={board}>

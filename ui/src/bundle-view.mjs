@@ -41,6 +41,34 @@ export const isDrafting = (own) =>
 export const partJobs = (part, jobs) => liveJobs(jobs).filter((j) => namesPart(j, part));
 
 /**
+ * The bundle's part numbers that a running or waiting post (liveJobs) is
+ * posting: each post job that names any part of the bundle (namesPart). A
+ * post without `parts` posts the whole split (or the one part of a one-part
+ * draft), so every part's number; one with `parts` (as "1,3") posts only
+ * those parts, so only the numbers it lists that are parts of the bundle.
+ * PartPanel and Review disable a part's Post buttons while it is in here.
+ * @param {Bundle} bundle
+ * @param {Job[]} jobs
+ * @returns {Set<number>}
+ */
+export function postingParts(bundle, jobs) {
+  const numbers = new Set(bundle.parts.map((p) => p.part));
+  /** @type {Set<number>} */
+  const out = new Set();
+  for (const job of liveJobs(jobs)) {
+    if (job.command !== "post" || !bundle.parts.some((p) => namesPart(job, p))) continue;
+    const parts = job.opts?.parts;
+    if (parts) {
+      for (const s of String(parts).split(",")) {
+        const n = Number(s.trim());
+        if (numbers.has(n)) out.add(n);
+      }
+    } else for (const n of numbers) out.add(n);
+  }
+  return out;
+}
+
+/**
  * The bundle's own running or waiting jobs that name none of its parts: a
  * draft or revise, or a post of the split from the review screen. BundleBody
  * links each from the summary line with a JobPill.
@@ -266,7 +294,9 @@ export const shortId = (id) => (/^[0-9a-f]{8}-/.test(id) ? id.slice(0, 8) : id);
  * reasons) and the step's kind, which picks its buttons in PartPanel:
  * "pr" (review the open PR on GitHub and merge it there; "Build again…" if it
  * is wrong), "build" (Build… a posted part, or "Build again…" one whose run ended
- * with no open PR), "post" (Post… a draft), "wait" (a build waits on
+ * with no open PR), "post" (Post… a draft; its text is "Posting now." while
+ * a post that posts the part runs or waits, postingParts, and PartStep
+ * disables Post… then), "wait" (a build waits on
  * another part or issue to merge first), or "none" (building, drafting,
  * merged: nothing to do but wait or look). Null in an archived bundle and
  * while the bundle shows its review screen (which posts the split).
@@ -313,5 +343,7 @@ export function partStep(part, bundle, jobs, drafting, waitsOn) {
     return { kind: "build", text: `#${part.issue} is posted and ready to build.`, detail: "" };
   }
   if (reviewing(bundle) || !part.file) return null;
+  if (postingParts(bundle, jobs).has(part.part))
+    return { kind: "post", text: "Posting now.", detail: "" };
   return { kind: "post", text: "The draft is ready to post as an issue.", detail: "" };
 }
