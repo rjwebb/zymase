@@ -207,8 +207,8 @@ listed. Then the open issues with no draft, from one gh issue list --state open
 Closed issues are not listed. When gh fails, it warns on stderr, lists the local
 ideas alone and still exits 0.
 
-Ideas and drafts are local, not meant to be committed: zymase init adds
-.factory/ideas/ and .factory/packets/ to the root .gitignore.
+Ideas and drafts are local, not meant to be committed: zymase init makes the
+root .gitignore ignore .factory/ apart from config.json.
 ${packageManagerHelp}`,
   )
   .action((description, opts) =>
@@ -707,8 +707,8 @@ program
   .description(
     "Set up the checkout this runs in for the station: write the factory issue template " +
       "(.github/ISSUE_TEMPLATE/factory.yml), made from the packet's sections, and a starter " +
-      "station config (.factory/config.json) with every field at its default, and add the " +
-      "station's local directories (.factory/packets/, ideas/, runs/, bundles/) to .gitignore. " +
+      "station config (.factory/config.json) with every field at its default, and add " +
+      "lines to .gitignore that ignore .factory/ except .factory/config.json. " +
       "A file that exists is left as it is unless --force is given. Prints one line per file. Needs no " +
       "package manager and calls no git or gh; exits 1 outside a git checkout.",
   )
@@ -724,10 +724,16 @@ Files:
 Each prints "wrote <file>", or, when it exists and --force is not given,
 "left <file>: it exists; --force overwrites it".
 
-.gitignore: each of .factory/packets/, .factory/ideas/, .factory/runs/ and
-.factory/bundles/ that the root .gitignore (made if needed) does not already ignore
-is added under a "# zymase's local files" line, printing "added … to .gitignore",
-or "left .gitignore: it ignores zymase's local files" when there is none to add.
+.gitignore: zymase keeps its local files (drafts, ideas, run and bundle records)
+under .factory/, and ignores all of it except the station config, with two lines:
+  .factory/*
+  !.factory/config.json
+Each the root .gitignore (made if needed) lacks is added, in that order, under a
+"# zymase's local files" line, printing "added … to .gitignore", or "left
+.gitignore: it ignores zymase's local files" when there is none to add. A line
+counts with or without a leading /. A .factory or .factory/ line already covers
+both, so nothing is added. A per-directory list (.factory/packets/ and so on) does
+not: the two lines are added alongside it. No line already there is changed.
 
 Exit status: 0, or 1 outside a git checkout.`,
   )

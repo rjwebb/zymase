@@ -13,7 +13,13 @@ import {
   SECTION_ORDER,
   templateSections,
 } from "../lib/factory.mjs";
-import { ignoreLocalDirs, init, LOCAL_DIRS, STARTER_CONFIG, TEMPLATE_PATH } from "../lib/init.mjs";
+import {
+  IGNORE_LINES,
+  ignoreLocalDirs,
+  init,
+  STARTER_CONFIG,
+  TEMPLATE_PATH,
+} from "../lib/init.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -56,7 +62,7 @@ describe("init", () => {
     expect(init(root)).toEqual({
       wrote: [TEMPLATE_PATH, CONFIG_PATH],
       left: [],
-      ignored: LOCAL_DIRS,
+      ignored: IGNORE_LINES,
     });
     expect(readFileSync(path.join(root, TEMPLATE_PATH), "utf8")).toBe(issueTemplate());
     expect(readFileSync(path.join(root, CONFIG_PATH), "utf8")).toBe(STARTER_CONFIG);
@@ -69,7 +75,7 @@ describe("init", () => {
     expect(init(root)).toEqual({
       wrote: [TEMPLATE_PATH],
       left: [CONFIG_PATH],
-      ignored: LOCAL_DIRS,
+      ignored: IGNORE_LINES,
     });
     expect(readFileSync(path.join(root, CONFIG_PATH), "utf8")).toBe("{}\n");
     expect(init(root, { force: true })).toEqual({
@@ -80,16 +86,47 @@ describe("init", () => {
     expect(readFileSync(path.join(root, CONFIG_PATH), "utf8")).toBe(STARTER_CONFIG);
   });
 
-  it("adds only the local directories .gitignore does not already ignore, keeping its text", () => {
+  it("adds only the lines .gitignore lacks, keeping its text", () => {
     const root = checkout();
-    writeFileSync(path.join(root, ".gitignore"), "node_modules/\n/.factory/runs\n.factory/ideas/");
-    expect(ignoreLocalDirs(root)).toEqual([".factory/packets/", ".factory/bundles/"]);
+    writeFileSync(path.join(root, ".gitignore"), "node_modules/\n.factory/*");
+    expect(ignoreLocalDirs(root)).toEqual(["!.factory/config.json"]);
     expect(readFileSync(path.join(root, ".gitignore"), "utf8")).toBe(
-      "node_modules/\n/.factory/runs\n.factory/ideas/\n# zymase's local files\n.factory/packets/\n.factory/bundles/\n",
+      "node_modules/\n.factory/*\n# zymase's local files\n!.factory/config.json\n",
     );
     expect(ignoreLocalDirs(root)).toEqual([]);
-    const all = checkout();
-    writeFileSync(path.join(all, ".gitignore"), ".factory/\n");
-    expect(ignoreLocalDirs(all)).toEqual([]);
+    const rooted = checkout();
+    writeFileSync(path.join(rooted, ".gitignore"), "/.factory/*\n");
+    expect(ignoreLocalDirs(rooted)).toEqual(["!.factory/config.json"]);
+  });
+
+  it("adds nothing when .gitignore ignores all of .factory", () => {
+    for (const text of [".factory/\n", "/.factory\n"]) {
+      const root = checkout();
+      writeFileSync(path.join(root, ".gitignore"), text);
+      expect(ignoreLocalDirs(root)).toEqual([]);
+      expect(readFileSync(path.join(root, ".gitignore"), "utf8")).toBe(text);
+    }
+  });
+
+  it("adds both lines alongside a per-directory list, keeping its text", () => {
+    const root = checkout();
+    writeFileSync(path.join(root, ".gitignore"), ".factory/packets/\n.factory/ideas/\n");
+    expect(ignoreLocalDirs(root)).toEqual(IGNORE_LINES);
+    expect(readFileSync(path.join(root, ".gitignore"), "utf8")).toBe(
+      ".factory/packets/\n.factory/ideas/\n# zymase's local files\n.factory/*\n!.factory/config.json\n",
+    );
+    expect(ignoreLocalDirs(root)).toEqual([]);
+  });
+});
+
+describe("this repository's .gitignore", () => {
+  it("ignores .factory/ except config.json, with no per-directory lines", () => {
+    const lines = readFileSync(path.join(repoRoot, ".gitignore"), "utf8")
+      .split("\n")
+      .map((l) => l.trim());
+    const all = lines.indexOf(".factory/*");
+    expect(all).toBeGreaterThanOrEqual(0);
+    expect(lines.indexOf("!.factory/config.json")).toBeGreaterThan(all);
+    expect(lines.filter((l) => /^\/?\.factory\/[^*]+\/$/.test(l))).toEqual([]);
   });
 });

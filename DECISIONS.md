@@ -463,3 +463,27 @@ sessionEnv(), not the tool list, bound the session.
   uncertain.
 - The check sandbox (step 4) and the denied tools (sessionDeniedTools()) are
   unchanged.
+
+## zymase ignores .factory/ as a whole, except config.json
+
+Dec 14, 2026, rjwebb/zymase#204.
+
+zymase's local files (drafts, ideas, run and bundle records) all live under
+`.factory/`, and `.gitignore` ignores the whole directory except the station
+config, with `.factory/*` and `!.factory/config.json`. This repository's
+`.gitignore` has those two lines, and `zymase init` adds them (IGNORE_LINES in
+lib/init.mjs).
+
+- Listing each local directory meant a new one was not ignored until someone
+  added it to this repository's `.gitignore` and to what `zymase init` writes.
+  In PR #200 (issue #188) the work added `.factory/log/` to init's list but not
+  to this `.gitignore`; a test run left an untracked `.factory/log/actions.db`
+  the session could neither remove nor ignore without escalating, so the build
+  ended as ESCALATE and the station's checks never ran. Ignoring the directory
+  as a whole means a new local directory never shows up as an untracked file.
+- `.factory/*` rather than `.factory/` leaves the directory itself un-ignored,
+  so the negation can re-include `config.json`.
+- `zymase init` adds the two lines alongside a `.gitignore` that lists the
+  directories one by one, rather than counting that list as enough or
+  rewriting it: they do not conflict with it, they cover directories it lacks,
+  and init never changes a line already there.
