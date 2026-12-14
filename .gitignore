@@ -3,10 +3,8 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 .claude/
-.factory/packets/
-.factory/ideas/
-.factory/runs/
-.factory/bundles/
+.factory/*
+!.factory/config.json
 .pnpm-store/
 ui/dist/
 ui/dist.*/
