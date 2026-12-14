@@ -88,7 +88,7 @@ describe("build's action log", () => {
       sandbox: async () => {},
     };
     expect(await build(12, { budget: "1", repairs: 0 }, io, passing)).toBe(0);
-    const entries = queryLog(root, { issue: 12 });
+    const entries = queryLog(root, { issue: 12 }).filter((e) => e.via !== "import");
     expect(entries.map((e) => [e.action, e.via, e.job])).toEqual([
       ["build-finished", "ui", "7"],
       ["build-started", "ui", "7"],

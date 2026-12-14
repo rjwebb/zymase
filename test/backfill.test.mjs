@@ -1,5 +1,14 @@
 // @ts-check
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,7 +21,7 @@ import {
   listBundles,
   readBundle,
 } from "../lib/bundle.mjs";
-import { queryLog } from "../lib/log.mjs";
+import { LOG_PATH, queryLog } from "../lib/log.mjs";
 import { isLogStamp, readDraft, renderDraft, sessionLogStamp } from "../lib/packet.mjs";
 
 const SECTIONS = { "What happens": "It breaks." };
@@ -60,9 +69,10 @@ describe("backfillBundles", () => {
     expect(record?.logs).toEqual([".factory/packets/slow.jsonl"]);
     expect(steps.map((s) => s.kind)).toEqual(["idea", "draft", "draft", "log"]);
     expect(listBundles(root)).toHaveLength(1);
-    expect(queryLog(root).map((e) => [e.action, e.via, e.details])).toEqual([
-      ["backfilled", "cli", { made: [id], changes: 4 }],
-    ]);
+    // Recording it makes the log, which imports past work too (lib/log.mjs).
+    expect(
+      queryLog(root, { action: "backfilled" }).map((e) => [e.action, e.via, e.details]),
+    ).toEqual([["backfilled", "cli", { made: [id], changes: 4 }]]);
   });
 
   it("reuses the bundle a log is already stamped with, giving its record the idea", () => {
@@ -161,5 +171,65 @@ describe("backfillBundles", () => {
     expect(read(".factory/ideas/slow.md")).toBe("loading is slow\n");
     expect(readDraft(read(".factory/packets/slow.md")).bundle).toBeNull();
     expect(listBundles(root)).toEqual([]);
+  });
+});
+
+describe("zymase backfill", () => {
+  const script = path.join(import.meta.dirname, "..", "bin", "zymase.mjs");
+  /** @type {string} */
+  let root;
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "zymase-backfill-cmd-"));
+    mkdirSync(path.join(root, ".git"));
+    mkdirSync(path.join(root, ".factory/ideas"), { recursive: true });
+    writeFileSync(path.join(root, ".factory/ideas/slow.md"), "loading is slow\n");
+    const written = new Date("2026-11-01T00:00:00.000Z");
+    utimesSync(path.join(root, ".factory/ideas/slow.md"), written, written);
+    mkdirSync(path.join(root, ".factory/runs/5-2026-12-01T00-00-00-000Z"), { recursive: true });
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  /** @param {string[]} args */
+  const run = (...args) =>
+    spawnSync(process.execPath, [script, "backfill", ...args], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 20_000,
+    });
+
+  it("imports past work into the action log, once, and prints the count", () => {
+    const r = run();
+    expect(r.status).toBe(0);
+    const imported = queryLog(root).filter((e) => e.via === "import");
+    // Stamping the idea with its bundle line changes it, so it was last changed then.
+    expect(imported.map((e) => e.action).sort()).toEqual([
+      "build-started",
+      "bundle-created",
+      "idea",
+      "idea-edited",
+    ]);
+    expect(queryLog(root, { action: "idea" })[0].time <= "2026-11-01T00:00:00.000Z").toBe(true);
+    expect(queryLog(root, { action: "build-started" })[0]).toMatchObject({
+      time: "2026-12-01T00:00:00.000Z",
+      issue: 5,
+      source: "run:5-2026-12-01T00-00-00-000Z:started",
+    });
+    expect(r.stdout).toMatch(
+      /^stamped \.factory\/ideas\/slow\.md with bundle \S+ \(new\)\nzymase backfill: imported 4 past actions into the action log\n$/,
+    );
+    const again = run();
+    expect(again.stdout).toBe(
+      "zymase backfill: every idea, draft, log and run has a bundle\n" +
+        "zymase backfill: imported 0 past actions into the action log\n",
+    );
+    expect(queryLog(root).filter((e) => e.via === "import")).toHaveLength(4);
+  });
+
+  it("with --dry-run, says what it would import and writes no log", () => {
+    const r = run("--dry-run");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(
+      /^would stamp \.factory\/ideas\/slow\.md with bundle \S+ \(new\)\nzymase backfill: would import 2 past actions into the action log\nzymase backfill: dry run, 1 changes; nothing written\n$/,
+    );
+    expect(existsSync(path.join(root, LOG_PATH))).toBe(false);
   });
 });

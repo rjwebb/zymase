@@ -99,7 +99,9 @@ describe("archiveBundle", () => {
     expect(r.closed).toEqual([]);
     expect(calls).toEqual([]);
     expect(
-      queryLog(root, { bundle: id }).map((e) => [e.action, e.via, e.issue, e.details]),
+      queryLog(root, { bundle: id })
+        .filter((e) => e.via !== "import")
+        .map((e) => [e.action, e.via, e.issue, e.details]),
     ).toEqual([
       ["unarchived", "cli", 4, null],
       ["archived", "cli", 4, { closed: [4], failed: [] }],

@@ -1,5 +1,5 @@
 // @ts-check
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,6 +58,26 @@ describe("the action log", () => {
       "2026-01-01",
     ]);
     expect(times(queryLog(root, { limit: 2 }))).toEqual(["2026-01-04", "2026-01-03"]);
+  });
+
+  it("imports past work once, when it first makes the log", () => {
+    const id = "44444444-4444-4444-8444-444444444444";
+    mkdirSync(path.join(root, ".factory/bundles"), { recursive: true });
+    writeFileSync(
+      path.join(root, `.factory/bundles/${id}.json`),
+      JSON.stringify({ id, created: "2026-01-01T00:00:00.000Z", idea: { issue: 3 } }),
+    );
+    recordAction(root, { action: "idea", via: "cli" });
+    recordAction(root, { action: "post", via: "cli" });
+    const imported = queryLog(root, { action: "bundle-created" });
+    expect(imported).toHaveLength(1);
+    expect(imported[0]).toMatchObject({
+      time: "2026-01-01T00:00:00.000Z",
+      via: "import",
+      bundle: id,
+      source: `bundle:${id}:created`,
+    });
+    expect(queryLog(root).map((e) => e.action)).toEqual(["post", "idea", "bundle-created"]);
   });
 
   it("gives no entries for a checkout with no log, and creates none", () => {

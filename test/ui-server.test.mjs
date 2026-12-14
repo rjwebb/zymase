@@ -577,7 +577,11 @@ describe("the zymase ui ideas routes", () => {
       expect(readFileSync(file, "utf8")).toBe(
         `Add a dark mode\n\nWith a toggle in the header.\n\n${bundleLine(id)}\n`,
       );
-      expect(queryLog(root, { bundle: id }).map((e) => [e.action, e.via, e.details])).toEqual([
+      expect(
+        queryLog(root, { bundle: id })
+          .filter((e) => e.via !== "import")
+          .map((e) => [e.action, e.via, e.details]),
+      ).toEqual([
         ["idea-edited", "ui", { file: path.join(".factory", "ideas", "add-a-dark-mode.md") }],
         ["idea", "ui", { file: path.join(".factory", "ideas", "add-a-dark-mode.md") }],
       ]);
@@ -1483,7 +1487,9 @@ describe("the build queue's routes", () => {
       opts: { budget: "3", repairs: 1 },
     });
     expect(
-      queryLog(root, { action: "build-approved" }).map((e) => [e.via, e.bundle, e.issue]),
+      queryLog(root, { action: "build-approved" })
+        .filter((e) => e.via !== "import")
+        .map((e) => [e.via, e.bundle, e.issue]),
     ).toEqual([["ui", bundle.id, 12]]);
     await vi.waitFor(() => expect(started.length).toBe(1));
     expect(started[0]).toMatchObject({ command: "build", target: "12", opts: entry.opts });

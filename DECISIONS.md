@@ -506,3 +506,14 @@ edits) in one SQLite database in the main checkout, `.factory/log/actions.db`
   `-journal` files are too.
 - A failed write warns and never fails the command: the log records the work,
   it does not gate it.
+- Work done before the log is imported into it (`importPast()`), once when
+  the database is made and again by `zymase backfill`, so the log does not
+  start empty. It is imported from the times zymase recorded: bundle records
+  (created, archived, builds approved in a queue) and run directory names
+  (when each build started).
+- It is also imported from file times (ideas, drafts, drafting session logs
+  and each run's `result.json`), since those hold no times of their own; such
+  entries are marked `approximate: true`. A file's times give only when it was
+  made and last changed, so a revise is not told from an edit by hand.
+- Each imported entry is marked `via: "import"` and has a unique `source`
+  key, so running the import again adds only what is new.

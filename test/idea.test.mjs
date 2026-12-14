@@ -127,7 +127,9 @@ esac
     expect(r.out).toContain("zymase draft .factory/ideas/add-a-dark-mode.md");
     expect(ghCalls()).toEqual([]);
     expect(
-      queryLog(checkout, { bundle: id ?? "" }).map((e) => [e.action, e.via, e.job, e.details]),
+      queryLog(checkout, { bundle: id ?? "" })
+        .filter((e) => e.via !== "import")
+        .map((e) => [e.action, e.via, e.job, e.details]),
     ).toEqual([["idea", "cli", null, { file: ".factory/ideas/add-a-dark-mode.md" }]]);
   });
 

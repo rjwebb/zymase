@@ -688,18 +688,28 @@ program
       "issue's bundle, minted when there is none; its result.json is left as it is. Nothing " +
       "goes to GitHub, and running it again finds nothing to do.",
   )
-  .option("--dry-run", "say what it would stamp and list, and write nothing")
+  .option("--dry-run", "say what it would stamp, list and import, and write nothing")
   .addHelpText(
     "after",
     `
 Branches, worktrees, PRs and images are not looked for, and a
 new record's created is the time of the backfill.
 
+Then it imports past work into the action log (.factory/log/actions.db), each
+entry once: bundles made and archived and builds approved, at the times their
+records hold; builds started, at the time in each run directory's name; and,
+from file times and marked approximate, builds finished (result.json), ideas
+written and changed, drafts made and last changed, and drafting sessions last
+run. The first command that writes the log imports the same, so this is needed
+only to import again.
+
 It prints a line for each artifact, "stamped <file> with bundle <id>" (or "listed"
 for a run), with " (new)" when the bundle is new, or "zymase backfill: every idea,
-draft, log and run has a bundle" when there is nothing to do. --dry-run prints the
-same lines with "would stamp" and "would list", ends with "zymase backfill: dry
-run, <n> changes; nothing written", and writes nothing.
+draft, log and run has a bundle" when there is nothing to do, then "zymase
+backfill: imported <n> past actions into the action log". --dry-run prints the
+same lines with "would stamp" and "would list", then "zymase backfill: would
+import <n> past actions into the action log", ends with "zymase backfill: dry
+run, <n> changes; nothing written" when there are changes, and writes nothing.
 
 Exit status: 0, or 1 outside a git checkout.`,
   )
