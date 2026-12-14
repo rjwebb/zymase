@@ -10,6 +10,7 @@ import {
   partStatus,
   partStep,
   partWaitsOn,
+  postingParts,
   shortId,
   stageCounts,
 } from "../ui/src/bundle-view.mjs";
@@ -199,8 +200,59 @@ describe("shortId", () => {
   });
 });
 
+describe("postingParts", () => {
+  const one = part({ part: 1 });
+  const two = part({ part: 2 });
+  const split = bundle([one, two]);
+  /** @param {object} j */
+  const post = (j) => job({ command: "post", target: one.path, ...j });
+
+  it("is every part for a post of the whole split", () => {
+    expect(postingParts(split, [post({})])).toEqual(new Set([1, 2]));
+    expect(postingParts(split, [post({ target: two.file })])).toEqual(new Set([1, 2]));
+  });
+
+  it("is only the named parts for a post with parts", () => {
+    const waiting = post({ state: "waiting", opts: { yes: true, parts: "2" } });
+    expect(postingParts(split, [waiting])).toEqual(new Set([2]));
+    expect(postingParts(split, [post({ opts: { parts: "1,2" } })])).toEqual(new Set([1, 2]));
+  });
+
+  it("is the one part of a one-part bundle", () => {
+    const only = part({ of: 1 });
+    const jobs = [job({ command: "post", target: only.path })];
+    expect(postingParts(bundle([only]), jobs)).toEqual(new Set([1]));
+  });
+
+  it("is empty for a done post, other jobs and another bundle's post", () => {
+    expect(postingParts(split, [post({ state: "done" })]).size).toBe(0);
+    const others = [post({ command: "check" }), post({ command: "build" })];
+    expect(postingParts(split, others).size).toBe(0);
+    expect(postingParts(split, [post({ target: ".factory/packets/y-1.md" })]).size).toBe(0);
+  });
+});
+
 describe("partStep", () => {
   const pr = (state) => ({ number: 9, url: "u", createdAt: null, updatedAt: null, state });
+
+  it("says a draft being posted is posting now", () => {
+    const draft = part({});
+    const jobs = [job({ command: "post", target: draft.path })];
+    expect(partStep(draft, bundle([draft]), jobs, false, [])).toEqual({
+      kind: "post",
+      text: "Posting now.",
+      detail: "",
+    });
+  });
+
+  it("keeps a draft ready to post while a post names only another part", () => {
+    const one = part({ part: 1 });
+    const two = part({ part: 2, issue: 5 });
+    const jobs = [job({ command: "post", target: one.path, opts: { parts: "2" } })];
+    expect(partStep(one, bundle([one, two]), jobs, false, [])?.text).toBe(
+      "The draft is ready to post as an issue.",
+    );
+  });
   const ready = { ...run, state: "PR_READY", reasons: ["every check passed"], cost: 2.39 };
 
   it("leads an open PR with reviewing and merging it", () => {
