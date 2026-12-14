@@ -96,14 +96,14 @@ describe("the pnpm entry", () => {
     expect(pnpm.deniedRunners).toEqual(["pnpm dlx", "npx"]);
   });
 
-  it("finds its store above the versioned directory and its configured cache", () => {
+  it("finds its store above the versioned directory and its configured cache", async () => {
     /** @type {string[][]} */
     const calls = [];
-    const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+    const run = async (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
       calls.push([cmd, ...args]);
       return args[0] === "store" ? "/h/Library/pnpm/store/v10\n" : "/c\n";
     };
-    expect(pnpm.dirs(run, { platform: "darwin", home: "/h", env: {} })).toEqual({
+    expect(await pnpm.dirs(run, { platform: "darwin", home: "/h", env: {} })).toEqual({
       storeDir: "/h/Library/pnpm/store",
       cacheDir: "/c",
     });
@@ -111,9 +111,9 @@ describe("the pnpm entry", () => {
       ["pnpm", "store", "path"],
       ["pnpm", "config", "get", "cache-dir"],
     ]);
-    const unset = (/** @type {string} */ _cmd, /** @type {string[]} */ args) =>
+    const unset = async (/** @type {string} */ _cmd, /** @type {string[]} */ args) =>
       args[0] === "store" ? "/s/v10\n" : "undefined\n";
-    expect(pnpm.dirs(unset, { platform: "darwin", home: "/h", env: {} })).toEqual({
+    expect(await pnpm.dirs(unset, { platform: "darwin", home: "/h", env: {} })).toEqual({
       storeDir: "/s",
       cacheDir: "/h/Library/Caches/pnpm",
     });
