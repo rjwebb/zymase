@@ -35,49 +35,109 @@ function stubGh(state) {
   };
 }
 
+/**
+ * Resolves the next time `cache` tells its listeners of a change.
+ * @param {ReturnType<typeof createGithubCache>} cache
+ * @returns {Promise<void>}
+ */
+function nextChange(cache) {
+  return new Promise((resolve) => {
+    const off = cache.onChange(() => {
+      off();
+      resolve();
+    });
+  });
+}
+
 describe("the zymase ui GitHub copy", () => {
-  it("fetches at the first read, and not again until a refresh", () => {
+  it("starts fetching at the first read, and not again until a refresh", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const cache = createGithubCache(stubGh(state));
     expect(state.calls).toEqual([]);
+    const landed = nextChange(cache);
+    cache.issues();
+    await landed;
     expect(cache.issues()).toEqual({ issues: [ISSUE] });
     expect(cache.prs()).toEqual({ prs: [PR] });
     expect(state.calls.map((c) => c[0])).toEqual(["repo", "issue", "pr"]);
     cache.issues();
     expect(state.calls).toHaveLength(3);
-    expect(cache.refresh()).toEqual({});
+    expect(await cache.refresh()).toEqual({});
     expect(state.calls.map((c) => c[0])).toEqual(["repo", "issue", "pr", "issue", "pr"]);
   });
 
-  it("keeps the old copy when a refresh fails, with the error", () => {
+  it("gives the empty copy at once on the first read, and tells the listeners when the fetch lands", async () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    /** @type {() => void} */
+    let release = () => {};
+    const gate = new Promise((resolve) => {
+      release = () => resolve(undefined);
+    });
+    const stub = stubGh(state);
+    // gh answers only once released, as a slow gh would
+    const cache = createGithubCache(async (...args) => {
+      await gate;
+      return stub(...args);
+    });
+    let heard = 0;
+    cache.onChange(() => heard++);
+    expect(cache.issues()).toEqual({ issues: [] });
+    expect(cache.prs()).toEqual({ prs: [] });
+    expect(heard).toBe(0);
+    const landed = nextChange(cache);
+    release();
+    await landed;
+    expect(heard).toBe(1);
+    expect(cache.issues()).toEqual({ issues: [ISSUE] });
+    expect(cache.prs()).toEqual({ prs: [PR] });
+    expect(state.calls.map((c) => c[0])).toEqual(["repo", "issue", "pr"]);
+  });
+
+  it("runs one more fetch, shared, for the refreshes made while one runs", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const cache = createGithubCache(stubGh(state));
-    cache.refresh();
+    const first = cache.refresh();
+    const posted = [{ ...ISSUE, title: "Posted while the first fetch ran" }];
+    state.issues = posted;
+    const second = cache.refresh();
+    const third = cache.refresh();
+    expect(third).toBe(second);
+    expect(second).not.toBe(first);
+    await Promise.all([first, second, third]);
+    expect(state.calls.map((c) => c[0])).toEqual(["repo", "issue", "pr", "issue", "pr"]);
+    expect(cache.issues().issues).toEqual(posted);
+  });
+
+  it("keeps the old copy when a refresh fails, with the error", async () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    await cache.refresh();
     state.failing = true;
     state.issues = [];
-    const errors = cache.refresh();
+    const errors = await cache.refresh();
     expect(errors.issuesError).toBe("could not list the GitHub issues: gh: not logged in");
     expect(errors.prsError).toBe("could not list the GitHub pull requests: gh: not logged in");
     expect(cache.issues()).toEqual({ issues: [ISSUE], issuesError: errors.issuesError });
     expect(cache.prs()).toEqual({ prs: [PR], prsError: errors.prsError });
     state.failing = false;
-    expect(cache.refresh()).toEqual({});
+    expect(await cache.refresh()).toEqual({});
     expect(cache.issues()).toEqual({ issues: [] });
   });
 
-  it("gives the errors and empty lists when the first fetch fails", () => {
+  it("gives the errors and empty lists when the first fetch fails", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: true, calls: [] };
     const cache = createGithubCache(stubGh(state));
+    await cache.refresh();
     expect(cache.issues().issues).toEqual([]);
     expect(cache.issues().issuesError).toContain("not logged in");
     expect(cache.prs().prs).toEqual([]);
     expect(cache.prs().prsError).toContain("could not list the GitHub pull requests");
   });
 
-  it("upserts and removes issues and PRs", () => {
+  it("upserts and removes issues and PRs", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const cache = createGithubCache(stubGh(state));
-    cache.refresh();
+    await cache.refresh();
     const four = {
       number: 4,
       title: "Another",
@@ -101,9 +161,10 @@ describe("the zymase ui GitHub copy", () => {
     expect(state.calls.filter((c) => c[0] === "issue")).toHaveLength(1);
   });
 
-  it("keeps the branch each PR was opened against, from the fetch and through upserts", () => {
+  it("keeps the branch each PR was opened against, from the fetch and through upserts", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const cache = createGithubCache(stubGh(state));
+    await cache.refresh();
     expect(cache.prs().prs[0].baseRefName).toBe("main");
     const prList = state.calls.find((c) => c[0] === "pr") ?? [];
     expect(prList[prList.indexOf("--json") + 1]).toContain("baseRefName");
@@ -117,7 +178,7 @@ describe("the zymase ui GitHub copy", () => {
     expect(cache.prs().prs).toEqual([stacked, PR]);
   });
 
-  it("keeps the issues' and PRs' createdAt and updatedAt, from the fetch and through upserts", () => {
+  it("keeps the issues' and PRs' createdAt and updatedAt, from the fetch and through upserts", async () => {
     const times = { createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z" };
     const state = {
       issues: [{ ...ISSUE, ...times }],
@@ -126,6 +187,7 @@ describe("the zymase ui GitHub copy", () => {
       calls: [],
     };
     const cache = createGithubCache(stubGh(state));
+    await cache.refresh();
     expect(cache.issues().issues[0]).toEqual({ ...ISSUE, ...times });
     expect(cache.prs().prs[0]).toEqual({ ...PR, ...times });
     const issueList = state.calls.find((c) => c[0] === "issue") ?? [];
@@ -144,7 +206,7 @@ describe("the zymase ui GitHub copy", () => {
     expect(cache.prs().prs).toEqual([PR]);
   });
 
-  it("keeps a PR's mergedAt, from the fetch and through upserts, without fetching for the copy", () => {
+  it("keeps a PR's mergedAt, from the fetch and through upserts, without fetching for the copy", async () => {
     const mergedAt = "2026-01-04T00:00:00Z";
     const state = {
       issues: [],
@@ -158,6 +220,7 @@ describe("the zymase ui GitHub copy", () => {
     const cache = createGithubCache(stubGh(state));
     expect(cache.copiedPrs()).toEqual([]);
     expect(state.calls).toEqual([]);
+    await cache.refresh();
     expect(cache.prs().prs).toEqual([
       { ...PR, state: "MERGED", mergedAt },
       { ...PR, number: 12 },
@@ -168,14 +231,14 @@ describe("the zymase ui GitHub copy", () => {
     expect(cache.copiedPrs()[0]).toEqual({ ...PR, number: 13, state: "MERGED", mergedAt });
   });
 
-  it("tells the listeners of each change, and stops after unsubscribing", () => {
+  it("tells the listeners of each change, and stops after unsubscribing", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const cache = createGithubCache(stubGh(state));
     let heard = 0;
     const unsubscribe = cache.onChange(() => heard++);
-    cache.refresh();
+    await cache.refresh();
     expect(heard).toBe(1);
-    cache.refresh();
+    await cache.refresh();
     expect(heard).toBe(1); // nothing changed
     cache.upsertIssue({ ...ISSUE, number: 5 });
     expect(heard).toBe(2);
@@ -188,7 +251,7 @@ describe("the zymase ui GitHub copy", () => {
     cache.upsertPr({ ...PR, number: 20, headRefName: "main" });
     expect(heard).toBe(4);
     state.failing = true;
-    cache.refresh();
+    await cache.refresh();
     expect(heard).toBe(5); // the errors changed
     unsubscribe();
     cache.upsertIssue({ ...ISSUE, number: 6 });
@@ -224,7 +287,7 @@ describe("the gh webhook forwarder", () => {
     return { spawned, spawn };
   }
 
-  it("runs gh webhook forward with the repo, events, url and secret, and refreshes once it stays up", () => {
+  it("runs gh webhook forward with the repo, events, url and secret, and refreshes once it stays up", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const github = createGithubCache(stubGh(state));
     const { spawned, spawn } = stubSpawn();
@@ -248,7 +311,7 @@ describe("the gh webhook forwarder", () => {
     expect(state.calls).toEqual([]);
     spawned[0].child.emit("spawn");
     expect(state.calls).toEqual([]);
-    vi.advanceTimersByTime(FORWARDER_STABLE_MS);
+    await vi.advanceTimersByTimeAsync(FORWARDER_STABLE_MS);
     expect(state.calls.map((c) => c[0])).toEqual(["repo", "issue", "pr"]);
     expect(github.issues()).toEqual({ issues: [ISSUE] });
   });
@@ -320,13 +383,13 @@ describe("the gh webhook forwarder", () => {
     expect(github.issues().syncError).toBeUndefined();
   });
 
-  it("starts gh again after its connection drops, and clears syncError once it stays up", () => {
+  it("starts gh again after its connection drops, and clears syncError once it stays up", async () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const github = createGithubCache(stubGh(state));
     const { spawned, spawn } = stubSpawn();
     startForwarder({ github, repo: "o/r", url: "http://x/webhook/github", secret: "s", spawn });
     spawned[0].child.emit("spawn");
-    vi.advanceTimersByTime(FORWARDER_STABLE_MS);
+    await vi.advanceTimersByTimeAsync(FORWARDER_STABLE_MS);
     expect(github.issues().syncError).toBeUndefined();
     spawned[0].child.stderr.emit(
       "data",
@@ -343,7 +406,7 @@ describe("the gh webhook forwarder", () => {
     const fetches = state.calls.length;
     spawned[1].child.emit("spawn");
     expect(github.issues().syncError).toBe(syncError);
-    vi.advanceTimersByTime(FORWARDER_STABLE_MS);
+    await vi.advanceTimersByTimeAsync(FORWARDER_STABLE_MS);
     expect(state.calls.length).toBeGreaterThan(fetches);
     expect(github.issues().syncError).toBeUndefined();
   });

@@ -420,6 +420,16 @@ describe("the zymase ui ideas routes", () => {
     return { root, request };
   }
 
+  /**
+   * Fetches the server's GitHub copy (POST /api/github/refresh) and waits for
+   * it, for a test that reads the copy as fetched: a first read only starts
+   * the fetch and gives the empty copy.
+   * @param {(url: string, init?: { method?: string }) => Promise<Response>} request
+   */
+  const fetched = async (request) => {
+    expect((await request("/api/github/refresh", { method: "POST" })).status).toBe(200);
+  };
+
   it("gives the bundle records on GET /api/bundles, and each draft's bundle on GET /api/packets", async () => {
     const { root, request } = ideasSetup(workingGh);
     expect(await (await request("/api/bundles")).json()).toEqual({ bundles: [] });
@@ -688,6 +698,7 @@ describe("the zymase ui ideas routes", () => {
       renderDraft({ title: "Drafted here", sections: {}, issue: 1 }),
     );
 
+    await fetched(request);
     const first = await request("/api/ideas");
     expect(first.status).toBe(200);
     const listed = await first.json();
@@ -726,6 +737,7 @@ describe("the zymase ui ideas routes", () => {
   it("still lists the local ideas when gh fails", async () => {
     const { request } = ideasSetup(failingGh);
     await request("/api/ideas", { method: "POST", body: { text: "Add a dark mode" } });
+    await fetched(request);
     const res = await request("/api/ideas");
     expect(res.status).toBe(200);
     const listed = await res.json();
@@ -737,6 +749,7 @@ describe("the zymase ui ideas routes", () => {
 
   it("lists the factory/ PRs with their state, from one gh pr list", async () => {
     const { request } = ideasSetup(workingGh);
+    await fetched(request);
     const res = await request("/api/prs");
     expect(res.status).toBe(200);
     const listed = await res.json();
@@ -759,6 +772,7 @@ describe("the zymase ui ideas routes", () => {
       throw new Error(`unexpected gh ${args.join(" ")}`);
     };
     const { request } = ideasSetup(timedGh);
+    await fetched(request);
     const ideas = await (await request("/api/ideas")).json();
     // #2 is labelled factory, so it is not an idea, but issueTimes still gives its times
     expect(ideas.issues).toEqual([
@@ -780,6 +794,7 @@ describe("the zymase ui ideas routes", () => {
 
   it("answers no PRs and prsError when gh fails", async () => {
     const { request } = ideasSetup(failingGh);
+    await fetched(request);
     const res = await request("/api/prs");
     expect(res.status).toBe(200);
     const listed = await res.json();
@@ -824,7 +839,10 @@ describe("the zymase ui ideas routes", () => {
       return workingGh(...args);
     };
     const { root, request } = ideasSetup(mergedGh);
+    // the first read starts the fetch; the merge is logged when it lands
     await request("/api/prs");
+    await vi.waitFor(() => expect(queryLog(root, { action: "merged" })).toHaveLength(1));
+    expect(listed).toBe(1);
     const entries = queryLog(root, { action: "merged" });
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
@@ -893,6 +911,7 @@ describe("the zymase ui ideas routes", () => {
     const made = createBundle(root, { idea: { issue: 3 } });
     addToBundle(root, made.id, "issues", 2);
     // The copy is fetched first, so the closed issues can be seen to leave it.
+    await fetched(request);
     const numbers = async () =>
       (await (await request("/api/ideas")).json()).issues.map(
         (/** @type {{ number: number }} */ i) => i.number,
@@ -1590,6 +1609,8 @@ describe("the build queue's routes", () => {
       { number: 30, state: "OPEN", headRefName: "factory/7-abc-x" },
     ]);
     expect((await request("/api/queue", { method: "POST", body: { issue: 12 } })).status).toBe(201);
+    // the queue runs again once the GitHub copy is fetched
+    await request("/api/github/refresh", { method: "POST" });
     expect(started).toEqual([]);
     expect(await (await request("/api/queue")).json()).toEqual({
       queue: [
@@ -1654,12 +1675,15 @@ describe("the build queue's routes", () => {
     expect((await request("/api/queue/x", { method: "DELETE" })).status).toBe(404);
   });
 
-  it("starts a build approved before the server started", () => {
+  it("starts a build approved before the server started", async () => {
     const { root, bundle } = queueCheckout();
     queueBuild(root, bundle.id, { issue: 12, approved: new Date().toISOString(), opts: {} });
     const jobs = createJobs({ runner: async () => 0 });
     createApp({ repoRoot: root, jobs, port, gh: stubGh([12, 13], []) });
-    expect(jobs.list().map((j) => [j.command, j.target])).toEqual([["build", "12"]]);
+    // it waits, rather than being dropped, until the first fetch of the GitHub copy lands
+    await vi.waitFor(() =>
+      expect(jobs.list().map((j) => [j.command, j.target])).toEqual([["build", "12"]]),
+    );
     const record = /** @type {import("../lib/bundle.mjs").Bundle} */ (readBundle(root, bundle.id));
     expect(queueOf(record)).toEqual([]);
   });
