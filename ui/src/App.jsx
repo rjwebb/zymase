@@ -6,6 +6,7 @@ import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
 import { JobView } from "./JobView.jsx";
 import { failed, jobChanges, jobStatus, jobsHeading, notice, withJob } from "./jobs.mjs";
+import { Log } from "./Log.jsx";
 import { Merged } from "./Merged.jsx";
 import { parseRoute, routeHash } from "./route.mjs";
 import { pageTitle } from "./title.mjs";
@@ -199,6 +200,7 @@ export function App() {
   else if (view?.screen === "bundles") screen = "Bundles";
   else if (view?.screen === "merged") screen = "Merged";
   else if (view?.screen === "archived") screen = "Archived";
+  else if (view?.screen === "log") screen = "Log";
   else if (view?.screen === "job") screen = shownJob ? jobLabel(shownJob) : `job ${view.id}`;
   useEffect(() => {
     document.title = pageTitle({ screen, repo, waiting });
@@ -234,12 +236,12 @@ export function App() {
       <header className="topbar">
         <div className="topbar-row">
           <h1>zymase</h1>
-          {/* The only link: Bundles, active on the board, a bundle's view, Merged and
-              Archived (those two are linked from the board's header, not here). */}
+          {/* The only link: Bundles, active on the board, a bundle's view, Merged,
+              Archived and Log (those three are linked from the board's header, not here). */}
           <nav className="nav">
             <a
               className={`button ${
-                view && ["bundles", "bundle", "merged", "archived"].includes(view.screen)
+                view && ["bundles", "bundle", "merged", "archived", "log"].includes(view.screen)
                   ? "active"
                   : ""
               }`}
@@ -350,6 +352,7 @@ export function App() {
         )}
         {view?.screen === "merged" && <Merged jobsVersion={jobsVersion} />}
         {view?.screen === "archived" && <Archived jobsVersion={jobsVersion} />}
+        {view?.screen === "log" && <Log jobsVersion={jobsVersion} />}
         {view?.screen === "bundle" && (
           <BundleView
             key={view.key}

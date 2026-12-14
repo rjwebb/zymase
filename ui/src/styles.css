@@ -497,6 +497,23 @@ a.button.primary {
 .merged-title {
   font-weight: 600;
 }
+/* The Log screen: its filters above a table.list with a row per action. */
+.log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+.log-table .when {
+  white-space: nowrap;
+}
+.log-table .log-bundle {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
+.log-table .log-details {
+  overflow-wrap: anywhere;
+}
 .merged-prs {
   display: inline-flex;
   gap: 0.5rem;

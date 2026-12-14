@@ -24,7 +24,7 @@ import {
   readBundle,
   setBundleDraft,
 } from "../lib/bundle.mjs";
-import { queryLog } from "../lib/log.mjs";
+import { queryLog, recordAction } from "../lib/log.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -1568,5 +1568,110 @@ describe("the build queue's routes", () => {
     expect(jobs.list().map((j) => [j.command, j.target])).toEqual([["build", "12"]]);
     const record = /** @type {import("../lib/bundle.mjs").Bundle} */ (readBundle(root, bundle.id));
     expect(queueOf(record)).toEqual([]);
+  });
+});
+
+describe("GET /api/log", () => {
+  /** An app over a fresh checkout, whose action log holds `entries`. */
+  function logSetup(/** @type {import("../lib/log.mjs").ActionEntry[]} */ entries = []) {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-ui-log-"));
+    for (const entry of entries) recordAction(root, entry);
+    const jobs = createJobs({ runner: async () => 0 });
+    const gh = () => {
+      throw new Error("no gh in these tests");
+    };
+    const app = createApp({ repoRoot: root, jobs, port, gh });
+    const get = (/** @type {string} */ url) => app.request(url, { headers: { host } });
+    /** The actions of the entries `url` gives, in order. */
+    const actions = async (/** @type {string} */ url) =>
+      (await (await get(url)).json()).entries.map((/** @type {any} */ e) => e.action);
+    return { root, get, actions };
+  }
+
+  /** @type {import("../lib/log.mjs").ActionEntry[]} */
+  const SEEDED = [
+    { action: "idea", time: "2026-12-01T10:00:00.000Z", via: "cli", bundle: "b1" },
+    { action: "post", time: "2026-12-02T10:00:00.000Z", via: "ui", bundle: "b1", issue: 5 },
+    { action: "build-finished", time: "2026-12-03T23:59:59.000Z", bundle: "b2", issue: 7 },
+    {
+      action: "archived",
+      time: "2026-12-04T09:00:00.000Z",
+      via: "import",
+      bundle: "b2",
+      details: { approximate: true },
+    },
+  ];
+
+  it("gives { entries: [] } for a checkout with no log, and does not make one", async () => {
+    const { root, get } = logSetup();
+    const res = await get("/api/log");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ entries: [] });
+    expect(existsSync(path.join(root, ".factory", "log"))).toBe(false);
+  });
+
+  it("gives every entry newest first, with its fields and details", async () => {
+    const { get, actions } = logSetup(SEEDED);
+    expect(await actions("/api/log")).toEqual(["archived", "build-finished", "post", "idea"]);
+    const [first] = (await (await get("/api/log")).json()).entries;
+    expect(first).toMatchObject({
+      action: "archived",
+      time: "2026-12-04T09:00:00.000Z",
+      via: "import",
+      bundle: "b2",
+      issue: null,
+      details: { approximate: true },
+    });
+  });
+
+  it("filters by bundle, issue and action", async () => {
+    const { actions } = logSetup(SEEDED);
+    expect(await actions("/api/log?bundle=b1")).toEqual(["post", "idea"]);
+    expect(await actions("/api/log?issue=7")).toEqual(["build-finished"]);
+    expect(await actions("/api/log?action=post")).toEqual(["post"]);
+    expect(await actions("/api/log?bundle=b2&action=archived")).toEqual(["archived"]);
+    expect(await actions("/api/log?bundle=nope")).toEqual([]);
+    expect(await actions("/api/log?action=")).toEqual([
+      "archived",
+      "build-finished",
+      "post",
+      "idea",
+    ]);
+  });
+
+  it("filters by since and until, both inclusive, as dates or times", async () => {
+    const { actions } = logSetup(SEEDED);
+    expect(await actions("/api/log?since=2026-12-02&until=2026-12-03")).toEqual([
+      "build-finished",
+      "post",
+    ]);
+    expect(await actions("/api/log?since=2026-12-04")).toEqual(["archived"]);
+    expect(await actions("/api/log?until=2026-12-01")).toEqual(["idea"]);
+    expect(
+      await actions("/api/log?since=2026-12-02T10:00:00.000Z&until=2026-12-03T23:59:59.000Z"),
+    ).toEqual(["build-finished", "post"]);
+  });
+
+  it("gives at most `limit` entries, the newest", async () => {
+    const { actions } = logSetup(SEEDED);
+    expect(await actions("/api/log?limit=2")).toEqual(["archived", "build-finished"]);
+    expect(await actions("/api/log?limit=99999")).toHaveLength(4);
+  });
+
+  it("answers 400 for a malformed filter", async () => {
+    const { get } = logSetup(SEEDED);
+    for (const query of [
+      "issue=x",
+      "issue=1.5",
+      "since=yesterday",
+      "until=2026-13-45",
+      "limit=0",
+      "limit=-1",
+      "limit=ten",
+    ]) {
+      const res = await get(`/api/log?${query}`);
+      expect(res.status, query).toBe(400);
+      expect((await res.json()).error, query).toEqual(expect.any(String));
+    }
   });
 });

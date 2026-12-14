@@ -1731,7 +1731,7 @@ export function SourceErrors({ sources, error, setError }) {
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
  * list once it has answered or stopped a job. The header has "Bundles", "n
  * waiting on you" (when any job waits), "+ New idea", "Refresh from GitHub",
- * and links to the Merged and Archived screens.
+ * and links to the Merged, Archived and Log screens.
  */
 export function Work({
   jobsVersion,
@@ -1827,6 +1827,9 @@ export function Work({
           </a>
           <a className="button" href={routeHash({ screen: "archived" })}>
             Archived
+          </a>
+          <a className="button" href={routeHash({ screen: "log" })}>
+            Log
           </a>
         </div>
       </div>
