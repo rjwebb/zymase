@@ -1,9 +1,9 @@
 // @ts-check
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { backfillBundles } from "../lib/backfill.mjs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { backfillBundles, backfillCommand } from "../lib/backfill.mjs";
 import {
   addToBundle,
   bundleForIssue,
@@ -12,7 +12,7 @@ import {
   listBundles,
   readBundle,
 } from "../lib/bundle.mjs";
-import { queryLog } from "../lib/log.mjs";
+import { LOG_PATH, queryLog } from "../lib/log.mjs";
 import { isLogStamp, readDraft, renderDraft, sessionLogStamp } from "../lib/packet.mjs";
 
 const SECTIONS = { "What happens": "It breaks." };
@@ -161,5 +161,78 @@ describe("backfillBundles", () => {
     expect(read(".factory/ideas/slow.md")).toBe("loading is slow\n");
     expect(readDraft(read(".factory/packets/slow.md")).bundle).toBeNull();
     expect(listBundles(root)).toEqual([]);
+  });
+});
+
+describe("backfillCommand", () => {
+  /** @type {string} */
+  let root;
+  const old = "1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d";
+  /** @param {string} rel @param {string} text */
+  const write = (rel, text) => {
+    const file = path.join(root, rel);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  /** @param {{ dryRun?: boolean }} opts */
+  const run = (opts) => {
+    /** @type {string[]} */
+    const out = [];
+    /** @type {string[]} */
+    const err = [];
+    const code = backfillCommand(opts, { out: (t) => out.push(t), err: (t) => err.push(t) });
+    return { code, out, err };
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "zymase-backfill-cmd-"));
+    mkdirSync(path.join(root, ".git"));
+    vi.spyOn(process, "cwd").mockReturnValue(root);
+    write(
+      `.factory/bundles/${old}.json`,
+      JSON.stringify({ id: old, created: "2026-01-01T09:00:00.000Z", idea: { issue: 3 } }),
+    );
+    write(".factory/ideas/slow.md", "loading is slow\n");
+    write(
+      ".factory/runs/3-2026-02-01T10-00-00-000Z/result.json",
+      JSON.stringify({ state: "PR_READY", bundle: old, issue: { number: 3 } }),
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("imports past work into the action log after giving artifacts their bundles", () => {
+    const { code, out } = run({});
+    expect(code).toBe(0);
+    const id = bundleOf(readFileSync(path.join(root, ".factory/ideas/slow.md"), "utf8"));
+    const imported = queryLog(root).filter((e) => e.via === "import");
+    expect(imported.length).toBeGreaterThan(0);
+    expect(out.at(-1)).toBe(
+      `zymase backfill: imported ${imported.length} entries of past work into the action log (${LOG_PATH})`,
+    );
+    expect(queryLog(root, { action: "bundle-created", bundle: old })).toHaveLength(1);
+    expect(queryLog(root, { action: "build-started", issue: 3 })[0]).toMatchObject({
+      time: "2026-02-01T10:00:00.000Z",
+      via: "import",
+      bundle: old,
+    });
+    expect(queryLog(root, { action: "idea" })[0]).toMatchObject({ via: "import", bundle: id });
+    expect(queryLog(root, { action: "backfilled" })).toHaveLength(1);
+
+    expect(run({}).out.at(-1)).toBe(
+      `zymase backfill: imported 0 entries of past work into the action log (${LOG_PATH})`,
+    );
+    expect(queryLog(root).filter((e) => e.via === "import")).toHaveLength(imported.length);
+  });
+
+  it("writes no log in a dry run, and says how many entries it would import", () => {
+    const { code, out } = run({ dryRun: true });
+    expect(code).toBe(0);
+    expect(out.at(-1)).toMatch(
+      /^zymase backfill: would import [1-9]\d* entries of past work into the action log$/,
+    );
+    expect(existsSync(path.join(root, LOG_PATH))).toBe(false);
   });
 });

@@ -13,7 +13,7 @@
  *   zymase build <issue>               work an issue's packet to a terminal state (lib/build.mjs)
  *   zymase archive <target>            mark a bundle not planned, closing its issues (lib/archive.mjs)
  *   zymase unarchive <target>          clear a bundle's archived mark; its issues stay closed
- *   zymase backfill [--dry-run]        give artifacts made before bundle IDs a bundle (lib/backfill.mjs)
+ *   zymase backfill [--dry-run]        give earlier artifacts a bundle, import past work into the log (lib/backfill.mjs)
  *   zymase ui [--port <n>] [--watch]   serve the local web app (lib/ui-server.mjs, ui/)
  *
  * Each subcommand's user-facing behaviour (what it does, its options and
@@ -675,7 +675,7 @@ number.`,
   });
 program
   .command("backfill")
-  .summary("give the ideas, drafts and runs made before bundle IDs a bundle")
+  .summary("give earlier ideas, drafts and runs a bundle, and import past work into the log")
   .description(
     "Give every local artifact made before bundle IDs a bundle, once. A local idea with no " +
       "bundle line gets the bundle its draft or session log names, else a new one: its line " +
@@ -685,10 +685,14 @@ program
       "bundle, else a new one whose idea is its issue (or null for a draft with no issue); " +
       "the ID is written into its marker, and the record lists the draft, its issue and its " +
       "session log (<key>.jsonl), which is stamped as drafting stamps it. A build run with no bundle is listed in its " +
-      "issue's bundle, minted when there is none; its result.json is left as it is. Nothing " +
-      "goes to GitHub, and running it again finds nothing to do.",
+      "issue's bundle, minted when there is none; its result.json is left as it is. Then it " +
+      "imports past work into the action log (.factory/log/actions.db): bundle records' " +
+      "created, archived and approved times and run directories' start times, and, marked " +
+      "approximate, the file times of ideas, drafts, drafting session logs and result.json " +
+      "files, each entry once. Nothing goes to GitHub, and running it again finds nothing " +
+      "to do.",
   )
-  .option("--dry-run", "say what it would stamp and list, and write nothing")
+  .option("--dry-run", "say what it would stamp, list and import, and write nothing")
   .addHelpText(
     "after",
     `
@@ -697,9 +701,13 @@ new record's created is the time of the backfill.
 
 It prints a line for each artifact, "stamped <file> with bundle <id>" (or "listed"
 for a run), with " (new)" when the bundle is new, or "zymase backfill: every idea,
-draft, log and run has a bundle" when there is nothing to do. --dry-run prints the
-same lines with "would stamp" and "would list", ends with "zymase backfill: dry
-run, <n> changes; nothing written", and writes nothing.
+draft, log and run has a bundle" when there is nothing to do, then "zymase
+backfill: imported <n> entries of past work into the action log
+(.factory/log/actions.db)". --dry-run prints the same lines with "would stamp" and
+"would list", "zymase backfill: dry run, <n> changes; nothing written" and "zymase
+backfill: would import <n> entries of past work into the action log", and writes
+nothing. The log also imports past work once by itself, when the first command
+after upgrading creates it.
 
 Exit status: 0, or 1 outside a git checkout.`,
   )
