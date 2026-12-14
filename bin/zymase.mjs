@@ -125,6 +125,11 @@ is an idea with everything made from it: its packets, their issues, build runs
 and PRs, recorded locally in .factory/bundles/<id>.json and never written to
 GitHub (see zymase archive --help and zymase backfill --help).
 
+Each action (an idea written, a draft or revise session, check, post, build,
+archive, unarchive, backfill, and what zymase ui approves, stops, answers or
+edits) is recorded with its time in .factory/log/actions.db, a local SQLite
+database you can query with sqlite3, which no draft or build session may read.
+
 -h or --help prints help wherever it appears and starts nothing. An unknown
 option, a missing or extra argument, an argument that is not what it should be,
 no subcommand or an unknown one exits 2 with a message on stderr, before any gh

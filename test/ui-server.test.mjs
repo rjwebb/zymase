@@ -24,6 +24,7 @@ import {
   readBundle,
   setBundleDraft,
 } from "../lib/bundle.mjs";
+import { queryLog } from "../lib/log.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -576,6 +577,10 @@ describe("the zymase ui ideas routes", () => {
       expect(readFileSync(file, "utf8")).toBe(
         `Add a dark mode\n\nWith a toggle in the header.\n\n${bundleLine(id)}\n`,
       );
+      expect(queryLog(root, { bundle: id }).map((e) => [e.action, e.via, e.details])).toEqual([
+        ["idea-edited", "ui", { file: path.join(".factory", "ideas", "add-a-dark-mode.md") }],
+        ["idea", "ui", { file: path.join(".factory", "ideas", "add-a-dark-mode.md") }],
+      ]);
       const listed = await (await request("/api/ideas")).json();
       expect(listed.local).toHaveLength(1);
       expect(listed.local[0]).toMatchObject({
@@ -1464,7 +1469,7 @@ describe("the build queue's routes", () => {
   }
 
   it("starts the build of an approved issue that nothing conflicts with, and empties the queue", async () => {
-    const { bundle, jobs, started, request } = queueSetup();
+    const { root, bundle, jobs, started, request } = queueSetup();
     const res = await request("/api/queue", {
       method: "POST",
       body: { issue: 12, opts: { budget: "3" } },
@@ -1477,6 +1482,9 @@ describe("the build queue's routes", () => {
       approved: expect.any(String),
       opts: { budget: "3", repairs: 1 },
     });
+    expect(
+      queryLog(root, { action: "build-approved" }).map((e) => [e.via, e.bundle, e.issue]),
+    ).toEqual([["ui", bundle.id, 12]]);
     await vi.waitFor(() => expect(started.length).toBe(1));
     expect(started[0]).toMatchObject({ command: "build", target: "12", opts: entry.opts });
     expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });
