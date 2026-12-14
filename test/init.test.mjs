@@ -83,9 +83,13 @@ describe("init", () => {
   it("adds only the local directories .gitignore does not already ignore, keeping its text", () => {
     const root = checkout();
     writeFileSync(path.join(root, ".gitignore"), "node_modules/\n/.factory/runs\n.factory/ideas/");
-    expect(ignoreLocalDirs(root)).toEqual([".factory/packets/", ".factory/bundles/"]);
+    expect(ignoreLocalDirs(root)).toEqual([
+      ".factory/packets/",
+      ".factory/bundles/",
+      ".factory/log/",
+    ]);
     expect(readFileSync(path.join(root, ".gitignore"), "utf8")).toBe(
-      "node_modules/\n/.factory/runs\n.factory/ideas/\n# zymase's local files\n.factory/packets/\n.factory/bundles/\n",
+      "node_modules/\n/.factory/runs\n.factory/ideas/\n# zymase's local files\n.factory/packets/\n.factory/bundles/\n.factory/log/\n",
     );
     expect(ignoreLocalDirs(root)).toEqual([]);
     const all = checkout();

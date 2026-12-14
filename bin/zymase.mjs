@@ -708,7 +708,7 @@ program
     "Set up the checkout this runs in for the station: write the factory issue template " +
       "(.github/ISSUE_TEMPLATE/factory.yml), made from the packet's sections, and a starter " +
       "station config (.factory/config.json) with every field at its default, and add the " +
-      "station's local directories (.factory/packets/, ideas/, runs/, bundles/) to .gitignore. " +
+      "station's local directories (.factory/packets/, ideas/, runs/, bundles/, log/) to .gitignore. " +
       "A file that exists is left as it is unless --force is given. Prints one line per file. Needs no " +
       "package manager and calls no git or gh; exits 1 outside a git checkout.",
   )
@@ -724,8 +724,9 @@ Files:
 Each prints "wrote <file>", or, when it exists and --force is not given,
 "left <file>: it exists; --force overwrites it".
 
-.gitignore: each of .factory/packets/, .factory/ideas/, .factory/runs/ and
-.factory/bundles/ that the root .gitignore (made if needed) does not already ignore
+.gitignore: each of .factory/packets/, .factory/ideas/, .factory/runs/,
+.factory/bundles/ and .factory/log/ (the action log, lib/log.mjs) that the root
+.gitignore (made if needed) does not already ignore
 is added under a "# zymase's local files" line, printing "added … to .gitignore",
 or "left .gitignore: it ignores zymase's local files" when there is none to add.
 

@@ -24,6 +24,7 @@ import {
   readBundle,
   setBundleDraft,
 } from "../lib/bundle.mjs";
+import { queryLog } from "../lib/log.mjs";
 import { renderDraft } from "../lib/packet.mjs";
 import { createJobs, validateJob } from "../lib/ui-jobs.mjs";
 import { createApp, createServerState, whenIdle } from "../lib/ui-server.mjs";
@@ -584,6 +585,11 @@ describe("the zymase ui ideas routes", () => {
         text: "Add a dark mode\n\nWith a toggle in the header.\n",
         bundle: id,
       });
+      const ideaFile = path.join(".factory", "ideas", "add-a-dark-mode.md");
+      expect(queryLog(root, { bundle: id }).map((e) => [e.action, e.via, e.details])).toEqual([
+        ["idea-edited", "ui", { file: ideaFile }],
+        ["idea", "ui", { file: ideaFile, force: false }],
+      ]);
     });
 
     it("keeps the file name when the first line changes, and ignores a bundle line in the body", async () => {
@@ -1464,7 +1470,7 @@ describe("the build queue's routes", () => {
   }
 
   it("starts the build of an approved issue that nothing conflicts with, and empties the queue", async () => {
-    const { bundle, jobs, started, request } = queueSetup();
+    const { root, bundle, jobs, started, request } = queueSetup();
     const res = await request("/api/queue", {
       method: "POST",
       body: { issue: 12, opts: { budget: "3" } },
@@ -1477,6 +1483,14 @@ describe("the build queue's routes", () => {
       approved: expect.any(String),
       opts: { budget: "3", repairs: 1 },
     });
+    expect(queryLog(root, { action: "build-approved" })).toEqual([
+      expect.objectContaining({
+        via: "ui",
+        bundle: bundle.id,
+        issue: 12,
+        details: { opts: { budget: "3", repairs: 1 } },
+      }),
+    ]);
     await vi.waitFor(() => expect(started.length).toBe(1));
     expect(started[0]).toMatchObject({ command: "build", target: "12", opts: entry.opts });
     expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });

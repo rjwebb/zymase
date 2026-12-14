@@ -463,3 +463,22 @@ sessionEnv(), not the tool list, bound the session.
   uncertain.
 - The check sandbox (step 4) and the denied tools (sessionDeniedTools()) are
   unchanged.
+
+## A local action log that sessions cannot read
+
+zymase records what it does, with the time, in a SQLite database at
+`.factory/log/actions.db` in the main checkout (lib/log.mjs), so the owner
+has a chronological record of their work that can be queried.
+
+- It is read and written with Node's built-in `node:sqlite`, so no dependency
+  is added, and any SQLite client (`sqlite3`) can query it.
+- Each command that changes state writes one row per action (draft and
+  revise started and finished, check, post, build started and finished,
+  archive, backfill, and what only `zymase ui` does). A failed write warns
+  and the command goes on: the log never stops the work it records.
+- The log is the owner's, not the sessions'. `readDenials()` and the check
+  sandbox's `denyRead` (lib/factory.mjs) deny the whole `.factory/log/`
+  directory, the database's `-wal` and `-journal` files included, so draft,
+  revise and build sessions and the station's checks cannot read it.
+- It stays local: `zymase init` gitignores `.factory/log/`, and nothing about
+  it goes to GitHub.
