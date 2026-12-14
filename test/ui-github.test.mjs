@@ -144,6 +144,30 @@ describe("the zymase ui GitHub copy", () => {
     expect(cache.prs().prs).toEqual([PR]);
   });
 
+  it("keeps a PR's mergedAt, from the fetch and through upserts, without fetching for the copy", () => {
+    const mergedAt = "2026-01-04T00:00:00Z";
+    const state = {
+      issues: [],
+      prs: [
+        { ...PR, state: "MERGED", mergedAt },
+        { ...PR, number: 12, mergedAt: "" },
+      ],
+      failing: false,
+      calls: [],
+    };
+    const cache = createGithubCache(stubGh(state));
+    expect(cache.copiedPrs()).toEqual([]);
+    expect(state.calls).toEqual([]);
+    expect(cache.prs().prs).toEqual([
+      { ...PR, state: "MERGED", mergedAt },
+      { ...PR, number: 12 },
+    ]);
+    const prList = state.calls.find((c) => c[0] === "pr") ?? [];
+    expect(prList[prList.indexOf("--json") + 1]).toContain("mergedAt");
+    cache.upsertPr({ ...PR, number: 13, state: "MERGED", mergedAt });
+    expect(cache.copiedPrs()[0]).toEqual({ ...PR, number: 13, state: "MERGED", mergedAt });
+  });
+
   it("tells the listeners of each change, and stops after unsubscribing", () => {
     const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
     const cache = createGithubCache(stubGh(state));

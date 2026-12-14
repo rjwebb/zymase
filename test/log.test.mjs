@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LOG_PATH, queryLog, recordAction } from "../lib/log.mjs";
+import { LOG_PATH, queryLog, recordAction, recordMerges } from "../lib/log.mjs";
 
 describe("the action log", () => {
   /** @type {string} */
@@ -102,5 +102,84 @@ describe("the action log", () => {
     }
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toMatch(/action log/);
+  });
+
+  describe("recordMerges", () => {
+    const merged = {
+      number: 31,
+      title: "Do the thing",
+      url: "https://github.com/o/r/pull/31",
+      state: "MERGED",
+      headRefName: "factory/12-abcdef12-do-the-thing",
+      baseRefName: "main",
+      mergedAt: "2026-03-04T05:06:07Z",
+    };
+    const bundleA = "1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d";
+    const bundleB = "2b3c4d5e-6f7a-4b2c-9d3e-4f5a6b7c8d9e";
+    /** @param {string} id @param {object} fields */
+    const record = (id, fields) => {
+      mkdirSync(path.join(root, ".factory/bundles"), { recursive: true });
+      writeFileSync(
+        path.join(root, `.factory/bundles/${id}.json`),
+        JSON.stringify({ id, created: "2026-01-01T00:00:00.000Z", idea: null, ...fields }),
+      );
+    };
+
+    it("logs a merged factory/ PR once, at GitHub's merge time", () => {
+      recordMerges(root, [merged]);
+      recordMerges(root, [merged]);
+      const entries = queryLog(root, { action: "merged" });
+      expect(entries).toEqual([
+        {
+          id: expect.any(Number),
+          time: "2026-03-04T05:06:07.000Z",
+          action: "merged",
+          via: "github",
+          bundle: null,
+          issue: 12,
+          job: null,
+          details: {
+            number: 31,
+            title: "Do the thing",
+            url: "https://github.com/o/r/pull/31",
+            branch: "factory/12-abcdef12-do-the-thing",
+            base: "main",
+          },
+          source: "pr:31:merged",
+        },
+      ]);
+    });
+
+    it("logs nothing for an open, closed or timeless merged PR, or one outside factory/", () => {
+      recordMerges(root, [
+        { ...merged, number: 1, state: "OPEN" },
+        { ...merged, number: 2, state: "CLOSED" },
+        { ...merged, number: 3, mergedAt: undefined },
+        { ...merged, number: 4, headRefName: "feature/12-x" },
+      ]);
+      expect(queryLog(root, { action: "merged" })).toEqual([]);
+    });
+
+    it("gives the issue as null when the branch does not name one, and leaves out an unknown base", () => {
+      const { baseRefName: _, ...noBase } = merged;
+      recordMerges(root, [{ ...noBase, headRefName: "factory/odd" }]);
+      const [entry] = queryLog(root, { action: "merged" });
+      expect(entry.issue).toBe(null);
+      expect(entry.details).not.toHaveProperty("base");
+    });
+
+    it("takes the bundle whose record lists the PR over one that holds the issue", () => {
+      record(bundleA, { issues: [12] });
+      record(bundleB, { issues: [], prs: [31] });
+      recordMerges(root, [merged]);
+      expect(queryLog(root, { action: "merged" })[0].bundle).toBe(bundleB);
+    });
+
+    it("falls back to the bundle holding the issue", () => {
+      record(bundleA, { issues: [12] });
+      record(bundleB, { issues: [], prs: [99] });
+      recordMerges(root, [merged]);
+      expect(queryLog(root, { action: "merged" })[0].bundle).toBe(bundleA);
+    });
   });
 });
