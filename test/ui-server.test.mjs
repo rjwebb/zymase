@@ -773,7 +773,9 @@ describe("the zymase ui ideas routes", () => {
       return call[call.indexOf("--json") + 1];
     };
     expect(json("issue")).toBe("number,title,labels,url,createdAt,updatedAt");
-    expect(json("pr")).toBe("number,title,url,state,headRefName,baseRefName,createdAt,updatedAt");
+    expect(json("pr")).toBe(
+      "number,title,url,state,headRefName,baseRefName,createdAt,updatedAt,mergedAt",
+    );
   });
 
   it("answers no PRs and prsError when gh fails", async () => {
@@ -804,6 +806,37 @@ describe("the zymase ui ideas routes", () => {
     expect(count("issue")).toBe(2);
     expect(count("pr")).toBe(2);
     expect(calls.filter((c) => c[0] === "repo")).toHaveLength(1);
+  });
+
+  it("logs a merged factory/ PR once, at GitHub's merge time, when the copy is fetched", async () => {
+    const mergedAt = "2026-02-03T04:05:06Z";
+    let listed = 0;
+    const mergedGh = (/** @type {string[]} */ ...args) => {
+      if (args[0] === "pr" && args[1] === "list") {
+        calls.push(args);
+        listed += 1;
+        // the second fetch gives a changed list, so the copy's listeners run again
+        return JSON.stringify([
+          ...PRS.map((p) => ({ ...p, updatedAt: `2026-02-0${3 + listed}T00:00:00Z` })),
+          { ...PRS[2], number: 8, headRefName: "factory/5-landed", mergedAt },
+        ]);
+      }
+      return workingGh(...args);
+    };
+    const { root, request } = ideasSetup(mergedGh);
+    await request("/api/prs");
+    const entries = queryLog(root, { action: "merged" });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      time: "2026-02-03T04:05:06.000Z",
+      via: "github",
+      issue: 5,
+      source: "pr:8:merged",
+      details: { number: 8, branch: "factory/5-landed" },
+    });
+    await request("/api/github/refresh", { method: "POST" });
+    expect(listed).toBe(2);
+    expect(queryLog(root, { action: "merged" })).toHaveLength(1);
   });
 
   it("answers the refresh with the errors when gh fails", async () => {
@@ -1243,6 +1276,67 @@ describe("the zymase ui ideas routes", () => {
       const { prs } = await (await request("/api/prs")).json();
       expect(prs).toContainEqual({ ...PRS[0], state: "MERGED" });
       expect(calls.length).toBe(before);
+    });
+
+    it("logs a delivered merge at its merged_at, without running gh", async () => {
+      const { root, request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await request("/api/prs");
+      const before = calls.length;
+      const sent = await deliver(request, "pull_request", {
+        action: "closed",
+        pull_request: {
+          number: 11,
+          title: "Fix it",
+          html_url: "https://github.com/o/r/pull/11",
+          state: "closed",
+          merged: true,
+          merged_at: "2026-05-06T07:08:09Z",
+          head: { ref: "factory/3-fix-it" },
+          base: { ref: "main" },
+        },
+      });
+      expect(sent.status).toBe(204);
+      expect(queryLog(root, { action: "merged" })).toEqual([
+        expect.objectContaining({
+          time: "2026-05-06T07:08:09.000Z",
+          via: "github",
+          issue: 3,
+          source: "pr:11:merged",
+          details: {
+            number: 11,
+            title: "Fix it",
+            url: "https://github.com/o/r/pull/11",
+            branch: "factory/3-fix-it",
+            base: "main",
+          },
+        }),
+      ]);
+      const { prs } = await (await request("/api/prs")).json();
+      expect(prs).toContainEqual({
+        ...PRS[0],
+        state: "MERGED",
+        baseRefName: "main",
+        mergedAt: "2026-05-06T07:08:09Z",
+      });
+      expect(calls.length).toBe(before);
+    });
+
+    it("logs a merge delivered before the first fetch, without running gh", async () => {
+      const { root, request } = ideasSetup(workingGh, { webhookSecret: secret });
+      await deliver(request, "pull_request", {
+        action: "closed",
+        pull_request: {
+          number: 11,
+          title: "Fix it",
+          html_url: "https://github.com/o/r/pull/11",
+          state: "closed",
+          merged: true,
+          merged_at: "2026-05-06T07:08:09Z",
+          head: { ref: "factory/3-fix-it" },
+        },
+      });
+      expect(calls).toEqual([]);
+      expect(queryLog(root, { action: "merged" })).toHaveLength(1);
     });
 
     it("keeps the branch a delivered PR was opened against", async () => {
