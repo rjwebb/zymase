@@ -10,6 +10,8 @@
  *                         with none, its key)
  *   #/merged              the Merged list: every bundle whose parts are all merged
  *   #/archived            the Archived list: every archived bundle
+ *   #/log                 the Log: the actions recorded in the action log,
+ *                         newest first
  *   #/bundle/<id>         one bundle's view, by its bundle ID (or, for a
  *                         bundle with none, its key)
  *   #/bundles/<id>/part/<n>, #/bundle/<id>/part/<n>
@@ -29,6 +31,7 @@
  * @typedef {{ screen: "bundles", open?: string, part?: number }
  *   | { screen: "merged" }
  *   | { screen: "archived" }
+ *   | { screen: "log" }
  *   | { screen: "bundle", key: string, part?: number }
  *   | { screen: "job", id: string }} View
  */
@@ -51,6 +54,7 @@ export function parseRoute(hash) {
     return arg ? { screen: "bundles", open: arg, ...part } : { screen: "bundles" };
   if (screen === "merged" && !arg) return { screen: "merged" };
   if (screen === "archived" && !arg) return { screen: "archived" };
+  if (screen === "log" && !arg) return { screen: "log" };
   if (screen === "bundle" && arg) return { screen: "bundle", key: arg, ...part };
   if (screen === "job" && arg) return { screen: "job", id: arg };
   return null;
@@ -64,6 +68,7 @@ export function routeHash(view) {
   if (view.screen === "job") return `#/job/${encodeURIComponent(view.id)}`;
   if (view.screen === "merged") return "#/merged";
   if (view.screen === "archived") return "#/archived";
+  if (view.screen === "log") return "#/log";
   const part = "part" in view && view.part ? `/part/${view.part}` : "";
   if (view.screen === "bundle") return `#/bundle/${encodeURIComponent(view.key)}${part}`;
   if (view.open) return `#/bundles/${encodeURIComponent(view.open)}${part}`;
