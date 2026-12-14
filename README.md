@@ -43,7 +43,7 @@ signed in and whether pnpm itself is installed.
 next to the code: a build run in `lib/build.mjs`, the station config on
 `DEFAULT_CONFIG` in `lib/factory.mjs`, packets in `lib/packet-command.mjs`, the
 web app's API in `lib/ui-server.mjs` and its screens in `ui/src/`. Design
-decisions are in [DECISIONS.md](DECISIONS.md).
+decisions are in [decisions/](decisions/), one file per decision.
 
 ## Developing
 
