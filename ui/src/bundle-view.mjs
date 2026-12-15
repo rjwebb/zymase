@@ -79,8 +79,9 @@ export const bundleJobs = (own, parts) =>
   liveJobs(own).filter((j) => !parts.some((p) => namesPart(j, p)));
 
 /**
- * A part's status, a short label for its line: "draft", "drafting",
- * "posted" (an issue, no run yet), "building" (a build of it runs or waits),
+ * A part's status, a short label for its line: "draft" (in Ready to Build
+ * with no issue yet), "drafting", "posted" (in Ready to Build with an issue,
+ * no run yet), "building" (a build of it runs or waits),
  * "PR open", "PR closed" or "run <state>" (a run with no open PR), or
  * "merged". `column` is its board column (partColumn), null once merged.
  * @param {Part} part
@@ -100,9 +101,8 @@ export function partStatus(part, jobs, drafting) {
     return { column, label: `run ${part.run?.state ?? "ended"}` };
   }
   if (column === "toMerge") return { column, label: "PR open" };
-  if (column === "toBuild") return { column, label: "posted" };
-  if (column === "drafting") return { column, label: "drafting" };
-  return { column, label: "draft" };
+  if (column === "toBuild") return { column, label: part.issue != null ? "posted" : "draft" };
+  return { column, label: "drafting" };
 }
 
 /**
@@ -134,8 +134,9 @@ export function partWaitsOn(part, parts, open) {
 }
 
 /**
- * A part's next step, its line's button: "post" a draft not posted (unless
- * the bundle shows the review screen, which posts), "build" a posted part or
+ * A part's next step, its line's button: "post" a draft in Ready to Build
+ * with no issue yet (unless the bundle shows the review screen, which posts,
+ * or it has no file), "build" a posted part or
  * rebuild one whose run ended with no open PR, "pr" (open its PR) while its PR
  * is open; null while it is drafted or built, once merged, and in an archived
  * bundle.
@@ -148,7 +149,8 @@ export function partWaitsOn(part, parts, open) {
 export function partNext(part, bundle, jobs, drafting) {
   if (bundle.stage === "archived" || bundle.archived) return null;
   const { column, label } = partStatus(part, jobs, drafting);
-  if (column === "review") return part.file && !reviewing(bundle) ? "post" : null;
+  if (column === "toBuild" && part.issue == null)
+    return part.file && !reviewing(bundle) ? "post" : null;
   if (column === "toBuild") return "build";
   if (column === "building") return label === "building" ? null : "build";
   if (column === "toMerge") return part.pr ? "pr" : null;
@@ -294,7 +296,7 @@ export const shortId = (id) => (/^[0-9a-f]{8}-/.test(id) ? id.slice(0, 8) : id);
  * reasons) and the step's kind, which picks its buttons in PartPanel:
  * "pr" (review the open PR on GitHub and merge it there; "Build again…" if it
  * is wrong), "build" (Build… a posted part, or "Build again…" one whose run ended
- * with no open PR), "post" (Post… a draft; its text is "Posting now." while
+ * with no open PR), "post" (Post… a draft in Ready to Build with no issue yet; its text is "Posting now." while
  * a post that posts the part runs or waits, postingParts, and PartStep
  * disables Post… then), "wait" (a build waits on
  * another part or issue to merge first), or "none" (building, drafting,
@@ -333,6 +335,12 @@ export function partStep(part, bundle, jobs, drafting, waitsOn) {
         : `The run ended${run ? ` ${run.state}` : ""} with no PR. Build it again to try again.`;
     return { kind: "build", text, detail: reasons };
   }
+  if (column === "toBuild" && part.issue == null) {
+    if (reviewing(bundle) || !part.file) return null;
+    if (postingParts(bundle, jobs).has(part.part))
+      return { kind: "post", text: "Posting now.", detail: "" };
+    return { kind: "post", text: "The draft is ready to post as an issue.", detail: "" };
+  }
   if (column === "toBuild") {
     if (waitsOn.length)
       return {
@@ -342,8 +350,5 @@ export function partStep(part, bundle, jobs, drafting, waitsOn) {
       };
     return { kind: "build", text: `#${part.issue} is posted and ready to build.`, detail: "" };
   }
-  if (reviewing(bundle) || !part.file) return null;
-  if (postingParts(bundle, jobs).has(part.part))
-    return { kind: "post", text: "Posting now.", detail: "" };
-  return { kind: "post", text: "The draft is ready to post as an issue.", detail: "" };
+  return null;
 }

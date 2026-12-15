@@ -77,6 +77,16 @@ describe("partStatus", () => {
   });
 });
 
+describe("partStatus in Ready to Build", () => {
+  it("labels an unposted part draft and a posted one posted, both in toBuild", () => {
+    expect(partStatus(part({}), [], false)).toEqual({ column: "toBuild", label: "draft" });
+    expect(partStatus(part({ issue: 5 }), [], false)).toEqual({
+      column: "toBuild",
+      label: "posted",
+    });
+  });
+});
+
 describe("partWaitsOn", () => {
   it("names unmerged parts and open issues, as parts when the bundle has them", () => {
     const one = part({ part: 1, issue: 164 });
@@ -176,8 +186,7 @@ describe("stageCounts", () => {
     expect(Object.fromEntries(counts.map((s) => [s.stage, s.count]))).toEqual({
       ideas: 0,
       drafting: 0,
-      review: 1,
-      toBuild: 1,
+      toBuild: 2,
       building: 0,
       toMerge: 0,
       merged: 1,

@@ -97,15 +97,16 @@ const all = (sources) =>
 const keys = (cell) => cell.cards.map((c) => c.key);
 
 describe("board: the top row", () => {
-  it("puts a written draft with no job in Ready to Review", () => {
+  it("puts a written draft with no job in Ready to Build", () => {
     const list = all({ packets: [packet({ file: "a-draft.md" })] });
-    expect(keys(board(list, [], []).top.review)).toEqual(["a-draft"]);
-    expect(COLUMN_TITLES.review).toBe("Ready to Review");
+    expect(keys(board(list, [], []).top.toBuild)).toEqual(["a-draft"]);
+    expect(COLUMNS).not.toContain("review");
+    expect(COLUMN_TITLES).not.toHaveProperty("review");
     expect(COLUMN_TITLES.toBuild).toBe("Ready to Build");
     expect(COLUMN_TITLES.toMerge).toBe("Ready to Merge");
   });
 
-  it("puts an idea in Ideas and a draft not posted in Ready to Review, each one card", () => {
+  it("puts an idea in Ideas and a draft not posted in Ready to Build, each one card", () => {
     const list = all({
       ideas: { local: [local("an-idea.md", "An idea")], issues: [] },
       packets: [packet({ file: "a-draft.md" })],
@@ -113,19 +114,19 @@ describe("board: the top row", () => {
     const { top, rows } = board(list, [], []);
     expect(rows).toEqual([]);
     expect(keys(top.ideas)).toEqual(["an-idea"]);
-    expect(keys(top.review)).toEqual(["a-draft"]);
+    expect(keys(top.toBuild)).toEqual(["a-draft"]);
     expect(cardPlace(top.ideas.cards[0])).toBe("idea");
-    expect(cardPlace(top.review.cards[0])).toBe("draft");
-    expect(splitParts(top.review.cards[0])).toBeNull();
+    expect(cardPlace(top.toBuild.cards[0])).toBe("draft");
+    expect(splitParts(top.toBuild.cards[0])).toBeNull();
     expect(nextAction(top.ideas.cards[0])).toEqual({ action: "draft", disabled: false });
-    expect(nextAction(top.review.cards[0])).toEqual({ action: "post", disabled: false });
+    expect(nextAction(top.toBuild.cards[0])).toEqual({ action: "post", disabled: false });
   });
 
   it("puts a written draft whose draft job is running in Drafting, with no next step", () => {
     const list = all({ packets: [packet({ file: "a-draft.md" })] });
     const jobs = [job("d", "draft", ".factory/ideas/a-draft.md", "running", "a-draft")];
     const { top } = board(list, jobs, []);
-    expect(keys(top.review)).toEqual([]);
+    expect(keys(top.toBuild)).toEqual([]);
     expect(keys(top.drafting)).toEqual(["a-draft"]);
     expect(nextAction(top.drafting.cards[0])).toBeNull();
   });
@@ -134,22 +135,22 @@ describe("board: the top row", () => {
     const list = all({ packets: [packet({ file: "a-draft.md" })] });
     const jobs = [job("r", "revise", "a-draft", "running", "a-draft")];
     const { top } = board(list, jobs, []);
-    expect(keys(top.review)).toEqual([]);
+    expect(keys(top.toBuild)).toEqual([]);
     expect(keys(top.drafting)).toEqual(["a-draft"]);
     expect(cardPlace(top.drafting.cards[0])).toBe("draft");
     expect(nextAction(top.drafting.cards[0])).toBeNull();
   });
 
-  it("puts a written draft in Ready to Review once its revise job is done", () => {
+  it("puts a written draft in Ready to Build once its revise job is done", () => {
     const list = all({ packets: [packet({ file: "a-draft.md" })] });
     const jobs = [job("r", "revise", "a-draft", "done", "a-draft")];
     const { top } = board(list, jobs, []);
     expect(keys(top.drafting)).toEqual([]);
-    expect(keys(top.review)).toEqual(["a-draft"]);
-    expect(nextAction(top.review.cards[0])).toEqual({ action: "post", disabled: false });
+    expect(keys(top.toBuild)).toEqual(["a-draft"]);
+    expect(nextAction(top.toBuild.cards[0])).toEqual({ action: "post", disabled: false });
   });
 
-  it("puts a split not posted yet in Ready to Review as one card", () => {
+  it("puts a split not posted yet in Ready to Build as one card, with Post as its step", () => {
     const list = all({
       packets: [
         packet({ file: "s.md", part: 1, of: 2 }),
@@ -158,7 +159,8 @@ describe("board: the top row", () => {
     });
     const { top, rows } = board(list, [], []);
     expect(rows).toEqual([]);
-    expect(keys(top.review)).toEqual(["s"]);
+    expect(keys(top.toBuild)).toEqual(["s"]);
+    expect(nextAction(top.toBuild.cards[0])).toEqual({ action: "post", disabled: false });
   });
 
   it("puts a split not posted yet in Drafting as one card", () => {
@@ -193,7 +195,7 @@ describe("board: the top row", () => {
         packet({ file: "mid.md", modifiedAt: 2 }),
       ],
     });
-    expect(keys(board(list, [], []).top.review)).toEqual(["new", "mid", "old"]);
+    expect(keys(board(list, [], []).top.toBuild)).toEqual(["new", "mid", "old"]);
   });
 
   it("puts the newest local idea first in Ideas", () => {
@@ -233,24 +235,25 @@ describe("board: the top row", () => {
 });
 
 describe("board: a bundle's row", () => {
-  it("gives a split with parts 1-2 posted a row, with cards in Ready to Build and Ready to Review", () => {
+  it("gives a split with parts 1-2 posted a row, with its posted parts and its draft in Ready to Build", () => {
     const { top, rows } = board(all({ packets: split() }), [], []);
     expect(Object.values(top).every((cell) => cell.cards.length === 0)).toBe(true);
     expect(rows).toHaveLength(1);
     const [row] = rows;
     expect(row.key).toBe("s");
-    expect(row.cells.toBuild.cards.map((c) => c.part?.issue)).toEqual([11, 12]);
-    expect(row.cells.review.cards.map((c) => c.part?.file)).toEqual(["s-3.md"]);
+    expect(row.cells.toBuild.cards.map((c) => c.part?.issue)).toEqual([11, 12, null]);
+    expect(row.cells.toBuild.cards.map((c) => c.part?.file)).toEqual(["s.md", "s-2.md", "s-3.md"]);
     expect(cardPlace(row.cells.toBuild.cards[1])).toBe("part 2 of 3 · posted as #12");
-    expect(cardPlace(row.cells.review.cards[0])).toBe("part 3 of 3 · draft");
-    expect(splitParts(row.cells.review.cards[0])).toBeNull();
+    expect(cardPlace(row.cells.toBuild.cards[2])).toBe("part 3 of 3 · draft");
+    expect(splitParts(row.cells.toBuild.cards[2])).toBeNull();
+    expect(nextAction(row.cells.toBuild.cards[1])).toEqual({ action: "build", disabled: false });
+    expect(nextAction(row.cells.toBuild.cards[2])).toEqual({ action: "post", disabled: false });
   });
 
   it("puts a split's unposted part in Drafting while a revise of the bundle runs", () => {
     const jobs = [job("r", "revise", "s", "running", "s")];
     const [row] = board(all({ packets: split() }), jobs, []).rows;
     expect(row.cells.drafting.cards.map((c) => c.part?.file)).toEqual(["s-3.md"]);
-    expect(row.cells.review.cards).toEqual([]);
     expect(row.cells.toBuild.cards.map((c) => c.part?.issue)).toEqual([11, 12]);
   });
 
@@ -264,7 +267,9 @@ describe("board: a bundle's row", () => {
     const cards = Object.values(row.cells).flatMap((cell) => cell.cards);
     expect(cards.some((c) => c.part?.issue === 11)).toBe(false);
     expect(row.cells.building.cards.map((c) => c.part?.issue)).toEqual([12]);
-    expect(row.cells.toBuild.cards).toEqual([]);
+    expect(row.cells.toBuild.cards.map((c) => [c.part?.file, c.part?.issue])).toEqual([
+      ["s-3.md", null],
+    ]);
     expect(row.merged).toBe(1);
     expect(nextAction(row.cells.building.cards[0])).toEqual({ action: "build", disabled: false });
   });
@@ -446,7 +451,8 @@ describe("board: queued parts", () => {
     expect(first.queued).toBeNull();
     expect(second.queued).toEqual({ approved: "2026-12-01T00:00:00Z", waiting: null });
     expect(nextAction(second)?.action).toBe("unqueue");
-    expect(row.cells.review.cards[0].queued).toBeNull();
+    expect(row.cells.toBuild.cards[2].part?.file).toBe("s-3.md");
+    expect(row.cells.toBuild.cards[2].queued).toBeNull();
   });
 
   it("leaves cards unqueued without a queue", () => {
@@ -476,8 +482,10 @@ describe("board: queued parts", () => {
       prs: [pr(7, "OPEN")],
     });
     const { top } = board(list, [], []);
-    for (const card of [top.ideas.cards[0], top.review.cards[0], top.toMerge.cards[0]])
-      expect(stepPlan(card, [])?.queue ?? null).toBeNull();
+    const draft = top.toBuild.cards.find((c) => c.key === "a-draft");
+    expect(draft?.part?.issue).toBeNull();
+    for (const card of [top.ideas.cards[0], draft, top.toMerge.cards[0]])
+      expect(stepPlan(/** @type {any} */ (card), [])?.queue ?? null).toBeNull();
   });
 });
 
@@ -570,9 +578,9 @@ describe("board: Ready to Merge", () => {
 
 describe("board: merged bundles", () => {
   it("has no Merged column", () => {
-    expect(COLUMNS).toEqual(["ideas", "drafting", "review", "toBuild", "building", "toMerge"]);
+    expect(COLUMNS).toEqual(["ideas", "drafting", "toBuild", "building", "toMerge"]);
     expect(COLUMN_TITLES.toMerge).toBe("Ready to Merge");
-    expect(COLUMN_TITLES.review).toBe("Ready to Review");
+    expect(COLUMN_TITLES).not.toHaveProperty("review");
     expect(COLUMN_TITLES.toBuild).toBe("Ready to Build");
   });
 
@@ -613,7 +621,7 @@ describe("board: archived bundles", () => {
     });
     const { top, rows } = board(list, [], []);
     expect(rows).toEqual([]);
-    expect(keys(top.review)).toEqual(["kept"]);
+    expect(keys(top.toBuild)).toEqual(["kept"]);
   });
 });
 
@@ -675,7 +683,7 @@ describe("stepPlan", () => {
 
   it("posts a draft from its path", () => {
     const list = all({ packets: [packet({ file: "a-draft.md" })] });
-    const plan = stepPlan(board(list, [], []).top.review.cards[0], []);
+    const plan = stepPlan(board(list, [], []).top.toBuild.cards[0], []);
     expect(plan).toMatchObject({
       command: "post",
       target: ".factory/packets/a-draft.md",
@@ -690,7 +698,7 @@ describe("stepPlan", () => {
       packet({ file: "s-2.md", part: 2, of: 3 }),
       packet({ file: "s-3.md", part: 3, of: 3 }),
     ];
-    const cards = board(all({ packets }), [], [11]).rows[0].cells.review.cards;
+    const cards = board(all({ packets }), [], [11]).rows[0].cells.toBuild.cards;
     const card = cards.find((c) => c.part?.part === 3);
     const plan = stepPlan(/** @type {any} */ (card), []);
     expect(plan).toMatchObject({
@@ -704,7 +712,16 @@ describe("stepPlan", () => {
 
   it("leaves parts out when a draft is posted whole", () => {
     const list = all({ packets: [packet({ file: "a-draft.md" })] });
-    expect(stepPlan(board(list, [], []).top.review.cards[0], [])?.parts).toBeUndefined();
+    expect(stepPlan(board(list, [], []).top.toBuild.cards[0], [])?.parts).toBeUndefined();
+  });
+
+  it("posts a draft in Ready to Build, with no Approve", () => {
+    const list = all({ packets: [packet({ file: "a-draft.md" })] });
+    const card = board(list, [], []).top.toBuild.cards[0];
+    expect(card.column).toBe("toBuild");
+    const plan = stepPlan(card, []);
+    expect(plan).toMatchObject({ command: "post", target: ".factory/packets/a-draft.md" });
+    expect(plan?.queue).toBeUndefined();
   });
 
   it("builds a posted part's issue, with the estimate of earlier builds", () => {
@@ -780,13 +797,23 @@ describe("dropStep", () => {
     });
     const { top } = board(list, [], []);
     const idea = top.ideas.cards[0];
-    const draft = top.review.cards[0];
-    const posted = top.toBuild.cards[0];
+    const draft = /** @type {any} */ (top.toBuild.cards.find((c) => c.key === "a-draft"));
+    const posted = /** @type {any} */ (top.toBuild.cards.find((c) => c.key === "one"));
+    expect(draft.part?.issue).toBeNull();
+    expect(posted.part?.issue).toBe(7);
     expect(dropStep(draft, "toBuild")).toBeNull();
     expect(dropStep(idea, "toBuild")).toBeNull();
     expect(dropStep(posted, "drafting")).toBeNull();
     expect(dropStep(draft, "ideas")).toBeNull();
     expect(dropStep(idea, "ideas")).toBeNull();
+  });
+
+  it("refuses a draft in Ready to Build with no issue dropped on Building", () => {
+    const list = all({ packets: [packet({ file: "a-draft.md" })] });
+    const draft = board(list, [], []).top.toBuild.cards[0];
+    expect(draft.column).toBe("toBuild");
+    expect(draft.part?.issue).toBeNull();
+    expect(dropStep(draft, "building")).toBeNull();
   });
 
   it("refuses a Building card whose run ended without a merged PR dropped on Building", () => {
@@ -814,7 +841,8 @@ describe("dropStep", () => {
     const { top } = board(list, [], []);
     const toMerge = top.toMerge.cards[0];
     expect(toMerge.column).toBe("toMerge");
-    for (const card of [top.ideas.cards[0], top.review.cards[0], top.toBuild.cards[0], toMerge])
+    expect(top.toBuild.cards).toHaveLength(2);
+    for (const card of [top.ideas.cards[0], ...top.toBuild.cards, toMerge])
       expect(dropStep(card, "toMerge")).toBeNull();
     for (const column of COLUMNS) expect(dropStep(toMerge, column)).toBeNull();
   });
