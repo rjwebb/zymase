@@ -1436,6 +1436,15 @@ describe("check against the repository's issue template", () => {
     expect(warnings[0]).toContain("zymase init --force");
   });
 
+  it("says the type check could not run when git cannot, and still passes a complete packet", () => {
+    const r = checkWith(issueTemplate());
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("✓ the packet is complete");
+    const notes = r.stdout.split("\n").filter((line) => line.startsWith("! could not type-check"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("the rest of check stands");
+  });
+
   it("warns that zymase init writes the template when there is none, and exits 0", () => {
     const r = checkWith(null);
     expect(r.status).toBe(0);

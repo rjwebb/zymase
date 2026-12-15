@@ -380,7 +380,8 @@ program
   .description(
     "Lint the packet of an issue number or a draft file: report its empty required sections, " +
       "which make a zymase build run escalate, and warnings about sections too vague to act on " +
-      "alone.",
+      "alone; then try the Suggested fix's removals and renames in a throwaway worktree of " +
+      "origin/main and report each file outside Scope that stops type-checking.",
   )
   .argument("<target>", "an issue number (123 or #123) or a draft file")
   .addHelpText(
@@ -410,10 +411,28 @@ and for each #part-<n> left in the body, which names no draft. For an issue, the
 issue body's #draft-<key> references are checked against .factory/packets/ the
 same way.
 
-Exit status: 1 when a required section is empty or a #draft-<key> or #part-<n>
-names no draft, else 0; warnings, the template's included, do not change it.
+Then, for a packet with no empty required section, no such placeholder and a
+Scope that names a path, it type-checks the Suggested fix's removals and renames:
+a Claude Code session (capped at --budget, default $1; claude's default model
+unless --model) makes only the removals, renames and signature changes the
+Suggested fix names in a throwaway worktree of origin/main under the temporary
+directory, and the repository's typecheck script runs there in the station's
+check sandbox. It prints ✗ <file>:<line> breaks when <name> changes, and is not
+in Scope, with tsc's message below it, for each error in a file outside Scope
+that main does not already have, and the session's cost. It never changes the
+checkout and always removes its worktree. When origin/main has no typecheck
+script, or the step cannot run, it prints a ! line instead. --no-type-check
+skips it; post never runs it.
+
+Exit status: 1 when a required section is empty, a #draft-<key> or #part-<n>
+names no draft, or a file outside Scope stops type-checking once the Suggested
+fix's removals and renames are made, else 0; warnings, the template's and a
+type check that could not run included, do not change it.
 ${packageManagerHelp}`,
   )
+  .option("--no-type-check", "skip type-checking the Suggested fix's removals and renames")
+  .option("--budget <usd>", "the type-check session's cap in USD (default 1)", parseBudget)
+  .option("--model <name>", "the type-check session's model (default: claude's default)")
   .action((target, opts) => runPacketCommand({ command: "check", target, comment: "", opts }));
 program
   .command("post")
