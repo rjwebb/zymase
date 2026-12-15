@@ -237,6 +237,46 @@ describe("drafts that name each other", () => {
     );
   });
 
+  describe("placeholders in inline code and fenced blocks are text, not references", () => {
+    const text = [
+      "Plain #draft-p1, then `#draft-a` in a span, and ``x ` #draft-b`` in a double one.",
+      "",
+      "```js",
+      "#draft-c and #part-3",
+      "```",
+      "",
+      "~~~~",
+      "#draft-d",
+      "```",
+      "#part-4",
+      "~~~~",
+      "",
+      "An unclosed ` then #draft-p2 and #part-5.",
+      "",
+    ].join("\n");
+
+    it("lists only the drafts named outside code", () => {
+      expect(draftRefs(text)).toEqual(["p1", "p2"]);
+      expect(draftRefs("`#draft-a`\n\n```\n#draft-b\n```\n")).toEqual([]);
+    });
+
+    it("fills in only the placeholders outside code", () => {
+      const numbers = new Map(["p1", "p2", "a", "b", "c", "d"].map((k, i) => [k, 301 + i]));
+      expect(resolveDrafts(text, numbers)).toBe(
+        text.replace("#draft-p1", "#301").replace("#draft-p2", "#302"),
+      );
+    });
+
+    it("reports only the placeholders outside code", () => {
+      expect(draftRefProblems({ file: "p.md", body: text }, () => false)).toEqual([
+        "p.md names #draft-p1, but there is no draft .factory/packets/p1.md",
+        "p.md names #draft-p2, but there is no draft .factory/packets/p2.md",
+        "p.md names #part-5, which is not a draft",
+      ]);
+      expect(draftRefProblems({ file: "p.md", body: "See `#part-2`.\n" }, () => false)).toEqual([]);
+    });
+  });
+
   it("writes a posted issue into a draft's marker, or adds one", () => {
     const text = renderDraft({ title: "New", sections: good });
     const posted = withIssue(text, 7);
@@ -825,6 +865,26 @@ describe("packet's arguments", () => {
       expect(issueOf(path.join(root, file))).toBe(null);
     });
 
+    it("check and post leave a #draft-<key> or #part-<n> inside code alone", () => {
+      const file = path.join(".factory", "packets", "quoted.md");
+      const why = "A test names `#draft-missing` in code.\n\n```\n#part-1\n```";
+      writeFileSync(
+        path.join(root, file),
+        renderDraft({ title: "Quoted", sections: { ...good, Why: why } }),
+      );
+      const checked = run("check", file, "--no-type-check");
+      expect(checked.status, checked.stdout + checked.stderr).toBe(0);
+      expect(checked.stdout).not.toContain("#draft-missing");
+      expect(checked.stdout).not.toContain("#part-1");
+      const posted = run("post", file);
+      expect(posted.status, posted.stderr).toBe(0);
+      expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(1);
+      expect(issueOf(path.join(root, file))).toBeGreaterThan(100);
+      const body = readFileSync(path.join(packets, "quoted.body.md"), "utf8");
+      expect(body).toContain("`#draft-missing`");
+      expect(body).toContain("```\n#part-1\n```");
+    });
+
     it("exits 1 when it cannot read a new issue's number, leaving the draft with no issue", () => {
       const file = path.join(packets, "garbled.md");
       const text = renderDraft({ title: "Garbled", sections: good });
@@ -1010,6 +1070,25 @@ describe("packet's arguments", () => {
       expect(readBundle(root, String(second.bundle))).toBeTruthy();
       expect(second.packet["Blocked by"]).toBe("#draft-two-things");
       expect(secondText).not.toContain("#part-");
+    });
+
+    it("rewrites a #part-<n> outside code and leaves one inside code as written", () => {
+      answer({}, [
+        { title: "One", sections: good },
+        {
+          title: "Two",
+          sections: {
+            ...good,
+            "What happens": "It waits for `#part-1` to land.",
+            "Blocked by": "#part-1",
+          },
+        },
+      ]);
+      const drafted = run("draft", "code parts", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      const second = readDraft(readFileSync(path.join(packets, "code-parts-2.md"), "utf8"));
+      expect(second.packet["Blocked by"]).toBe("#draft-code-parts");
+      expect(second.packet["What happens"]).toBe("It waits for `#part-1` to land.");
     });
 
     it("posts each draft as its own issue, the second naming the first's, then a revise of the first updates only its issue", () => {
