@@ -14,6 +14,7 @@ import {
   namesBundle,
   nextAction,
   postPart,
+  stepButton,
   stepEstimate,
   stepPlan,
   waitingCount,
@@ -772,5 +773,65 @@ describe("dropStep", () => {
     for (const card of [top.ideas.cards[0], ...top.toBuild.cards, toMerge])
       expect(dropStep(card, "toMerge")).toBeNull();
     for (const column of COLUMNS) expect(dropStep(toMerge, column)).toBeNull();
+  });
+});
+
+describe("stepButton", () => {
+  it("gives an idea Draft…", () => {
+    const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
+    const card = board(list, [], []).top.ideas.cards[0];
+    expect(stepButton(card, [])).toEqual({ label: "Draft…", approve: false });
+  });
+
+  it("gives a draft with no issue Post…, with no Approve", () => {
+    const list = all({ packets: [packet({ file: "a-draft.md" })] });
+    const card = board(list, [], []).top.toBuild.cards[0];
+    expect(card.column).toBe("toBuild");
+    expect(stepButton(card, [])).toEqual({ label: "Post…", approve: false });
+  });
+
+  it("gives a posted packet Approve…, or Approve once its blocker is merged…", () => {
+    const packets = [
+      packet({ file: "s.md", issue: 11 }),
+      packet({ file: "s-2.md", issue: 12, blockedBy: [11] }),
+    ];
+    const [free, blocked] = board(all({ packets }), [], [11, 12]).top.toBuild.cards;
+    expect(stepButton(free, [])).toEqual({ label: "Approve…", approve: true });
+    expect(stepPlan(free, [])).toMatchObject({ refusal: null, queue: { label: "Approve" } });
+    expect(stepButton(blocked, [])).toEqual({
+      label: "Approve, and build once #11 is merged…",
+      approve: true,
+    });
+  });
+
+  it("gives a queued packet no step button", () => {
+    const list = all({ packets: [packet({ file: "one.md", issue: 7, blockedBy: [9] })] });
+    const card = board(list, [], [7, 9], [queued(7, "blocked by #9")]).top.toBuild.cards[0];
+    expect(nextAction(card)?.action).toBe("unqueue");
+    expect(card.queued).toEqual({ approved: "2026-12-01T00:00:00Z", waiting: "blocked by #9" });
+    expect(stepButton(card, [])).toBeNull();
+  });
+
+  it("gives a card with a waiting job no step button", () => {
+    const jobs = [job("j1", "build", "12", "waiting", "12")];
+    const { top } = board(all({ packets: siblings(), runs: [run(12, 100)] }), jobs, []);
+    expect(stepButton(top.building.cards[0], jobs)).toBeNull();
+  });
+
+  it("gives a Ready to Merge card Build again…", () => {
+    const list = all({
+      packets: [packet({ file: "one.md", issue: 7 })],
+      runs: [run(7, 100)],
+      prs: [pr(7, "OPEN")],
+    });
+    const card = board(list, [], []).top.toMerge.cards[0];
+    expect(stepButton(card, [])).toEqual({ label: "Build again…", approve: false });
+  });
+
+  it("gives a card in Drafting no step button", () => {
+    const list = all({ packets: [packet({ file: "a-draft.md" })] });
+    const jobs = [job("d", "draft", ".factory/ideas/a-draft.md", "running", "a-draft")];
+    const card = board(list, jobs, []).top.drafting.cards[0];
+    expect(stepButton(card, jobs)).toBeNull();
   });
 });

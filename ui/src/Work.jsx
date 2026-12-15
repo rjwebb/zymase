@@ -27,6 +27,7 @@ import {
   dropStep,
   jobPillText,
   liveJobs,
+  stepButton,
   stepPlan,
   waitingCount,
 } from "./board.mjs";
@@ -751,6 +752,8 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
  * A packet whose build is on the build queue (`queued`, its GET /api/queue
  * entry; given only over the board) shows "Queued" and why it waits under its
  * head, with Unqueue (`onUnqueue`); the queue runs only while `zymase ui` runs.
+ * `card` is the board's card for the packet's bundle (given only over the
+ * board), passed with `onStep` to PartStep for its Approve.
  * An archived bundle's packet shows its text read-only, with no actions.
  * Each running or waiting job of the packet (partJobs: a build, post or check
  * of it) has a pill (JobPill, "build · running") linking to the job's view:
@@ -773,6 +776,8 @@ function PartPanel({
   version,
   queued = null,
   onUnqueue,
+  card = null,
+  onStep,
 }) {
   const [text, setText] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -895,6 +900,8 @@ function PartPanel({
           saveThenStart={saveThenStart}
           dirty={dirty}
           posting={posting}
+          approve={card ? stepButton(card, jobs) : null}
+          onApprove={() => card && onStep?.(card.key)}
         />
       )}
       <details
@@ -1013,6 +1020,13 @@ function PartPanel({
  * the packet (partJobs), such as "Building now." then "build · running", each
  * linking to the job's view. While a post of it runs or waits (`posting`),
  * Post… is disabled and its form not shown, and the step says "Posting now.".
+ * Beside a build step ("build" or "wait"), when `approve` (the card's
+ * stepButton, from PartPanel's board card) is an Approve ("Approve…", or
+ * "Approve, and build once #n is merged…"), a button with its label calls
+ * `onApprove`, which opens the board's step dialog for the card (the same
+ * dialog a drop opens), where Approve puts the build on the build queue.
+ * Build… and Build anyway… still open their inline form, which starts a
+ * build at once.
  */
 function PartStep({
   step,
@@ -1026,6 +1040,8 @@ function PartStep({
   saveThenStart,
   dirty,
   posting = false,
+  approve = null,
+  onApprove,
 }) {
   const label = step.kind === "wait" ? "Build anyway…" : buildLabel(part);
   const button = (name, label, primary, disabled = false) => (
@@ -1056,6 +1072,11 @@ function PartStep({
           step.kind !== "none" &&
           step.kind !== "post" &&
           button("build", label, step.kind === "build")}
+        {(step.kind === "build" || step.kind === "wait") && approve?.approve && (
+          <button type="button" onClick={onApprove}>
+            {approve.label}
+          </button>
+        )}
         {step.kind === "post" && button("post", "Post…", true, posting)}
       </div>
       {action === "build" && (
@@ -1442,9 +1463,12 @@ export function SourceErrors({ sources, error, setError }) {
  * instead, linked from the header. Clicking a card opens its
  * bundle's view in a modal over the board (BundleModal), at `#/bundles/<id>`
  * (`openBundle`), so the modal has a link of its own and Back closes it; the
- * open bundle's card is highlighted. Dragging an idea to Drafting or a posted
- * packet from Ready to Build to Building opens that step's confirm dialog
- * (any other drop snaps back);
+ * open bundle's card is highlighted. A card's step button (stepButton:
+ * "Draft…", "Post…", "Approve…", "Approve, and build once #n is merged…",
+ * "Build again…"), or the bundle view's Approve, opens that step's confirm
+ * dialog (StepDialog); dragging stays as a shortcut: dragging an idea to
+ * Drafting or a posted packet from Ready to Build to Building opens the same
+ * dialog (any other drop snaps back);
  * jobs start through `onStart`. The dialog's Approve puts a Ready to Build
  * packet's build on the build queue (useQueue, GET /api/queue) instead: the
  * card stays in Ready to Build marked Queued, with why it waits, until the
@@ -1464,9 +1488,10 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
   // Whether the "+ New idea" form is open, and why a new idea's draft did not start.
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
-  // The key of the card being dragged, and of the card dropped whose step's dialog is open.
+  // The key of the card being dragged; and the card whose step's dialog is
+  // open, `{ key, via }`, opened by a drop ("drop") or a click ("click").
   const [dragged, setDragged] = useState(null);
-  const [dropped, setDropped] = useState(null);
+  const [stepping, setStepping] = useState(null);
   // The id of the job whose questions the answer drawer shows.
   const [answering, setAnswering] = useState(null);
 
@@ -1477,8 +1502,14 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
   const cards = COLUMNS.flatMap((c) => top[c].cards);
   // The open bundle's key, whatever names it in the address (ID, key or issue).
   const selected = openBundle ? (findBundle(all, openBundle)?.key ?? null) : null;
-  const droppedCard = cards.find((c) => c.key === dropped) ?? null;
-  const drag = { dragged, onDrag: setDragged, onDrop: setDropped };
+  const steppingCard = cards.find((c) => c.key === stepping?.key) ?? null;
+  const selectedCard = cards.find((c) => c.key === selected) ?? null;
+  const onStep = (key) => setStepping({ key, via: "click" });
+  const drag = {
+    dragged,
+    onDrag: setDragged,
+    onDrop: (key) => setStepping({ key, via: "drop" }),
+  };
   const select = (card) => {
     const open = card.bundle.id ?? card.bundle.key;
     window.location.hash = routeHash({ screen: "bundles", open });
@@ -1554,6 +1585,8 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
               selected={selected}
               onSelect={select}
               onAnswer={setAnswering}
+              onStep={onStep}
+              jobs={jobs ?? []}
               {...drag}
             />
           )}
@@ -1571,17 +1604,20 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
           jobs={jobs ?? []}
           queue={queue}
           onQueueChanged={loadQueue}
+          card={selectedCard}
+          onStep={onStep}
         />
       )}
-      {droppedCard && (
+      {steppingCard && (
         <StepDialog
-          key={`step:${droppedCard.key}`}
-          card={droppedCard}
+          key={`step:${steppingCard.key}`}
+          card={steppingCard}
           cards={cards}
           jobs={jobs ?? []}
+          via={stepping.via}
           onStart={onStart}
           onApproved={loadQueue}
-          onClose={() => setDropped(null)}
+          onClose={() => setStepping(null)}
         />
       )}
       {adding && (
@@ -1620,11 +1656,23 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
  * `onDrop` with the card's key, which opens the step's confirm dialog, and
  * moves nothing: the card's column follows from the board's data, so it
  * moves with the board's next reload once the job starts. Dragging is by
- * mouse only; the bundle modal's actions are the keyboard path. A card is
+ * mouse only, a shortcut; the keyboard path is the card's step button
+ * (`onStep` with the card's key, opening the same dialog; stepButton, from
+ * the card and the job list `jobs`) and the bundle view's Approve. A card is
  * `selected` (highlighted) while its bundle's modal is open; clicking one
  * calls `onSelect` with the card.
  */
-function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDrop }) {
+function BoardCells({
+  cells,
+  selected,
+  onSelect,
+  onAnswer,
+  onStep,
+  jobs,
+  dragged,
+  onDrag,
+  onDrop,
+}) {
   const [over, setOver] = useState(null);
   const moving =
     dragged == null
@@ -1662,6 +1710,8 @@ function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDr
               selected={selected === card.bundle.key}
               onSelect={() => onSelect(card)}
               onAnswer={onAnswer}
+              onStep={onStep}
+              jobs={jobs}
               onDrag={onDrag}
             />
           ))}
@@ -1748,10 +1798,16 @@ function JobPill({ job }) {
  * pill's click opens the job's view and neither selects nor drags the card.
  * A card with a waiting job also has "Answer n questions" beside it, which
  * calls `onAnswer` with the job's id, opening the answer drawer rather than
- * selecting the card.
+ * selecting the card. A card with a next step to confirm (stepButton, from
+ * the card and the job list `jobs`) has a step button beside it ("Draft…",
+ * "Post…", "Approve…", "Approve, and build once #n is merged…", "Build
+ * again…"), not draggable, which calls `onStep` with the card's key, opening
+ * the step's confirm dialog as a drop does. A queued card has none: it shows
+ * Queued and why it waits, and Unqueue stays in the bundle view.
  */
-function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
+function BoardCard({ card, selected, onSelect, onAnswer, onStep, jobs, onDrag }) {
   const waiting = card.jobs.find((j) => j.state === "waiting");
+  const step = stepButton(card, jobs);
   const live = liveJobs(card.jobs);
   const blocked = card.blockedBy.length > 0 || card.blockedByDrafts.length > 0;
   const classes = [
@@ -1780,7 +1836,7 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
       {card.queued && <span className="small queued-note">{queuedText(card.queued)}</span>}
     </button>
   );
-  if (!waiting && live.length === 0 && !blocked) return button;
+  if (!waiting && live.length === 0 && !blocked && !step) return button;
   return (
     <div className="card-wrap">
       {button}
@@ -1795,6 +1851,16 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
       {waiting && (
         <button type="button" className="card-answer small" onClick={() => onAnswer(waiting.id)}>
           {answerLabel(waiting)}
+        </button>
+      )}
+      {step && (
+        <button
+          type="button"
+          className="card-step small"
+          draggable={false}
+          onClick={() => onStep(card.key)}
+        >
+          {step.label}
         </button>
       )}
     </div>
@@ -1836,7 +1902,10 @@ function estimateText(command, estimate) {
  * is, or "No earlier <command> runs to go by"), "Up to $<budget>" where the
  * step has a budget, and its options as the bundle view's forms offer them
  * (build's force only after an earlier run or when one left a worktree or
- * branch; post has none), with Start and "Cancel, put it back". A
+ * branch; post has none), with Start and a cancel button: "Cancel, put it
+ * back" when the dialog opened from a drop (`via` "drop"), "Cancel" when it
+ * opened from a click (`via` "click": the card's step button or the bundle
+ * view's Approve). A
  * refused build says why and offers "Build #n instead" in place of Start.
  * A build with an Approve step (the plan's `queue`: a packet in Ready to Build
  * with an issue, blocked or not) has Approve beside Start ("Approve, and build once #n is
@@ -1845,7 +1914,7 @@ function estimateText(command, estimate) {
  * `onApproved` and closes; zymase starts it once nothing blocks or conflicts
  * with it, while `zymase ui` runs.
  */
-function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
+function StepBody({ plan, via = "drop", onStart, onApproved, onCancel, onInstead }) {
   const { command, part, refusal } = plan;
   const left = useLeftovers(command === "build" && !refusal ? plan.target : null);
   const context = command === "build" ? { run: Boolean(part?.run) || left } : { again: false };
@@ -1932,7 +2001,7 @@ function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
           </button>
         )}
         <button type="button" onClick={onCancel}>
-          Cancel, put it back
+          {via === "click" ? "Cancel" : "Cancel, put it back"}
         </button>
       </div>
     </form>
@@ -1941,18 +2010,21 @@ function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
 
 /**
  * The confirm dialog for a card's next step (Draft, Post or Build), a modal
- * opened at once: focus moves into it, and Escape or "Cancel, put it back"
+ * opened at once: focus moves into it, and Escape or the cancel button
  * closes it as Cancel. Start starts the job and closes it; a failed start
  * shows its error and keeps it open. A build blocked by an open issue is
  * refused, with "Build #n instead", which shows the build of #n: through its
  * card among `cards` when one is on the board, so it is refused in turn when
  * it is blocked too. Built from the card and the job list alone, so it can
- * open from a drop on the board. A drop moves nothing: "Cancel, put it back"
- * leaves the card where it was, and a blocked packet dropped on Building gets
- * the refusal and stays in Ready to Build. A Ready to Build packet's build has
+ * open from a drop on the board (`via` "drop") or from a click (`via`
+ * "click": the card's step button, or the bundle view's Approve), with the
+ * same plan, options and buttons either way. A drop moves nothing: "Cancel,
+ * put it back" leaves the card where it was, and a blocked packet dropped on
+ * Building gets the refusal and stays in Ready to Build; opened by a click,
+ * the cancel button reads "Cancel". A Ready to Build packet's build has
  * Approve too (a draft there with no issue has Post instead, and no Approve), which queues it (StepBody) and calls `onApproved`.
  */
-function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
+function StepDialog({ card, jobs, cards = [], via = "drop", onStart, onApproved, onClose }) {
   const dialog = useRef(null);
   // The blocker the user chose to build instead, if any.
   const [instead, setInstead] = useState(null);
@@ -1968,6 +2040,7 @@ function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
         <StepBody
           key={`${plan.command}:${plan.target}`}
           plan={plan}
+          via={via}
           onStart={onStart}
           onApproved={onApproved}
           onCancel={close}
@@ -2192,6 +2265,9 @@ function StageStrip({ stages }) {
  * for the page title. `queue` is the build queue (GET /api/queue), given only
  * in BundleModal, over the board: a queued packet shows Queued, with why it
  * waits, and Unqueue (DELETE /api/queue/:issue, then `onQueueChanged`).
+ * `card` is the board's card for the bundle, given only in BundleModal (the
+ * standalone page, BundleView, has none, so no Approve): when it is this
+ * bundle's card, its packet (PartPanel) gets it and `onStep`, for Approve.
  */
 function BundleBody({
   bundleKey,
@@ -2203,6 +2279,8 @@ function BundleBody({
   jobs = [],
   queue = [],
   onQueueChanged,
+  card = null,
+  onStep,
 }) {
   const { sources, error, setError, load, refresh } = data;
   // The bundle's draft, when it has unsaved edits, for Draft again's warning.
@@ -2340,6 +2418,8 @@ function BundleBody({
                   .then(() => onQueueChanged?.())
                   .catch((e) => setError(e.message))
               }
+              card={card?.key === current.key ? card : null}
+              onStep={onStep}
             />
           )}
           {current.idea && (
@@ -2412,7 +2492,10 @@ function BundleBody({
  * stays open until the address changes, so leaving a draft with unsaved
  * edits asks first (App.jsx) and stays put if you cancel. It is given the
  * board's build `queue`, so a queued part shows Queued and Unqueue
- * (`onQueueChanged` reads the queue again after an Unqueue).
+ * (`onQueueChanged` reads the queue again after an Unqueue), and the board's
+ * `card` for the bundle (null when it has none) with `onStep`, so a packet
+ * that can be approved has Approve beside its build step, opening the board's
+ * step dialog (StepDialog, rendered by Work above this modal) for the card.
  */
 function BundleModal({
   bundleKey,
@@ -2424,6 +2507,8 @@ function BundleModal({
   jobs,
   queue,
   onQueueChanged,
+  card = null,
+  onStep,
 }) {
   const dialog = useRef(null);
   useEffect(() => {
@@ -2454,6 +2539,8 @@ function BundleModal({
         jobs={jobs}
         queue={queue}
         onQueueChanged={onQueueChanged}
+        card={card}
+        onStep={onStep}
       />
     </dialog>
   );
