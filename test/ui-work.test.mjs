@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   archivedBundles,
   archiveTargetOf,
-  brainstormFields,
-  brainstormLabel,
-  brainstormOpts,
-  brainstormTarget,
   bundles,
   bundlesAt,
   byUpdated,
@@ -66,30 +62,6 @@ describe("draftLabel", () => {
   it("says Save and draft while the idea has unsaved edits", () => {
     expect(draftLabel({ again: false, ideaDirty: true })).toBe("Save and draft");
     expect(draftLabel({ again: true, ideaDirty: true })).toBe("Save and draft");
-  });
-});
-
-describe("brainstorm", () => {
-  /** @param {any} bundle */
-  const target = (bundle) => brainstormTarget(bundle);
-  const localIdea = { kind: "local", file: "x.md", path: ".factory/ideas/x.md" };
-
-  it("offers a brainstorm of a local idea at the idea stage only", () => {
-    expect(target({ stage: "idea", idea: localIdea })).toBe(".factory/ideas/x.md");
-    expect(target({ stage: "idea", idea: { kind: "issue", number: 12 } })).toBeNull();
-    expect(target({ stage: "draft", idea: localIdea })).toBeNull();
-    expect(target({ stage: "idea", idea: null })).toBeNull();
-  });
-
-  it("takes model, effort and budget, and says when it saves the idea first", () => {
-    expect(brainstormFields().map((f) => f.name)).toEqual(["model", "effort", "budget"]);
-    expect(brainstormOpts({ model: "", effort: "high", budget: "3" })).toEqual({
-      effort: "high",
-      budget: "3",
-    });
-    expect(brainstormOpts({})).toEqual({ budget: "10" });
-    expect(brainstormLabel({ ideaDirty: false })).toBe("Brainstorm");
-    expect(brainstormLabel({ ideaDirty: true })).toBe("Save and brainstorm");
   });
 });
 

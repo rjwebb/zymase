@@ -91,17 +91,15 @@ const queuedFor = (part, queue) => {
 const targetIssue = (target) => (/^#?\d+$/.test(target) ? Number(target.replace("#", "")) : null);
 
 /**
- * Whether a job works on its whole bundle rather than its packet: a
- * brainstorm of its idea, or a draft or revise. Its pill goes on the bundle's
- * card, as any job's does.
+ * Whether a job works on its whole bundle rather than its packet: a draft
+ * or revise. Its pill goes on the bundle's card, as any job's does.
  * @param {Pick<Job, "command">} job
  */
-export const namesBundle = (job) =>
-  job.command === "brainstorm" || job.command === "draft" || job.command === "revise";
+export const namesBundle = (job) => job.command === "draft" || job.command === "revise";
 
 /**
  * Whether a job names a packet: its issue number, or its draft's path or file.
- * A brainstorm, draft or revise names the whole bundle, not its packet (namesBundle).
+ * A draft or revise names the whole bundle, not its packet (namesBundle).
  * @param {Job} job
  * @param {Part} part
  */

@@ -11,22 +11,11 @@ import {
 } from "../ui/src/answer.mjs";
 
 describe("questionsWording", () => {
-  it("asks brainstorm's questions as open ones, with a button to end it", () => {
-    const brainstorm = questionsWording("brainstorm");
-    expect(brainstorm).toEqual({
-      note: "An empty answer skips the question. Brainstorm keeps asking until you end it.",
-      options: false,
-      end: "End and write the idea",
-    });
-    expect(brainstorm.note).not.toMatch(/guess/);
-  });
-
   it("leaves draft's and revise's questions as they were", () => {
     for (const command of ["draft", "revise"])
       expect(questionsWording(command)).toEqual({
         note: "An empty answer keeps the draft's guess.",
         options: true,
-        end: null,
       });
   });
 });

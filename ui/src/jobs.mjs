@@ -93,7 +93,7 @@ export function partName(part) {
 /**
  * The job view's heading: "Check #12", "Build #12", "Draft <bundle title>",
  * or, with no bundle found (or a packet with no issue), the verb and the
- * target's file name or issue. Brainstorm, draft and revise name the whole
+ * target's file name or issue. Draft and revise name the whole
  * bundle (namesBundle() in board.mjs); a check, post or build names its
  * bundle's packet's issue (namesPart() in board.mjs), when it has one.
  * @param {Pick<Job, "command" | "target">} job
@@ -118,8 +118,6 @@ export function jobName(job, bundle, part) {
  * subcommands in bin/zymase.mjs.
  */
 const PURPOSES = {
-  brainstorm:
-    "Asks questions about the idea and the code, and replaces the idea file with a more detailed idea; it writes no draft.",
   draft:
     "Reads the issue or idea and the code and writes a draft under .factory/packets/; it doesn't edit the issue.",
   revise: "Rewrites the draft from your comment; it doesn't edit the issue.",

@@ -339,19 +339,10 @@ describe("job pills", () => {
     expect(liveJobs(jobs).map((j) => j.id)).toEqual(["a", "c"]);
   });
 
-  it("puts a brainstorm's pill on its idea's card, which stays in Ideas", () => {
-    const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
-    const running = job("b", "brainstorm", "/r/.factory/ideas/an-idea.md", "running", "an-idea");
-    const { top } = board(list, [running], []);
-    expect(keys(top.ideas)).toEqual(["an-idea"]);
-    expect(liveJobs(top.ideas.cards[0].jobs)).toEqual([running]);
-    expect(jobPillText(running)).toBe("brainstorm · running");
-    expect(namesBundle(running)).toBe(true);
-    expect(namesBundle(job("p", "post", "x.md", "running", "x"))).toBe(false);
-    const waiting = { ...running, state: /** @type {const} */ ("waiting") };
-    const card = board(list, [waiting], []).top.ideas.cards[0];
-    expect(card.waiting).toBe(true);
-    expect(nextAction(card)).toEqual({ action: "answer", job: waiting, disabled: false });
+  it("does not take a brainstorm as naming the whole bundle", () => {
+    expect(
+      namesBundle(job("b", "brainstorm", "/r/.factory/ideas/an-idea.md", "running", "an-idea")),
+    ).toBe(false);
   });
 
   it("jobPillText gives the command and the state", () => {

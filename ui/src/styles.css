@@ -798,8 +798,7 @@ button.waiting-tag:hover {
   text-align: left;
   overflow-wrap: anywhere;
 }
-.drawer-send,
-.drawer-end {
+.drawer-send {
   justify-self: start;
 }
 .step-prose {
