@@ -89,7 +89,7 @@ describe("brainstorm", () => {
       effort: "high",
       budget: "3",
     });
-    expect(brainstormOpts({})).toEqual({ budget: "2" });
+    expect(brainstormOpts({})).toEqual({ budget: "10" });
     expect(brainstormLabel({ ideaDirty: false })).toBe("Brainstorm");
     expect(brainstormLabel({ ideaDirty: true })).toBe("Save and brainstorm");
   });

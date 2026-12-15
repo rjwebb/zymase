@@ -1128,6 +1128,20 @@ describe("packet's arguments", () => {
       expect(plain.status, plain.stderr).toBe(0);
       expect(passed("--effort")).toBeUndefined();
     });
+
+    it("tells the session to act on what its searches find, with $10 a round by default", () => {
+      const drafted = run("draft", "slow pages", "--force", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      const all = readFileSync(argv, "utf8");
+      expect(all).toContain("go back over every file and test your searches turned up");
+      expect(all).toContain("shared table");
+      expect(all).toContain("is not loosening it");
+      expect(passed("--max-budget-usd")).toBe("10");
+
+      const given = run("draft", "slow pages", "--force", "--no-ask", "--budget", "3");
+      expect(given.status, given.stderr).toBe(0);
+      expect(passed("--max-budget-usd")).toBe("3");
+    });
   });
 
   describe("draft and revise fetch origin main first", () => {

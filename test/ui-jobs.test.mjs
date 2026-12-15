@@ -444,7 +444,7 @@ describe("brainstorm jobs", () => {
       spec: {
         command: "brainstorm",
         target: path.join(repoRoot, ".factory", "ideas", "x.md"),
-        opts: { budget: "2", ask: true },
+        opts: { budget: "10", ask: true },
       },
     });
     expect(

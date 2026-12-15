@@ -79,7 +79,7 @@ export const FIELDS = {
     { name: "force", label: "overwrite an existing draft", kind: "bool", value: false },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
-    { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
+    { name: "budget", label: "budget (USD, per round)", kind: "text", value: "10", more: true },
   ],
   revise: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
@@ -91,7 +91,7 @@ export const FIELDS = {
     },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
-    { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
+    { name: "budget", label: "budget (USD, per round)", kind: "text", value: "10", more: true },
   ],
   check: [],
   post: [

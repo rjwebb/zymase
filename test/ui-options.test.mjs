@@ -123,14 +123,14 @@ describe("workFields", () => {
       post: true,
       model: "",
       effort: "",
-      budget: "2",
+      budget: "10",
     });
     expect(initialValues(workFields("revise"))).toEqual({
       ask: true,
       post: true,
       model: "",
       effort: "",
-      budget: "2",
+      budget: "10",
     });
     expect(jobOpts("draft", initialValues(workFields("draft")), {}).post).toBe(true);
     expect(jobOpts("revise", initialValues(workFields("revise")), {}).post).toBe(true);
