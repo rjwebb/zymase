@@ -139,10 +139,17 @@ describe("the zymase command", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("Usage: zymase ui");
     expect(r.stdout).toContain("--port");
+    expect(r.stdout).toContain("--allow-host");
   });
 
   it("rejects a ui port that is not a number with exit 2", () => {
     const r = cli("ui", "--port", "lots");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("(run with --help for usage)");
+  });
+
+  it("rejects a ui --allow-host that is not a bare hostname with exit 2", () => {
+    const r = cli("ui", "--allow-host", "https://mac.tailnet.ts.net");
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("(run with --help for usage)");
   });

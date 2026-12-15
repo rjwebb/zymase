@@ -604,7 +604,7 @@ describe("packet's arguments", () => {
     ["archive", ["closed #<n> (not planned)", "Exit status"]],
     ["unarchive", ["unarchived bundle <id>"]],
     ["backfill", ["--dry-run", "nothing written"]],
-    ["ui", ["--port", "--watch"]],
+    ["ui", ["--port", "--watch", "--allow-host", "tailscale serve"]],
   ])("documents %s's options and behaviour in its help", (sub, words) => {
     const r = cli(sub, "--help");
     expect(r.status).toBe(0);

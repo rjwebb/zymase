@@ -15,7 +15,8 @@
  *   zymase unarchive <target>          clear a bundle's archived mark; its issues stay closed
  *   zymase backfill [--dry-run]        give earlier artifacts a bundle, import past work into the log (lib/backfill.mjs)
  *   zymase unsplit [--dry-run]         make each part of an old split its own bundle (lib/unsplit.mjs)
- *   zymase ui [--port <n>] [--watch]   serve the local web app (lib/ui-server.mjs, ui/)
+ *   zymase ui [--port <n>] [--allow-host <name>]... [--watch]
+ *                                      serve the local web app (lib/ui-server.mjs, ui/)
  *
  * Each subcommand's user-facing behaviour (what it does, its options and
  * defaults, the files it writes, what it prints and its exit statuses) is in
@@ -823,7 +824,8 @@ program
       "build jobs in this process, streams their output and their Claude Code sessions, and " +
       "takes answers to draft's and revise's questions. It lists and edits the drafts in " +
       ".factory/packets/ and lists the runs in .factory/runs/. It listens on 127.0.0.1 only and " +
-      "prints the URL to open. The job list is " +
+      "prints the URL to open; --allow-host lets a reverse proxy on this machine, such as " +
+      "`tailscale serve`, reach it under another hostname. The job list is " +
       "kept in memory and goes when the server stops. It keeps a copy of the open issues and " +
       "factory/ PRs in memory, in sync through `gh webhook forward`, which needs the gh-webhook " +
       "extension (gh extension install cli/gh-webhook) and admin rights on the repository, " +
@@ -845,15 +847,30 @@ program
       "install if package.json or the lockfile changed, rebuild the web app, and restart once no job is " +
       "running or waiting, on the same port",
   )
+  .addOption(
+    new Option(
+      "--allow-host <name>",
+      "also accept requests whose Host is this exact name, with or without a port; for " +
+        "`tailscale serve --bg <port>` on this machine (repeatable). The server still listens " +
+        "on 127.0.0.1 only. The name must not be one exposed publicly (by `tailscale funnel`, say)",
+    )
+      .default([], "none")
+      .argParser((value, /** @type {string[]} */ previous) => {
+        const name = value.toLowerCase();
+        if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(name))
+          throw new InvalidArgumentError("Not a hostname.");
+        return [...previous, name];
+      }),
+  )
   .action(async (opts) => {
     try {
       if (opts.watch) {
         const { watchUi } = await import("../lib/ui-watch.mjs");
-        await watchUi({ port: opts.port });
+        await watchUi({ port: opts.port, allowHosts: opts.allowHost });
         return;
       }
       const { startUi } = await import("../lib/ui-server.mjs");
-      const { url } = await startUi({ port: opts.port });
+      const { url } = await startUi({ port: opts.port, allowHosts: opts.allowHost });
       // Under --watch, the supervisor prints the URL itself.
       if (!process.env.ZYMASE_UI_SUPERVISED) console.log(`zymase ui: open ${url}\n(Ctrl-C stops)`);
     } catch (e) {
