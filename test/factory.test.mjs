@@ -57,7 +57,6 @@ import {
   sessionDeniedTools,
   sessionSettings,
   shellQuote,
-  stackBase,
   suppressedLint,
   weakenedTests,
   worktreeName,
@@ -1476,79 +1475,6 @@ describe("prCreateArgs", () => {
       "/r/e.md",
     ]);
   });
-
-  it("opens the PR against the given base branch", () => {
-    const args = prCreateArgs({ ...run, draft: false, base: "factory/11-abcd1234-parent" });
-    expect(args.slice(args.indexOf("--base"), args.indexOf("--base") + 2)).toEqual([
-      "--base",
-      "factory/11-abcd1234-parent",
-    ]);
-  });
-});
-
-describe("publishCommand's base", () => {
-  it("passes --base when a base is given", () => {
-    const line = publishCommand({
-      worktree: "/r/w",
-      branch: "feat/12-x",
-      repo: "acme/widgets",
-      title: "T",
-      bodyFile: "/r/e.md",
-      draft: false,
-      base: "factory/11-abcd1234-parent",
-    });
-    expect(line).toBe(
-      "git -C '/r/w' push -u origin 'feat/12-x' && gh pr create -R 'acme/widgets' --base 'factory/11-abcd1234-parent' --head 'feat/12-x' --title 'T' --body-file '/r/e.md'",
-    );
-  });
-});
-
-describe("stackBase", () => {
-  const pr = (number, headRefName, state = "OPEN") => ({ number, headRefName, state });
-
-  it("builds from main without --stack-on", () => {
-    expect(stackBase({ stackOn: undefined, issueState: null, prs: [] })).toEqual({
-      ref: "origin/main",
-      branch: "main",
-    });
-  });
-
-  it("builds from main when the stacked-on issue is closed", () => {
-    expect(
-      stackBase({ stackOn: 11, issueState: "CLOSED", prs: [pr(5, "factory/11-abcd1234-x")] }),
-    ).toEqual({ ref: "origin/main", branch: "main" });
-  });
-
-  it("builds from the one open factory PR's branch of the stacked-on issue", () => {
-    expect(
-      stackBase({
-        stackOn: 11,
-        issueState: "OPEN",
-        prs: [
-          pr(5, "factory/11-abcd1234-parent"),
-          pr(6, "factory/111-abcd1234-other"),
-          pr(7, "factory/11-ffff0000-old", "CLOSED"),
-          pr(8, "feature/11-mine"),
-        ],
-      }),
-    ).toEqual({ ref: "origin/factory/11-abcd1234-parent", branch: "factory/11-abcd1234-parent" });
-  });
-
-  it("gives a reason when the stacked-on issue has no open factory PR", () => {
-    expect(
-      stackBase({ stackOn: 11, issueState: "OPEN", prs: [pr(6, "factory/111-abcd1234-x")] }),
-    ).toEqual({ reason: "nothing to stack on yet: #11 has no open PR" });
-  });
-
-  it("gives a reason when the stacked-on issue has more than one open factory PR", () => {
-    expect(
-      stackBase({
-        stackOn: 11,
-        issueState: "OPEN",
-        prs: [pr(5, "factory/11-abcd1234-a"), pr(6, "factory/11-ffff0000-b")],
-      }),
-    ).toEqual({ reason: "cannot tell what to stack on: #11 has more than one open PR (#5, #6)" });
-  });
 });
 
 describe("issue images", () => {
@@ -1710,9 +1636,8 @@ describe("factory's arguments", () => {
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("Usage: zymase build");
       expect(r.stdout).toMatch(/terminal state/);
-      for (const o of ["--post", "--force", "--budget", "--repairs", "--stack-on"])
-        expect(r.stdout).toContain(o);
-      expect(r.stdout).toContain("zymase build 12 --stack-on 11 --post");
+      for (const o of ["--post", "--force", "--budget", "--repairs"]) expect(r.stdout).toContain(o);
+      expect(r.stdout).not.toContain("--stack-on");
       expect(r.stdout).not.toContain("--dry-run");
       expect(r.stdout).toContain("zymase --help");
     },

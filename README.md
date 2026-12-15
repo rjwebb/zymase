@@ -15,6 +15,12 @@ pnpm exec zymase init     # the factory issue template, .factory/config.json and
 pnpm exec zymase doctor   # check this repository and machine are ready
 ```
 
+### Upgrading from 0.3.0
+
+`zymase build --stack-on` is removed: an issue builds from main once every
+issue its Blocked by names is closed. Drop `--stack-on` from any script that
+passes it. Open stacked PRs are left alone: merge or rebase them by hand.
+
 ### Upgrading from 0.1.0
 
 0.2.0 replaces the `factory` and `packet` commands with `zymase`, with no

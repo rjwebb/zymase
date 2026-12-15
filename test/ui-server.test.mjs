@@ -1629,14 +1629,23 @@ describe("the build queue's routes", () => {
     expect(queue.map((/** @type {any} */ e) => [e.issue, e.opts.budget])).toEqual([[12, "7"]]);
   });
 
-  it("keeps a stackOn in the entry, which waits for the parent's PR", async () => {
-    const { bundle, started, request } = queueSetup();
+  it("refuses a stackOn, and lists an entry saved with one without it", async () => {
+    const { root, bundle, started, request } = queueSetup([
+      { number: 30, state: "OPEN", headRefName: "factory/7-abc-x" },
+    ]);
     const res = await request("/api/queue", {
       method: "POST",
       body: { issue: 12, opts: { stackOn: 13 } },
     });
-    expect(res.status).toBe(201);
-    expect((await res.json()).opts).toEqual({ budget: "5", repairs: 1, stackOn: 13 });
+    expect(res.status).toBe(400);
+    expect(await (await request("/api/queue")).json()).toEqual({ queue: [] });
+    // An entry saved before stacking was removed.
+    queueBuild(root, bundle.id, {
+      issue: 12,
+      approved: new Date().toISOString(),
+      opts: { budget: "5", repairs: 1, stackOn: 13 },
+    });
+    await request("/api/github/refresh", { method: "POST" });
     expect(started).toEqual([]);
     expect(await (await request("/api/queue")).json()).toEqual({
       queue: [
@@ -1644,15 +1653,11 @@ describe("the build queue's routes", () => {
           issue: 12,
           bundle: bundle.id,
           approved: expect.any(String),
-          opts: { budget: "5", repairs: 1, stackOn: 13 },
-          waiting: "waiting for #13's PR",
+          opts: { budget: "5", repairs: 1 },
+          waiting: "conflicts with PR #30",
         },
       ],
     });
-    const post = async (/** @type {any} */ body) =>
-      (await request("/api/queue", { method: "POST", body })).status;
-    expect(await post({ issue: 12, opts: { stackOn: 12 } })).toBe(400);
-    expect(await post({ issue: 12, opts: { stackOn: "x" } })).toBe(400);
   });
 
   it("refuses a request validateJob rejects, and an issue no bundle holds", async () => {

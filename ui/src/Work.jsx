@@ -583,37 +583,32 @@ function BuildForm({ issue, run, dirty, onStart, onCancel }) {
  * "Build all…"'s form, in the bundle view (BundleActions) and in a dialog
  * over the Bundles board (BuildAllDialog, from a bundle's row header): it
  * puts every part buildAllPlan picks on the build queue, never starting a
- * job itself. "stacked" (ticked at first) makes each part's PR build on the
- * part before it (`stackOn`, as `zymase build --stack-on`); while it is
- * ticked, post is forced on and shown ticked and disabled, since a stacked
- * part needs the part below it pushed. Then build's options (workFields
- * "build"; force when a part to build has an earlier run). It lists the
- * issues it builds, each with what it stacks on. "Approve all" calls
+ * job itself. Each part is built as a separate PR, from main. It shows
+ * build's options (workFields "build"; force when a part to build has an
+ * earlier run), and lists the issues it queues. "Approve all" calls
  * approveBuild (POST /api/queue) for each, in part order; a failed approval
  * shows its error and stops the rest. Either way it then calls `onApproved`
  * (which reads the queue again), and on success `onDone`. The queue starts
- * each part once nothing blocks or conflicts, a stacked one once the PR
- * below it is open.
+ * each part once nothing blocks or conflicts with it, so a part whose
+ * Blocked by names an earlier part waits until that part's issue is closed.
  */
 function BuildAllForm({ parts, jobs, queue, onApproved, onDone, onCancel }) {
-  const [stacked, setStacked] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const plan = buildAllPlan(parts, jobs, queue, stacked);
+  const plan = buildAllPlan(parts, jobs, queue);
   const context = {
     run: plan.some((e) => parts.find((p) => p.issue === e.issue)?.run),
   };
   const fields = workFields("build", context);
   const [values, setValues] = useState(() => initialValues(workFields("build", { run: true })));
-  const locked = stacked ? { post: true } : {};
   const approveAll = async () => {
-    const opts = { ...jobOpts("build", values, context), ...locked };
+    const opts = jobOpts("build", values, context);
     setBusy(true);
     setError("");
     let ok = true;
-    for (const { issue, stackOn } of plan) {
+    for (const { issue } of plan) {
       try {
-        await approveBuild(issue, { ...opts, ...(stackOn ? { stackOn } : {}) });
+        await approveBuild(issue, opts);
       } catch (e) {
         setError(`Could not approve #${issue}: ${e.message}`);
         ok = false;
@@ -632,23 +627,15 @@ function BuildAllForm({ parts, jobs, queue, onApproved, onDone, onCancel }) {
         approveAll();
       }}
     >
-      <label className="check">
-        <input type="checkbox" checked={stacked} onChange={(e) => setStacked(e.target.checked)} />
-        <span>stacked: each part's PR builds on the one before it</span>
-      </label>
       <OptionFields
         fields={fields}
         values={values}
         setValues={setValues}
-        locked={locked}
-        extra={{ force: values.post || stacked ? ", and close its PR" : "" }}
+        extra={{ force: values.post ? ", and close its PR" : "" }}
       />
       <ul className="build-all-plan">
-        {plan.map(({ issue, stackOn }) => (
-          <li key={issue}>
-            #{issue}
-            <span className="muted">{stackOn ? ` on #${stackOn}` : " on main"}</span>
-          </li>
+        {plan.map(({ issue }) => (
+          <li key={issue}>#{issue}</li>
         ))}
       </ul>
       {error && <p className="error">{error}</p>}
@@ -719,8 +706,8 @@ function draftKeyOf(bundle) {
  *
  * When more than one part can be built now (canBuildAll, from `jobs` and the
  * build queue `queue`), "Build all…" opens BuildAllForm (`action`
- * "buildAll"), which puts those parts on the build queue, stacked or as
- * separate PRs, then calls `onQueueChanged` and closes.
+ * "buildAll"), which puts those parts on the build queue, each part a
+ * separate PR, then calls `onQueueChanged` and closes.
  *
  * `dirty` is whether the drafts have unsaved edits, for Draft again's warning;
  * `ideaDirty` whether the idea has, which Draft, Draft again and Brainstorm save first with
@@ -1748,7 +1735,7 @@ export function SourceErrors({ sources, error, setError }) {
  * server starts its build, and its part in the bundle modal has Unqueue. The
  * queue runs only while `zymase ui` runs. A bundle's row header has "Build
  * all…" when more than one of its parts can be built now: BuildAllDialog
- * queues them all, stacked or as separate PRs. "+ New idea" opens its form in a modal over
+ * queues them all, each part a separate PR. "+ New idea" opens its form in a modal over
  * the board; the idea it adds shows on the board, which stays open.
  * A waiting job's "Answer n questions" (on its card), and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
@@ -2688,7 +2675,7 @@ function StageStrip({ stages }) {
  *   confirm once chosen from "⋯", and the bundle's actions (BundleActions:
  *   Draft…, a local idea's Brainstorm…, an issue's Check and Build…, Draft again's form once chosen
  *   from "⋯", and "Build all…" when more than one part can be built now,
- *   which queues them all, stacked or as separate PRs, then calls
+ *   which queues them all, each part a separate PR, then calls
  *   `onQueueChanged`);
  * - each part (PartPanel), or the review screen of a split with nothing
  *   posted (Review);

@@ -1089,7 +1089,7 @@ dialog.step-dialog .step-does {
   padding-left: 1.25rem;
 }
 
-/* Build all's list of the issues it queues, each with what it stacks on. */
+/* Build all's list of the issues it queues. */
 .build-all-plan {
   margin: 0.25rem 0 0.5rem;
   padding-left: 1.25rem;
