@@ -1184,6 +1184,10 @@ describe("packet's arguments", () => {
       expect(all).toContain("go back over every file and test your searches turned up");
       expect(all).toContain("shared table");
       expect(all).toContain("is not loosening it");
+      expect(all).toContain("git grep -P");
+      expect(all).toContain("Never use `\\b`, `\\w` or `\\s` with `git grep -E` or `grep -E`");
+      expect(all).toContain("reaches every caller");
+      expect(all).toContain("Follow up a hit from a broad search by reading the file at that line");
       expect(passed("--max-budget-usd")).toBe("10");
 
       const given = run("draft", "slow pages", "--force", "--no-ask", "--budget", "3");
