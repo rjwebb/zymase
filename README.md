@@ -29,6 +29,10 @@ show as separate drafts sharing one bundle, and nothing else warns about this.
 
 `zymase post --parts` is removed: post each draft with `zymase post <file>`.
 
+`zymase brainstorm` is removed: write an idea with `zymase idea` and draft it
+with `zymase draft`. Idea files a brainstorm wrote are ordinary ideas; their
+`.factory/ideas/<key>.jsonl` logs can be deleted.
+
 ### Upgrading from 0.1.0
 
 0.2.0 replaces the `factory` and `packet` commands with `zymase`, with no
