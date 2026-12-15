@@ -1,6 +1,10 @@
 // @ts-check
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { queueStep } from "../lib/ui-queue.mjs";
+import { createBundle, queueBuild } from "../lib/bundle.mjs";
+import { queuedBuilds, queueStep } from "../lib/ui-queue.mjs";
 
 const BUNDLE = "11111111-2222-4333-8444-555555555555";
 
@@ -199,95 +203,59 @@ describe("queueStep", () => {
   });
 });
 
-describe("queueStep for an entry stacked on another part's PR", () => {
-  /** An entry of `issue` stacked on issue `parent`'s PR. */
-  const stacked = (/** @type {number} */ issue, /** @type {number} */ parent, minute = 0) => ({
-    ...entry(issue, minute),
+describe("queueStep for an entry saved with a stackOn", () => {
+  /** An entry of `issue` saved, before stacking was removed, with `stackOn: parent`. */
+  const saved = (/** @type {number} */ issue, /** @type {number} */ parent) => ({
+    ...entry(issue),
     opts: { budget: "5", stackOn: parent },
   });
-  /** An open factory PR of `issue` opened against `base`. */
-  const prOn = (/** @type {number} */ number, /** @type {number} */ issue, base = "main") => ({
-    ...pr(number, issue),
-    baseRefName: base,
-  });
 
-  it("waits for the parent's PR, even while the parent is queued or building", () => {
-    for (const jobs of [[], [build(11)]]) {
-      const step = queueStep({
-        queue: [stacked(12, 11)],
-        jobs,
-        issues: open(11, 12),
-        prs: [pr(30, 11, "CLOSED")],
-        drafts: [draft(12, ["lib/a.mjs"], [11]), draft(11, ["lib/a.mjs"])],
-      });
-      expect(step.start).toEqual([]);
-      expect(step.wait).toEqual([{ ...stacked(12, 11), waiting: "waiting for #11's PR" }]);
-    }
-  });
-
-  it("starts once the parent's PR is open, despite Blocked by the parent and an overlapping Scope", () => {
+  it("waits while its Blocked by names the open parent, even with the parent's PR open", () => {
     const step = queueStep({
-      queue: [stacked(12, 11)],
+      queue: [saved(12, 11)],
       jobs: [],
       issues: open(11, 12),
-      prs: [prOn(30, 11)],
+      prs: [pr(30, 11)],
+      drafts: [draft(12, ["lib/a.mjs"], [11]), draft(11, ["lib/b.mjs"])],
+    });
+    expect(step.start).toEqual([]);
+    expect(step.wait).toEqual([{ ...saved(12, 11), waiting: "blocked by #11" }]);
+  });
+
+  it("starts once the parent is closed and its PR is no longer open", () => {
+    const step = queueStep({
+      queue: [saved(12, 11)],
+      jobs: [],
+      issues: open(12),
+      prs: [pr(30, 11, "MERGED")],
       drafts: [draft(12, ["lib/a.mjs"], [11]), draft(11, ["lib/a.mjs"])],
     });
     expect(issuesOf(step.start)).toEqual([12]);
     expect(step.wait).toEqual([]);
   });
 
-  it("still waits on another open blocker and on an unrelated overlapping PR", () => {
-    const base = {
-      queue: [stacked(12, 11)],
-      jobs: [],
-      issues: open(7, 11, 12),
-    };
-    const blocked = queueStep({
-      ...base,
-      prs: [prOn(30, 11)],
-      drafts: [draft(12, ["lib/a.mjs"], [11, 7]), draft(11, ["lib/a.mjs"])],
-    });
-    expect(blocked.wait).toEqual([{ ...stacked(12, 11), waiting: "blocked by #7" }]);
-    const overlapping = queueStep({
-      ...base,
-      prs: [prOn(30, 11), prOn(31, 7)],
-      drafts: [draft(12, ["lib/a.mjs"], [11]), draft(11, ["lib/a.mjs"]), draft(7, ["lib/"])],
-    });
-    expect(overlapping.wait).toEqual([{ ...stacked(12, 11), waiting: "conflicts with PR #31" }]);
-  });
-
-  it("skips both PRs of a two-level stack below it", () => {
+  it("is held by an open PR of its parent whose Scope overlaps", () => {
     const step = queueStep({
-      queue: [stacked(13, 12)],
-      jobs: [],
-      issues: open(11, 12, 13),
-      prs: [prOn(30, 11), prOn(31, 12, "factory/11-abc-x")],
-      drafts: [
-        draft(11, ["lib/a.mjs"]),
-        draft(12, ["lib/a.mjs"], [11]),
-        draft(13, ["lib/a.mjs"], [12]),
-      ],
-    });
-    expect(issuesOf(step.start)).toEqual([13]);
-  });
-
-  it("treats an entry whose parent is closed as unstacked", () => {
-    const held = queueStep({
-      queue: [stacked(12, 11)],
-      jobs: [],
-      issues: open(7, 12),
-      prs: [prOn(31, 7)],
-      drafts: [draft(12, ["lib/a.mjs"], [11]), draft(7, ["lib/a.mjs"])],
-    });
-    expect(held.wait).toEqual([{ ...stacked(12, 11), waiting: "conflicts with PR #31" }]);
-    const free = queueStep({
-      queue: [stacked(12, 11)],
+      queue: [saved(12, 11)],
       jobs: [],
       issues: open(12),
-      prs: [],
-      drafts: [draft(12, ["lib/a.mjs"], [11])],
+      prs: [pr(30, 11)],
+      drafts: [draft(12, ["lib/a.mjs"]), draft(11, ["lib/a.mjs"])],
     });
-    expect(issuesOf(free.start)).toEqual([12]);
+    expect(step.start).toEqual([]);
+    expect(step.wait).toEqual([{ ...saved(12, 11), waiting: "conflicts with PR #30" }]);
+  });
+});
+
+describe("queuedBuilds", () => {
+  it("gives an entry saved with a stackOn without it", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "zymase-queue-"));
+    const bundle = createBundle(root);
+    queueBuild(root, bundle.id, {
+      issue: 12,
+      approved: new Date().toISOString(),
+      opts: { budget: "5", stackOn: 11 },
+    });
+    expect(queuedBuilds(root).map((e) => [e.issue, e.opts])).toEqual([[12, { budget: "5" }]]);
   });
 });

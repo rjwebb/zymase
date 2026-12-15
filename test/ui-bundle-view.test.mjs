@@ -340,35 +340,31 @@ describe("buildAllPlan and canBuildAll", () => {
   /** @param {number} issue */
   const entry = (issue) => ({ issue, approved: "2026-01-01T00:00:00Z", waiting: null });
 
-  it("builds two posted parts, stacked or as separate PRs", () => {
+  it("builds two posted parts as separate PRs", () => {
     const parts = [part({ part: 1, issue: 5 }), part({ part: 2, issue: 6 })];
-    expect(buildAllPlan(parts, [], [], true)).toEqual([{ issue: 5 }, { issue: 6, stackOn: 5 }]);
-    expect(buildAllPlan(parts, [], [], false)).toEqual([{ issue: 5 }, { issue: 6 }]);
+    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 5 }, { issue: 6 }]);
     expect(canBuildAll(parts, [], [])).toBe(true);
   });
 
-  it("skips a merged first part, so the second stacks on nothing", () => {
+  it("skips a merged first part", () => {
     const parts = [
       part({ part: 1, issue: 5, pr: pr("MERGED") }),
       part({ part: 2, issue: 6 }),
       part({ part: 3, issue: 7 }),
     ];
-    expect(buildAllPlan(parts, [], [], true)).toEqual([{ issue: 6 }, { issue: 7, stackOn: 6 }]);
+    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 6 }, { issue: 7 }]);
   });
 
-  it("does not rebuild a part with an open PR, but stacks the next on it", () => {
+  it("does not rebuild a part with an open PR", () => {
     const parts = [
       part({ part: 1, issue: 5, run, pr: pr("OPEN") }),
       part({ part: 2, issue: 6 }),
       part({ part: 3, issue: 7, run }),
     ];
-    expect(buildAllPlan(parts, [], [], true)).toEqual([
-      { issue: 6, stackOn: 5 },
-      { issue: 7, stackOn: 6 },
-    ]);
+    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 6 }, { issue: 7 }]);
   });
 
-  it("leaves out a queued part and one building now, which stay links in the stack", () => {
+  it("leaves out a queued part and one building now", () => {
     const parts = [
       part({ part: 1, issue: 5 }),
       part({ part: 2, issue: 6 }),
@@ -376,10 +372,7 @@ describe("buildAllPlan and canBuildAll", () => {
       part({ part: 4, issue: 8 }),
     ];
     const jobs = [job({ command: "build", target: "6" })];
-    expect(buildAllPlan(parts, jobs, [entry(5)], true)).toEqual([
-      { issue: 7, stackOn: 6 },
-      { issue: 8, stackOn: 7 },
-    ]);
+    expect(buildAllPlan(parts, jobs, [entry(5)])).toEqual([{ issue: 7 }, { issue: 8 }]);
   });
 
   it("is false for a bundle of three parts with only one buildable", () => {
@@ -388,7 +381,7 @@ describe("buildAllPlan and canBuildAll", () => {
       part({ part: 2, issue: 6, run, pr: pr("OPEN") }),
       part({ part: 3, issue: 7 }),
     ];
-    expect(buildAllPlan(parts, [], [], true)).toEqual([{ issue: 7, stackOn: 6 }]);
+    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 7 }]);
     expect(canBuildAll(parts, [], [])).toBe(false);
   });
 });

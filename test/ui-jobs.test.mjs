@@ -186,18 +186,10 @@ describe("commandLine", () => {
     ).toHaveProperty("error");
   });
 
-  it("passes stackOn as --stack-on, and refuses one that is not another issue's number", () => {
-    for (const stackOn of [11, "11"]) {
-      const spec = specOf({ command: "build", target: "12", opts: { stackOn } });
-      expect(spec.opts.stackOn).toBe(11);
-      expect(commandLine(spec, repoRoot)).toBe("pnpm exec zymase build 12 --stack-on 11");
-    }
-    for (const stackOn of [0, -3, 1.5, "#11", "eleven", "", true, 12, "12"]) {
-      expect(
-        validateJob({ command: "build", target: "12", opts: { stackOn } }, "/repo"),
-      ).toHaveProperty("error");
-    }
-    // Only build takes it.
+  it("refuses stackOn as an option build does not have", () => {
+    expect(validateJob({ command: "build", target: "12", opts: { stackOn: 11 } }, "/repo")).toEqual(
+      { error: 'build has no option "stackOn"' },
+    );
     expect(
       validateJob({ command: "draft", target: "12", opts: { stackOn: 11 } }, "/repo"),
     ).toHaveProperty("error");
