@@ -6,7 +6,9 @@
  *   { kind: "text", text }                        the session's prose
  *   { kind: "tool", id, name, line, input, result, isError }
  *                                                 one tool call, with its result once it has one
- *   { kind: "result", cost, subtype }             a session turn's end, and its cost
+ *   { kind: "result", cost, total, subtype }      a session turn's end: its own cost, the
+ *                                                 difference from its session's previous
+ *                                                 total, and the session's running total
  *   { kind: "out" | "err", text }                 a line the command printed
  *   { kind: "questions", questions, pending, answers?, stopped? }
  *   { kind: "confirm", question, fallback, pending, answer?, stopped? }
@@ -55,6 +57,22 @@ function resultText(content) {
 }
 
 /**
+ * A `result` event's turn cost and running total. Every result carries its
+ * session's total so far, so a turn's cost is that total less the session's
+ * previous total in `previous` (the whole total for its first result), which
+ * this updates. A result repeating its session's total costs 0.
+ * @param {Map<string, number>} previous each session's last total, by session ID
+ * @param {any} ev
+ */
+function turnCost(previous, ev) {
+  const total = Number(ev.total_cost_usd) || 0;
+  const id = typeof ev.session_id === "string" ? ev.session_id : "";
+  const cost = total - (previous.get(id) ?? 0);
+  previous.set(id, total);
+  return { cost, total };
+}
+
+/**
  * The job view's items for `events`.
  * @param {any[]} events
  * @returns {any[]}
@@ -66,6 +84,8 @@ export function displayItems(events) {
   const tools = new Map();
   /** @type {any} the last question item not yet answered */
   let open = null;
+  /** @type {Map<string, number>} each session's last total */
+  const totals = new Map();
   for (const e of events) {
     if (e.type === "out" || e.type === "err") items.push({ kind: e.type, text: e.text });
     else if (e.type === "exit") items.push({ kind: "exit", code: e.code });
@@ -84,7 +104,7 @@ export function displayItems(events) {
     } else if (e.type === "session") {
       const ev = e.event ?? {};
       if (ev.type === "result") {
-        items.push({ kind: "result", cost: Number(ev.total_cost_usd) || 0, subtype: ev.subtype });
+        items.push({ kind: "result", ...turnCost(totals, ev), subtype: ev.subtype });
         continue;
       }
       for (const block of ev.message?.content ?? []) {
@@ -177,7 +197,10 @@ export function stepText(block, cwd) {
  *
  * Tool steps read as `Read lib/packet.mjs`, `Edited …`, `Wrote …`,
  * `Searched "SECTION_ORDER" in lib`, `Listed <glob pattern>`, `Ran pnpm test`;
- * a turn's cost as `Session turn ended: $0.42`; the exit as `Exited with 0`.
+ * a turn's cost as `Session turn ended: $0.42`, the difference between its
+ * session's total and that session's previous total (turnCost()), so a
+ * repeated result with the same total reads `$0.00`; the exit as
+ * `Exited with 0`.
  * @param {any[]} events
  * @param {{ startedAt: number }} job
  * @returns {any[]}
@@ -191,6 +214,8 @@ export function steps(events, { startedAt }) {
   let open = null;
   /** @type {string | undefined} */
   let cwd;
+  /** @type {Map<string, number>} each session's last total */
+  const totals = new Map();
   for (const e of events) {
     const at = typeof e.at === "number" ? e.at : null;
     const step = (/** @type {Record<string, any>} */ fields) => {
@@ -226,8 +251,8 @@ export function steps(events, { startedAt }) {
       const ev = e.event ?? {};
       if (ev.type === "system" && ev.subtype === "init" && ev.cwd) cwd = ev.cwd;
       else if (ev.type === "result") {
-        const cost = Number(ev.total_cost_usd) || 0;
-        step({ kind: "result", text: `Session turn ended: $${cost.toFixed(2)}`, cost });
+        const { cost, total } = turnCost(totals, ev);
+        step({ kind: "result", text: `Session turn ended: $${cost.toFixed(2)}`, cost, total });
         continue;
       }
       for (const block of ev.message?.content ?? []) {

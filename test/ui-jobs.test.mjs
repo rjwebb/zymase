@@ -521,3 +521,44 @@ describe("brainstorm jobs", () => {
     });
   });
 });
+
+describe("createJobs job cost", () => {
+  /** @param {{ session_id: string, total_cost_usd: number }[]} results */
+  async function costOf(results) {
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        for (const r of results) io.onEvent?.({ type: "result", subtype: "success", ...r });
+        return 0;
+      },
+    });
+    const started = jobs.start(specOf({ command: "build", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    return job.cost;
+  }
+
+  it("counts a session's total once when one process prints it several times", async () => {
+    const result = { session_id: "s1", total_cost_usd: 17.703973 };
+    expect(await costOf([result, result, result])).toBeCloseTo(17.703973, 6);
+  });
+
+  it("counts a resumed session's latest total, not the sum of its totals", async () => {
+    expect(
+      await costOf([
+        { session_id: "s1", total_cost_usd: 1.7969016 },
+        { session_id: "s1", total_cost_usd: 1.9977742 },
+      ]),
+    ).toBeCloseTo(1.9977742, 6);
+  });
+
+  it("adds the totals of different sessions", async () => {
+    expect(
+      await costOf([
+        { session_id: "s1", total_cost_usd: 1.5 },
+        { session_id: "s2", total_cost_usd: 0.25 },
+        { session_id: "s1", total_cost_usd: 1.75 },
+      ]),
+    ).toBeCloseTo(2, 6);
+  });
+});
