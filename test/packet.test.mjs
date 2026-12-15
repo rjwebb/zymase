@@ -36,6 +36,7 @@ import {
   listIdeas,
   listLocalImages,
   localImagesAllowed,
+  packetSessionSettings,
   packetSessionTools,
   partPath,
   partRefProblems,
@@ -462,6 +463,15 @@ describe("session id from a draft's log", () => {
     const log = `${JSON.stringify({ type: "system", subtype: "init", session_id: "a" })}\nnot json\n`;
     expect(lastSessionId(log)).toBeNull();
     expect(lastSessionId("")).toBeNull();
+  });
+});
+
+describe("packetSessionSettings", () => {
+  it("turns off hooks and project MCP servers, with no sandbox settings", () => {
+    expect(JSON.parse(packetSessionSettings())).toEqual({
+      disableAllHooks: true,
+      enableAllProjectMcpServers: false,
+    });
   });
 });
 
@@ -1127,6 +1137,22 @@ describe("packet's arguments", () => {
       const plain = run("draft", "slow pages", "--force", "--no-ask");
       expect(plain.status, plain.stderr).toBe(0);
       expect(passed("--effort")).toBeUndefined();
+    });
+
+    it("runs draft and revise sessions with hooks and project MCP servers turned off", () => {
+      const drafted = run("draft", "quiet hooks", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(JSON.parse(String(passed("--settings")))).toMatchObject({
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
+      });
+
+      const revised = run("revise", "quiet-hooks", "shorter", "--no-ask");
+      expect(revised.status, revised.stderr).toBe(0);
+      expect(JSON.parse(String(passed("--settings")))).toMatchObject({
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
+      });
     });
 
     it("tells the session to act on what its searches find, with $10 a round by default", () => {

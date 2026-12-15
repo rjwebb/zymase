@@ -253,8 +253,9 @@ A target ending in .md must be an existing file directly in .factory/ideas/
 .factory/ideas/<slug>.md with a new bundle, as zymase idea does, and exits 1 if
 that file exists. It takes no issue number and calls no gh.
 
-The session runs on the current checkout with the same tools as draft's (see
-zymase draft --help): it may read the code, the specs and the history, but not
+The session runs on the current checkout with the same tools and settings as
+draft's (see zymase draft --help), so your Claude Code hooks and project MCP
+servers are off in it: it may read the code, the specs and the history, but not
 edit, commit or call gh. When .factory/ideas/<slug>.images/ holds images, it may
 read them too, and they are listed in its prompt. Its log is
 .factory/ideas/<slug>.jsonl.
@@ -321,7 +322,10 @@ test, pnpm --filter <package> exec vitest, pnpm exec vitest and pnpm run test; i
 may not edit, commit or call gh. Its Read, Glob and Grep rules reach only the
 checkout and the draft's images directory, never a .env, .env.local or
 .env.production file or a denyRead path of the station config (*.example files
-stay readable). It starts with the same reduced environment as zymase build's.
+stay readable). It starts with the same reduced environment as zymase build's
+and, as in zymase build, runs with your Claude Code hooks (from
+~/.claude/settings.json and the project's settings) turned off and with no
+project MCP servers.
 
 The draft fills every section, with Why pointing at the code and the spec section;
 its Suggested fix and Scope name the e2e tests that check the behaviour the change
@@ -414,7 +418,9 @@ A draft file must be directly in .factory/packets/ and not a .body.md (exit 1
 otherwise), and a missing draft exits 1 naming it. A later part of a split
 (<key>-<n>.md) exits 1 too: revise its first part, <key>, which carries the session
 log. The session resumed is the last one in that log. The revised parts join the
-draft's bundle. --budget, --model, --effort and --no-ask work as for draft.
+draft's bundle. --budget, --model, --effort and --no-ask work as for draft,
+and the session has the same tools and settings as draft's (hooks and project
+MCP servers off).
 With --post, the revised draft is then posted as with draft --post: each part
 whose marker names an issue updates it, and the others open new issues.
 

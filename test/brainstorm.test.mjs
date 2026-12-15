@@ -204,6 +204,14 @@ describe("zymase brainstorm's rounds", () => {
     expect(readFileSync(file, "utf8")).toMatch(/^v1\n/);
   });
 
+  it("runs the session with hooks and project MCP servers turned off", async () => {
+    const { file } = /** @type {{ file: string }} */ (writeIdea(root, "no hooks"));
+    expect(await brainstorm(file, terminal(() => []).io, { ask: false })).toBe(0);
+    expect(calls()[0]).toContain(
+      '--settings {"disableAllHooks":true,"enableAllProjectMcpServers":false}',
+    );
+  });
+
   it("exits 1 naming the log, and leaves the file as it was, when the session gives no idea", async () => {
     const { file } = /** @type {{ file: string }} */ (writeIdea(root, "broken session"));
     const before = readFileSync(file, "utf8");
