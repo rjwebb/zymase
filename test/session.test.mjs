@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ExitError } from "../lib/io.mjs";
-import { runSession, sessionEnv } from "../lib/session.mjs";
+import { runSession, sessionCosts, sessionEnv } from "../lib/session.mjs";
 
 describe("sessionEnv", () => {
   const env = {
@@ -266,5 +266,48 @@ describe("runSession after the result", () => {
     ]);
     const result = await runSession({ args: [], prompt: "hi", cwd: dir, log, err: () => {} });
     expect(result).not.toHaveProperty("claimedBeforeAgents");
+  });
+});
+
+describe("sessionCosts", () => {
+  const result = (session_id, total_cost_usd) => ({ type: "result", session_id, total_cost_usd });
+
+  it("counts a session once, at its latest total", () => {
+    const costs = sessionCosts();
+    for (let i = 0; i < 3; i++) costs.add(result("job6", 17.703973));
+    expect(costs.total()).toBeCloseTo(17.703973, 9);
+  });
+
+  it("counts a resumed session's running total, not the sum of its turns", () => {
+    const costs = sessionCosts();
+    costs.add(result("95de05a6", 1.7969016));
+    costs.add(result("95de05a6", 1.9977742));
+    expect(costs.total()).toBeCloseTo(1.9977742, 9);
+  });
+
+  it("adds distinct sessions", () => {
+    const costs = sessionCosts();
+    costs.add(result("a", 1));
+    costs.add(result("b", 0.5));
+    costs.add(result("a", 1.25));
+    expect(costs.total()).toBeCloseTo(1.75, 9);
+  });
+
+  it("skips what is not a result with a numeric total, and keys results with no session_id together", () => {
+    const costs = sessionCosts();
+    costs.add(null);
+    costs.add({ type: "assistant", session_id: "a", total_cost_usd: 9 });
+    costs.add({ type: "result", session_id: "a" });
+    costs.add({ type: "result", total_cost_usd: 0.25 });
+    costs.add({ type: "result", total_cost_usd: 0.5 });
+    expect(costs.total()).toBeCloseTo(0.5, 9);
+  });
+
+  it("subtracts a base already counted elsewhere", () => {
+    const costs = sessionCosts(new Map([["s1", 1.25]]));
+    expect(costs.total()).toBe(0);
+    costs.add(result("s1", 1.75));
+    costs.add(result("s2", 0.1));
+    expect(costs.total()).toBeCloseTo(0.6, 9);
   });
 });

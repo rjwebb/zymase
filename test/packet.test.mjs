@@ -46,6 +46,7 @@ import {
   renderDraft,
   resolveParts,
   sessionLogStamp,
+  sessionTotal,
   withBundle,
   withFooter,
   withIssue,
@@ -485,6 +486,28 @@ describe("session id from a draft's log", () => {
     const log = `${JSON.stringify({ type: "system", subtype: "init", session_id: "a" })}\nnot json\n`;
     expect(lastSessionId(log)).toBeNull();
     expect(lastSessionId("")).toBeNull();
+  });
+});
+
+describe("a session's total from a draft's log", () => {
+  it("takes the latest total_cost_usd of the session's result events", () => {
+    const log = [
+      sessionLogStamp("0b9f3c2e-5a1d-4e8f-9c7b-2d4a6e8f0a1b"),
+      JSON.stringify({ type: "result", session_id: "a", total_cost_usd: 1.25 }),
+      JSON.stringify({ type: "result", session_id: "b", total_cost_usd: 9 }),
+      JSON.stringify({ type: "result", session_id: "a", total_cost_usd: 1.75 }),
+      JSON.stringify({ type: "result", session_id: "a" }),
+      '{"type":"result","session_id":"a","total_c',
+      "",
+    ].join("\n");
+    expect(sessionTotal(log, "a")).toBe(1.75);
+    expect(sessionTotal(log, "b")).toBe(9);
+  });
+
+  it("is 0 for an unknown session or an empty log", () => {
+    const log = `${JSON.stringify({ type: "result", session_id: "a", total_cost_usd: 1 })}\n`;
+    expect(sessionTotal(log, "z")).toBe(0);
+    expect(sessionTotal("", "a")).toBe(0);
   });
 });
 
@@ -977,13 +1000,14 @@ describe("packet's arguments", () => {
       return readBundle(root, String(id))?.draft;
     };
 
-    it("records a draft's session, adds a revise's to it, and starts again on draft --force", () => {
+    it("records a draft's session, adds what a revise adds to it, and starts again on draft --force", () => {
       answer(1.25, 120_000);
       const drafted = run("draft", "slow pages", "--no-ask");
       expect(drafted.status, drafted.stderr).toBe(0);
       expect(draftOf()).toEqual({ cost: 1.25, ms: 120_000 });
 
-      answer(0.5, 60_000);
+      // The resumed session's total carries on from the draft's 1.25.
+      answer(1.75, 60_000);
       const revised = run("revise", "slow-pages", "shorter", "--no-ask");
       expect(revised.status, revised.stderr).toBe(0);
       expect(draftOf()).toEqual({ cost: 1.75, ms: 180_000 });

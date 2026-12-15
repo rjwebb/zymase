@@ -153,6 +153,16 @@ describe("zymase brainstorm's rounds", () => {
     expect(t.out.join("\n")).toContain("zymase draft .factory/ideas/dead-links-are-confusing.md");
   });
 
+  it("counts the resumed session's cost once: its latest total, not the sum of its rounds", async () => {
+    const { file } = /** @type {{ file: string }} */ (writeIdea(root, "flaky tests"));
+    writeFileSync(path.join(work, "answer-1.jsonl"), result("## Problem\n\nfirst", ["Q1"]));
+    writeFileSync(path.join(work, "answer-2.jsonl"), result("## Problem\n\nfinal", []));
+    const t = terminal((_round, questions) => questions.map((q) => ({ q, a: "often" })));
+    expect(await brainstorm(file, t.io), t.err.join("\n")).toBe(0);
+    expect(calls()).toHaveLength(2);
+    expect(t.out).toContain("session cost (estimated at API prices): $0.01");
+  });
+
   it("writes the last idea as it stands when input ends before any answer", async () => {
     const { file, bundle } = /** @type {{ file: string, bundle: string }} */ (
       writeIdea(root, "slow builds")
