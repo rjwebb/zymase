@@ -545,6 +545,8 @@ export function stepPlan(card, jobs) {
         "reads the idea and the repository",
         "writes a task packet (or a split of several) to .factory/packets/",
         "may ask you questions as it goes",
+        "opens a GitHub issue labelled factory from it (every part of a split), so it lands in Ready to Build",
+        "Others with access to the repository will see it.",
       ],
       estimate: stepEstimate("draft", jobs),
       refusal: null,

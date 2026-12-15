@@ -565,8 +565,11 @@ describe("packet's arguments", () => {
     ["init", ["--force", ".gitignore", "Exit status"]],
     ["doctor", ["✓ <name>", "✗ <name>", "looked up, not run"]],
     ["idea", ["--force", "zymase-bundle", "packageManager"]],
-    ["draft", ["--no-ask", "--budget", "--effort", "#part-<n>", "packageManager", "origin/main"]],
-    ["revise", ["--no-ask", "--budget", "images", "packageManager"]],
+    [
+      "draft",
+      ["--no-ask", "--budget", "--effort", "--post", "#part-<n>", "packageManager", "origin/main"],
+    ],
+    ["revise", ["--no-ask", "--budget", "--post", "images", "packageManager"]],
     ["check", ["Exit status", "ISSUE_TEMPLATE"]],
     ["post", ["--parts", "--yes", "Drafted with zymase", "Exit status"]],
     ["build", ["--model", "--effort", "--force-with-lease", "lib/build.mjs"]],
@@ -957,6 +960,106 @@ describe("packet's arguments", () => {
       const again = run("draft", "slow pages", "--force", "--no-ask");
       expect(again.status, again.stderr).toBe(0);
       expect(draftOf()).toEqual({ cost: 0.25, ms: 30_000 });
+    });
+  });
+
+  describe("draft and revise with --post", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-post-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const root = path.join(dir, "repo");
+    const bin = path.join(dir, "bin");
+    const packets = path.join(root, ".factory", "packets");
+    const calls = path.join(dir, "calls");
+    const counter = path.join(dir, "counter");
+    mkdirSync(path.join(root, ".git"), { recursive: true });
+    mkdirSync(bin);
+    mkdirSync(path.join(root, ".github", "ISSUE_TEMPLATE"), { recursive: true });
+    writeFileSync(path.join(root, ".github", "ISSUE_TEMPLATE", "factory.yml"), "name: packet\n");
+    writeFileSync(path.join(root, "package.json"), '{"packageManager":"pnpm@9.0.0"}\n');
+    // A stand-in claude: it answers with one result event, `answer.jsonl`.
+    writeFileSync(
+      path.join(bin, "claude"),
+      `#!/bin/sh\ncat "${path.join(dir, "answer.jsonl")}"\n`,
+      { mode: 0o755 },
+    );
+    // A stand-in gh: it records each call, opens issues numbered from 101, and edits any.
+    writeFileSync(
+      path.join(bin, "gh"),
+      [
+        "#!/bin/sh",
+        `echo "$@" >> "${calls}"`,
+        `if [ "$1" = repo ]; then echo '{"nameWithOwner":"o/r"}'; exit 0; fi`,
+        `if [ "$1" = label ]; then exit 0; fi`,
+        `if [ "$1 $2" = "issue edit" ]; then exit 0; fi`,
+        `if [ "$1 $2" = "issue create" ]; then`,
+        `  n=$(cat "${counter}" 2>/dev/null || echo 100); n=$((n+1)); echo $n > "${counter}"`,
+        `  echo "https://github.com/o/r/issues/$n"; exit 0`,
+        "fi",
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    /** Makes the stand-in claude answer with two parts, the first with `first`'s sections. */
+    const answer = (first = {}) =>
+      writeFileSync(
+        path.join(dir, "answer.jsonl"),
+        `${JSON.stringify({
+          type: "result",
+          subtype: "success",
+          session_id: "s1",
+          total_cost_usd: 0.5,
+          duration_ms: 1000,
+          structured_output: {
+            packets: [
+              { title: "One", sections: { ...good, ...first }, reproduced: "fails" },
+              { title: "Two", sections: good, reproduced: "fails" },
+            ],
+            split_reason: "two changes",
+            questions: [],
+          },
+        })}\n`,
+      );
+    const run = (...args) => {
+      rmSync(calls, { force: true });
+      return spawnSync(process.execPath, [script, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
+        timeout: 20_000,
+      });
+    };
+    const ghCalls = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
+    const issueOf = (file) => readDraft(readFileSync(file, "utf8")).issue;
+
+    it("posts every part of a draft, then updates their issues on a revise", () => {
+      answer();
+      const drafted = run("draft", "slow pages", "--no-ask", "--post");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(drafted.stdout).not.toContain("edit the draft, then");
+      expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(2);
+      const one = issueOf(path.join(packets, "slow-pages.md"));
+      const two = issueOf(path.join(packets, "slow-pages-2.md"));
+      expect(one).toBeGreaterThan(100);
+      expect(two).toBeGreaterThan(100);
+      expect(two).not.toBe(one);
+
+      answer();
+      const revised = run("revise", "slow-pages", "shorter", "--no-ask", "--post");
+      expect(revised.status, revised.stderr).toBe(0);
+      const made = ghCalls();
+      expect(made.filter((c) => c.startsWith("issue create"))).toEqual([]);
+      expect(made.filter((c) => c.startsWith(`issue edit ${one} `)).length).toBeGreaterThan(0);
+      expect(made.filter((c) => c.startsWith(`issue edit ${two} `)).length).toBeGreaterThan(0);
+    });
+
+    it("posts nothing and exits 1 when a required section is empty, keeping the draft", () => {
+      answer({ Scope: "" });
+      const drafted = run("draft", "holed pages", "--no-ask", "--post");
+      expect(drafted.status).toBe(1);
+      expect(drafted.stderr).toContain('"Scope" empty');
+      expect(ghCalls().filter((c) => c.startsWith("issue "))).toEqual([]);
+      expect(issueOf(path.join(packets, "holed-pages.md"))).toBe(null);
     });
   });
 

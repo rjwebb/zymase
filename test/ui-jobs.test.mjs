@@ -228,6 +228,24 @@ describe("commandLine", () => {
     );
   });
 
+  it("shows a draft's or revise's post as --post", () => {
+    const draft = validateJob(
+      { command: "draft", target: "add a dark mode", opts: { post: true } },
+      repoRoot,
+    );
+    expect(draft).toHaveProperty("spec");
+    if (!("spec" in draft)) return;
+    expect(commandLine(draft.spec, repoRoot)).toBe(
+      "pnpm exec zymase draft 'add a dark mode' --post",
+    );
+    expect(
+      validateJob(
+        { command: "revise", target: "some-idea", comment: "shorter", opts: { post: true } },
+        repoRoot,
+      ),
+    ).toHaveProperty("spec");
+  });
+
   it("passes post's parts as --parts, and refuses a list that is not of part numbers", () => {
     expect(
       commandLine(

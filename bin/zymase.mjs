@@ -94,7 +94,7 @@ const program = new Command("zymase")
     "A factory station. `zymase build` works one GitHub issue, written as a task packet " +
       "(.github/ISSUE_TEMPLATE/factory.yml), in one headless Claude Code session, and " +
       "`zymase idea`, `brainstorm`, `draft`, `revise`, `check` and `post` help write those packets. Ideas go " +
-      "to .factory/ideas/ and drafts to .factory/packets/; nothing is posted to GitHub until `post`. An issue that holds several " +
+      "to .factory/ideas/ and drafts to .factory/packets/; nothing is posted to GitHub until `post` (or `draft --post`, `revise --post`). An issue that holds several " +
       "independent changes is split into one packet per change (part n in <key>-<n>.md), and " +
       "`post` posts every part of a split after asking, or with --yes. `zymase ui` serves a " +
       "local web app that runs the other subcommands, streams their output and takes answers " +
@@ -294,7 +294,8 @@ program
       "the answers, for up to five rounds. When the issue holds changes that can each be merged " +
       "on its own, the session splits it into one packet per change: part 1 goes to <key>.md and " +
       "part n to <key>-<n>.md. At a terminal you are asked whether to keep the split (Enter keeps " +
-      "it; a no merges the parts into one packet); with --no-ask the split is kept.",
+      "it; a no merges the parts into one packet); with --no-ask the split is kept. With --post, " +
+      "the draft is then posted as zymase post <draft> --yes would post it.",
   )
   .argument(
     "<target>",
@@ -305,6 +306,10 @@ program
   .addOption(budgetOption())
   .option("--force", "overwrite an existing draft")
   .addOption(askOption())
+  .option(
+    "--post",
+    "when drafting ends, post the draft as zymase post <draft> --yes would: every part of a split",
+  )
   .addHelpText(
     "after",
     `
@@ -362,6 +367,14 @@ without its bundle line and files the draft under the file's name; the idea file
 is kept after drafting and posting. Any other target is an issue number or a
 description. --budget, --model and --effort work as for zymase build, with
 --budget per round.
+
+Without --post nothing is posted: edit the draft, then run zymase post. With
+--post, once the last question round ends and the bundle's draft cost is recorded,
+the draft is posted as zymase post <draft> --yes posts it: every part is linted and,
+when a required section is empty, nothing is posted, the draft is kept and the
+command exits 1. Otherwise part 1 goes to the draft's issue (or a new issue) and
+each other part opens a new issue labelled factory, and the command exits with
+post's exit code. zymase ui's board posts every draft it starts this way.
 ${packageManagerHelp}`,
   )
   .action((target, opts) => runPacketCommand({ command: "draft", target, comment: "", opts }));
@@ -379,7 +392,8 @@ program
       '"make this one packet" merges a split. A draft whose session cannot be resumed is drafted ' +
       "again with zymase draft --force (zymase draft <issue> --force for an issue's draft). " +
       "Like draft, it first runs git fetch origin main and warns when the checkout is behind " +
-      "origin/main (update it with git pull) or when the fetch fails; it goes on either way.",
+      "origin/main (update it with git pull) or when the fetch fails; it goes on either way. " +
+      "With --post, the revised draft is then posted as zymase post <draft> --yes would post it.",
   )
   .addArgument(
     new Argument(
@@ -392,6 +406,10 @@ program
   .addOption(effortOption())
   .addOption(budgetOption())
   .addOption(askOption())
+  .option(
+    "--post",
+    "when the revise ends, post the draft as zymase post <draft> --yes would: update its issues, or open them",
+  )
   .addHelpText(
     "after",
     `
@@ -399,7 +417,10 @@ A draft file must be directly in .factory/packets/ and not a .body.md (exit 1
 otherwise), and a missing draft exits 1 naming it. A later part of a split
 (<key>-<n>.md) exits 1 too: revise its first part, <key>, which carries the session
 log. The session resumed is the last one in that log. The revised parts join the
-draft's bundle. --budget, --model, --effort and --no-ask work as for draft.
+draft's bundle. --budget, --model, --effort, --no-ask and --post work as for
+draft: with --post, each part whose marker names an issue (it was posted) updates
+that issue and each other part opens a new one. zymase ui's board posts every
+revise it starts this way.
 
 When the draft's images directory, .factory/packets/<key>.images/, holds images,
 revise lets the session read it and lists every image file there at the end of its
