@@ -56,8 +56,20 @@ describe("displayItems", () => {
         result: "1 passed",
         isError: false,
       },
-      { kind: "result", cost: 0.42, subtype: "success" },
+      { kind: "result", cost: 0.42, total: 0.42, subtype: "success" },
     ]);
+  });
+
+  it("gives each result its turn's own cost, the difference from its session's previous total", () => {
+    const items = displayItems([
+      { type: "session", event: { type: "result", session_id: "s1", total_cost_usd: 1.7969016 } },
+      { type: "session", event: { type: "result", session_id: "s1", total_cost_usd: 1.9977742 } },
+    ]);
+    expect(items).toHaveLength(2);
+    expect(items[0].cost).toBeCloseTo(1.7969016, 7);
+    expect(items[0].total).toBeCloseTo(1.7969016, 7);
+    expect(items[1].cost).toBeCloseTo(0.2008726, 7);
+    expect(items[1].total).toBeCloseTo(1.9977742, 7);
   });
 
   it("keeps out, err and exit lines in order", () => {
@@ -288,6 +300,33 @@ describe("steps", () => {
       ["out", "posted #12", 30],
       ["err", "warning", 40],
       ["exit", "Exited with 1", 50],
+    ]);
+  });
+
+  it("shows each turn's own cost, the difference from its session's previous total", () => {
+    const got = steps(
+      [
+        { type: "session", event: { type: "result", session_id: "s1", total_cost_usd: 1.7969016 } },
+        { type: "session", event: { type: "result", session_id: "s1", total_cost_usd: 1.9977742 } },
+      ],
+      { startedAt: 0 },
+    );
+    expect(got.map((s) => s.text)).toEqual([
+      "Session turn ended: $1.80",
+      "Session turn ended: $0.20",
+    ]);
+  });
+
+  it("keeps a result repeating its session's total as a $0.00 step", () => {
+    const result = {
+      type: "session",
+      event: { type: "result", session_id: "s1", total_cost_usd: 17.703973 },
+    };
+    const got = steps([result, result, result], { startedAt: 0 });
+    expect(got.map((s) => s.text)).toEqual([
+      "Session turn ended: $17.70",
+      "Session turn ended: $0.00",
+      "Session turn ended: $0.00",
     ]);
   });
 
