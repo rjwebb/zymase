@@ -170,6 +170,23 @@ describe("the zymase ui server", () => {
     expect(foreign.status).toBe(403);
   });
 
+  it("serves a Host that allowHosts names exactly, with or without a port, and refuses others", async () => {
+    const jobs = createJobs({ runner: async () => 0 });
+    const gh = () => {
+      throw new Error("no gh in these tests");
+    };
+    const app = createApp({ repoRoot, jobs, port, gh, allowHosts: ["mac.tailnet.ts.net"] });
+    const status = async (/** @type {string} */ h) =>
+      (await app.request("/api/jobs", { headers: { host: h } })).status;
+    expect(await status("mac.tailnet.ts.net")).toBe(200);
+    expect(await status("mac.tailnet.ts.net:443")).toBe(200);
+    expect(await status("MAC.Tailnet.ts.net")).toBe(200);
+    expect(await status(`127.0.0.1:${port}`)).toBe(200);
+    expect(await status("other.tailnet.ts.net")).toBe(403);
+    expect(await status("evil.mac.tailnet.ts.net")).toBe(403);
+    expect(await status("mac.tailnet.ts.net.evil.example")).toBe(403);
+  });
+
   it("runs a job that asks questions, takes the answers and streams its events", async () => {
     /** @type {{ q: string, a: string }[][]} */
     const received = [];
