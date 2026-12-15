@@ -50,17 +50,7 @@ import { initialValues, jobOpts, workFields } from "./options.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
-import {
-  archiveTargetOf,
-  brainstormFields,
-  brainstormLabel,
-  brainstormOpts,
-  brainstormTarget,
-  bundles,
-  draftLabel,
-  findBundle,
-  imagesFromIssue,
-} from "./work.mjs";
+import { archiveTargetOf, bundles, draftLabel, findBundle, imagesFromIssue } from "./work.mjs";
 
 /**
  * The image types an upload takes (PNG, JPEG, GIF or WebP), as the server
@@ -408,41 +398,6 @@ function DraftForm({ bundleKey, again, dirty, ideaDirty, onStart, onCancel }) {
 }
 
 /**
- * Brainstorm's options (model, effort, budget: brainstormFields), under the
- * bundle. Its questions are asked in the answer drawer round after round
- * until "End and write the idea" there, after which the idea file is replaced
- * with the more detailed idea. While the idea has unsaved edits
- * (`ideaDirty`), its button says it saves them first ("Save and brainstorm").
- */
-function BrainstormForm({ ideaDirty, onStart, onCancel }) {
-  const fields = brainstormFields();
-  const [values, setValues] = useState(() => initialValues(fields));
-  return (
-    <form
-      className="inline-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onStart(brainstormOpts(values));
-      }}
-    >
-      <p className="muted small">
-        Brainstorm asks about the problem until you end it from the answer drawer, then replaces the
-        idea with a more detailed one.
-      </p>
-      <OptionFields fields={fields} values={values} setValues={setValues} />
-      <div className="buttons">
-        <button type="submit" className="primary">
-          {brainstormLabel({ ideaDirty })}
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/**
  * Revise's comment box and its options (ask, model, effort, budget), under
  * the packet it revises; it starts a `revise` job on the draft's key, its
  * file name without `.md` (reviseTarget).
@@ -577,12 +532,8 @@ function draftKeyOf(bundle) {
 
 /**
  * The bundle's own actions, above its packet; none for an archived bundle. At
- * `idea`: "Draft…" (a `draft` job on the idea's file or issue number),
- * "Brainstorm…" for a local idea file (brainstormTarget; BrainstormForm, a
- * `brainstorm` job on the file, whose questions are answered in the answer
- * drawer; when it ends the view reloads its sources, as for any job, and the
- * idea shows the text the brainstorm wrote) and, for
- * an issue with no draft here, "Check" and "Build…" on its number, so an issue
+ * `idea`: "Draft…" (a `draft` job on the idea's file or issue number) and,
+ * for an issue with no draft here, "Check" and "Build…" on its number, so an issue
  * written by hand from the Factory task template can be checked and built
  * without a draft. With a draft and an idea to draft from (a local idea or an
  * issue): Draft again's form once "Draft again…" is chosen from the view's "⋯"
@@ -592,7 +543,7 @@ function draftKeyOf(bundle) {
  * (the error shows in the view), and the job is in the Jobs list at once.
  *
  * `dirty` is whether the draft has unsaved edits, for Draft again's warning;
- * `ideaDirty` whether the idea has, which Draft, Draft again and Brainstorm save first with
+ * `ideaDirty` whether the idea has, which Draft and Draft again save first with
  * `saveIdea`, starting no job when that fails.
  */
 function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = false, saveIdea }) {
@@ -602,7 +553,6 @@ function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = fa
   const issueIdea = bundle.stage === "idea" && idea?.kind === "issue";
   const canDraft = bundle.stage === "idea" && Boolean(source);
   const canDraftAgain = bundle.parts.some((p) => p.file) && Boolean(source);
-  const ideaFile = brainstormTarget(bundle);
   if (!canDraft && !canDraftAgain && !issueIdea) return null;
   const toggle = (name) => setAction(action === name ? null : name);
   return (
@@ -616,15 +566,6 @@ function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = fa
               onClick={() => toggle("draft")}
             >
               Draft…
-            </button>
-          )}
-          {ideaFile && (
-            <button
-              type="button"
-              className={action === "brainstorm" ? "active" : ""}
-              onClick={() => toggle("brainstorm")}
-            >
-              Brainstorm…
             </button>
           )}
           {issueIdea && (
@@ -653,17 +594,6 @@ function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = fa
           onStart={async (opts) => {
             if (ideaDirty && saveIdea && !(await saveIdea())) return;
             const job = await start({ command: "draft", target: source, opts });
-            if (job) setAction(null);
-          }}
-          onCancel={() => setAction(null)}
-        />
-      )}
-      {action === "brainstorm" && ideaFile && (
-        <BrainstormForm
-          ideaDirty={ideaDirty}
-          onStart={async (opts) => {
-            if (ideaDirty && saveIdea && !(await saveIdea())) return;
-            const job = await start({ command: "brainstorm", target: ideaFile, opts });
             if (job) setAction(null);
           }}
           onCancel={() => setAction(null)}
@@ -2248,7 +2178,7 @@ function StageStrip({ stages }) {
  * - the stage strip (StageStrip);
  * - Unarchive with when it was archived (an archived bundle), or the archive
  *   confirm once chosen from "⋯", and the bundle's actions (BundleActions:
- *   Draft…, a local idea's Brainstorm…, an issue's Check and Build…, and
+ *   Draft…, an issue's Check and Build…, and
  *   Draft again's form once chosen from "⋯");
  * - its packet, when it has one (PartPanel, given the sibling drafts its
  *   Blocked by names that are not posted yet: draftBlockers);
@@ -2277,7 +2207,7 @@ function BundleBody({
   const { sources, error, setError, load, refresh } = data;
   // The bundle's draft, when it has unsaved edits, for Draft again's warning.
   const [dirtyParts, setDirtyParts] = useState(() => new Set());
-  // The bundle action open ("draft", "again", "brainstorm" or "build"), and whether the archive confirm is.
+  // The bundle action open ("draft", "again" or "build"), and whether the archive confirm is.
   const [action, setAction] = useState(null);
   const [archiving, setArchiving] = useState(false);
   const markDirty = useCallback(

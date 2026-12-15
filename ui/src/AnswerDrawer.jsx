@@ -48,10 +48,8 @@ function useItems(id) {
  * A waiting job's questions: a text box each. For draft and revise, a button
  * per choice the question offers (questionOptions) puts its label at the
  * start of the box and keeps any comment after it, so the box stays free
- * text, and an empty box keeps the draft's guess. For brainstorm
- * (questionsWording), the questions are open, an empty box skips one, and
- * "End and write the idea" sends the answers typed so far with `end: true`,
- * which is how a brainstorm is finished. Cmd-Enter or Ctrl-Enter sends.
+ * text, and an empty box keeps the draft's guess (questionsWording).
+ * Cmd-Enter or Ctrl-Enter sends.
  */
 function DrawerQuestions({ id, command, questions, onAnswered, setError }) {
   const [answers, setAnswers] = useState(() => questions.map(() => ""));
@@ -60,11 +58,11 @@ function DrawerQuestions({ id, command, questions, onAnswered, setError }) {
   const wording = questionsWording(command);
   useEffect(() => first.current?.focus({ preventScroll: true }), []);
   const set = (i, value) => setAnswers(answers.map((a, j) => (j === i ? value : a)));
-  const send = async (end) => {
+  const send = async () => {
     setBusy(true);
     setError("");
     try {
-      await postAnswers(id, end ? { answers, end: true } : { answers });
+      await postAnswers(id, { answers });
       onAnswered();
     } catch (err) {
       setError(err.message);
@@ -73,7 +71,7 @@ function DrawerQuestions({ id, command, questions, onAnswered, setError }) {
   };
   const submit = (e) => {
     e.preventDefault();
-    send(false);
+    send();
   };
   // Cmd-Enter or Ctrl-Enter sends the answers from any field, as on the job screen.
   const onKeyDown = (e) => {
@@ -122,11 +120,6 @@ function DrawerQuestions({ id, command, questions, onAnswered, setError }) {
       <button type="submit" className="primary drawer-send" disabled={busy}>
         Send answers and continue
       </button>
-      {wording.end && (
-        <button type="button" className="drawer-end" disabled={busy} onClick={() => send(true)}>
-          {wording.end}
-        </button>
-      )}
     </form>
   );
 }
@@ -151,8 +144,8 @@ function Step({ item }) {
  * the bundle, how long it has waited (`waitingSince`) and its cost so far. A
  * yes-or-no question has Yes and No (Confirm). "What Claude
  * has done so far", collapsed at first, lists the job's last RECENT prose and
- * tool steps. Send answers and continue, a brainstorm's End and write the
- * idea (DrawerQuestions), a confirm's Yes or No, and Stop job
+ * tool steps. Send answers and continue (DrawerQuestions), a confirm's Yes
+ * or No, and Stop job
  * (after a second click: "Stop it", or "Stop it (the worktree stays)" for a
  * build, / "Keep it running") post, then call `onChanged` (refreshing the job
  * list, so the card's amber border goes at once) and close; Later and Escape

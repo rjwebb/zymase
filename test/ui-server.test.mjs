@@ -245,48 +245,14 @@ describe("the zymase ui server", () => {
     for (const e of streamed) expect(typeof e.at).toBe("number");
   });
 
-  it("starts a brainstorm of an idea file, and ends its questions when the answers say end", async () => {
-    /** @type {any[]} */
-    const received = [];
-    const { jobs, request } = setup(async (_job, io) => {
-      received.push(await io.ask(["Who?", "When?"]));
-      return 0;
-    });
-    const started = await request("/api/jobs", {
+  it("refuses a brainstorm job", async () => {
+    const { request } = setup(async () => 0);
+    const res = await request("/api/jobs", {
       method: "POST",
-      body: { command: "brainstorm", target: ".factory/ideas/add-a-dark-mode.md" },
+      body: { command: "brainstorm", target: ".factory/ideas/x.md" },
     });
-    expect(started.status).toBe(201);
-    const job = await started.json();
-    expect(job).toMatchObject({
-      command: "brainstorm",
-      target: path.join(repoRoot, ".factory", "ideas", "add-a-dark-mode.md"),
-      ref: "add-a-dark-mode",
-      commandLine: "pnpm exec zymase brainstorm .factory/ideas/add-a-dark-mode.md",
-    });
-    // A draft of the idea it is about to overwrite waits for it.
-    const draft = await request("/api/jobs", {
-      method: "POST",
-      body: { command: "draft", target: ".factory/ideas/add-a-dark-mode.md" },
-    });
-    expect(draft.status).toBe(409);
-    await vi.waitFor(() => expect(jobs.get(job.id)?.state).toBe("waiting"));
-    const answered = await request(`/api/jobs/${job.id}/answers`, {
-      method: "POST",
-      body: { answers: ["me"], end: true },
-    });
-    expect(answered.status).toBe(200);
-    await vi.waitFor(() => expect(jobs.get(job.id)?.state).toBe("done"));
-    expect([...received[0]]).toEqual([
-      { q: "Who?", a: "me" },
-      { q: "When?", a: "" },
-    ]);
-    expect(received[0].ended).toBe(true);
-    const issue = await request("/api/jobs", {
-      method: "POST",
-      body: { command: "brainstorm", target: "12" },
-    });
-    expect(issue.status).toBe(400);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'unknown command "brainstorm"' });
   });
 
   it("refuses a second build of an issue while the first runs", async () => {
