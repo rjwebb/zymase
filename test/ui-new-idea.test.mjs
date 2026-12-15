@@ -11,7 +11,7 @@ describe("newIdeaCopy", () => {
     expect(button).toBe("Add and draft");
     expect(note).toContain("Drafting");
     expect(note).toContain("a few minutes");
-    expect(draftBudget()).toBe("2");
+    expect(draftBudget()).toBe("10");
     expect(note).toContain(`$${draftBudget()}`);
   });
 

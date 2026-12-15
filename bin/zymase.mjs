@@ -160,7 +160,7 @@ const effortOption = () =>
   ]);
 const budgetOption = () =>
   new Option("--budget <usd>", "the session's spending cap in USD, per round")
-    .default("2")
+    .default("10")
     .argParser(parseBudget);
 const askOption = () =>
   new Option("--no-ask", "print the questions instead of asking them at the terminal");

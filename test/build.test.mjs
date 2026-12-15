@@ -3,10 +3,17 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { build, localBundle, runCommand } from "../lib/build.mjs";
+import { build, localBundle, runCommand, TEST_RULE } from "../lib/build.mjs";
 import { issueTemplate } from "../lib/factory.mjs";
 import { TEMPLATE_PATH } from "../lib/init.mjs";
 import { queryLog } from "../lib/log.mjs";
+
+describe("the build session's test rule", () => {
+  it("forbids loosening a test, and says updating an expectation is not loosening", () => {
+    expect(TEST_RULE).toContain("Never loosen, skip or delete a test");
+    expect(TEST_RULE).toContain("is not loosening it");
+  });
+});
 
 describe("runCommand", () => {
   it("runs a command without blocking the event loop and resolves to its stdout", async () => {
