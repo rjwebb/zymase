@@ -5,8 +5,8 @@ import { FIELDS, initialValues, jobOpts, workFields } from "../ui/src/options.mj
 
 /** The options lib/ui-jobs.mjs accepts per command (its OPTIONS is not exported). */
 const ACCEPTED = {
-  draft: ["model", "effort", "budget", "force", "ask"],
-  revise: ["model", "effort", "budget", "ask"],
+  draft: ["model", "effort", "budget", "force", "ask", "post"],
+  revise: ["model", "effort", "budget", "ask", "post"],
   check: [],
   post: ["yes"],
   build: ["post", "force", "model", "effort", "budget", "repairs"],
@@ -120,16 +120,20 @@ describe("workFields", () => {
   it("starts with the server's defaults", () => {
     expect(initialValues(workFields("draft"))).toEqual({
       ask: true,
+      post: true,
       model: "",
       effort: "",
       budget: "2",
     });
     expect(initialValues(workFields("revise"))).toEqual({
       ask: true,
+      post: true,
       model: "",
       effort: "",
       budget: "2",
     });
+    expect(jobOpts("draft", initialValues(workFields("draft")), {}).post).toBe(true);
+    expect(jobOpts("revise", initialValues(workFields("revise")), {}).post).toBe(true);
     expect(initialValues(workFields("build", { run: true }))).toEqual({
       post: true,
       force: false,
