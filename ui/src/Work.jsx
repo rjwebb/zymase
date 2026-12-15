@@ -1730,9 +1730,10 @@ export function SourceErrors({ sources, error, setError }) {
 
 /**
  * The Bundles screen: a board (board.mjs) with a column per stage (Ideas,
- * Drafting, Ready to Review, Ready to Build, Building, Ready to Merge), a top row
+ * Drafting, Ready to Build, Building, Ready to Merge), a top row
  * of the ideas, drafts and one-part bundles, and a row per bundle of two or
- * more parts once one is posted; merged bundles are on the Merged screen
+ * more parts once one is posted; a draft not posted yet sits in Ready to
+ * Build with Post as its step, and Build once it has an issue; merged bundles are on the Merged screen
  * instead, linked from the header. Clicking a card, or a row's Open, opens its
  * bundle's view in a modal over the board (BundleModal), at `#/bundles/<id>`
  * (`openBundle`), so the modal has a link of its own and Back closes it; the open
@@ -2199,8 +2200,8 @@ function estimateText(command, estimate) {
  * branch; a part's post posts that part alone, so it has no "post every part
  * of a split without asking"), with Start and "Cancel, put it back". A
  * refused build says why and offers "Build #n instead" in place of Start.
- * A build with an Approve step (the plan's `queue`: a part in Ready to Build,
- * blocked or not) has Approve beside Start ("Approve, and build once #n is
+ * A build with an Approve step (the plan's `queue`: a part in Ready to Build
+ * with an issue, blocked or not) has Approve beside Start ("Approve, and build once #n is
  * merged" beside "Build #n instead" when refused), which puts the build, with
  * the options the form holds, on the build queue (POST /api/queue), calls
  * `onApproved` and closes; zymase starts it once nothing blocks or conflicts
@@ -2325,7 +2326,7 @@ function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
  * open from a drop on the board. A drop moves nothing: "Cancel, put it back"
  * leaves the card where it was, and a blocked part dropped on Building gets
  * the refusal and stays in Ready to Build. A Ready to Build part's build has
- * Approve too, which queues it (StepBody) and calls `onApproved`.
+ * Approve too (a draft there with no issue has Post instead, and no Approve), which queues it (StepBody) and calls `onApproved`.
  */
 function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
   const dialog = useRef(null);

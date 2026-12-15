@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The Bundles board: columns for the stages (Ideas, Drafting, Ready to
- * Review, Ready to Build, Building, Ready to Merge), a shared top row for the ideas and drafts not posted yet and the
+ * Build, Building, Ready to Merge), a shared top row for the ideas and drafts not posted yet and the
  * bundles of one part, and a row (a swimlane) for each bundle of two or more
  * parts once any of them is posted, with a card per part not merged yet.
  * Merged bundles are left off; the Merged view lists them. Built from
@@ -9,7 +9,9 @@
  * (the keys of GET /api/ideas's `issueTimes`: the server's copy of the open
  * issues), and the build queue (GET /api/queue). Pure, so it is tested
  * without a DOM. There are no stage chips: a
- * card's column is its stage.
+ * card's column is its stage. There is no Ready to Review column: a draft not
+ * posted yet sits in Ready to Build beside the posted parts, with Post as its
+ * step until it has an issue, then Build.
  */
 import { duration } from "./jobs.mjs";
 import { byUpdated, findBundle } from "./work.mjs";
@@ -18,7 +20,6 @@ import { byUpdated, findBundle } from "./work.mjs";
 export const COLUMNS = /** @type {const} */ ([
   "ideas",
   "drafting",
-  "review",
   "toBuild",
   "building",
   "toMerge",
@@ -28,7 +29,6 @@ export const COLUMNS = /** @type {const} */ ([
 export const COLUMN_TITLES = {
   ideas: "Ideas",
   drafting: "Drafting",
-  review: "Ready to Review",
   toBuild: "Ready to Build",
   building: "Building",
   toMerge: "Ready to Merge",
@@ -135,7 +135,8 @@ const building = (job, part) =>
  * (Ready to Merge) while its PR is open, whatever its run's state; building
  * once it has a run (its PR closed, or none known); toBuild (Ready to Build)
  * once it has an issue, else drafting while its bundle is being drafted or
- * revised (`drafting`), else review (Ready to Review).
+ * revised (`drafting`), else toBuild too, as a draft not posted yet (its
+ * step there is Post, not Build: nextAction).
  * @param {Part} part
  * @param {Job[]} [jobs]
  * @param {boolean} [drafting]
@@ -147,7 +148,7 @@ export function partColumn(part, jobs = [], drafting = false) {
   if (part.pr?.state === "OPEN") return "toMerge";
   if (part.run) return "building";
   if (part.issue != null) return "toBuild";
-  return drafting ? "drafting" : "review";
+  return drafting ? "drafting" : "toBuild";
 }
 
 /**
@@ -189,7 +190,7 @@ const bundleJobs = (list, bundle, jobs) =>
  * (every part's PR merged; on the Merged screen) are left off, row or card.
  * Rows are the bundles of two or more parts with any part posted, newest
  * first, with a card for each part not merged yet in its part's column, so a
- * part left unposted sits in Ready to Review (Drafting while its bundle is
+ * part left unposted sits in Ready to Build (Drafting while its bundle is
  * drafted or revised); the rest (not posted, or of one part) are cards in the
  * top row, newest first within each column ("newest" is byUpdated's order).
  * A draft or revise never moves a posted part. A draft or revise names a
@@ -246,14 +247,14 @@ export function board(list, jobs, openIssues, queue = []) {
     }
     const part = bundle.parts.length === 1 ? bundle.parts[0] : null;
     // Nothing posted: Drafting while being drafted, else Ideas with no draft
-    // yet, else Ready to Review.
+    // yet, else Ready to Build, as a draft to post.
     /** @type {Column | null} */
     const column = !anyPosted
       ? drafting
         ? "drafting"
         : bundle.stage === "idea"
           ? "ideas"
-          : "review"
+          : "toBuild"
       : partColumn(/** @type {Part} */ (part), jobs);
     if (!column) continue;
     const cardJobs = jobs.filter((j) => own.includes(j) || (part && namesPart(j, part)));
@@ -317,7 +318,7 @@ export function splitParts(card) {
 /**
  * Where a card is, for the side panel and the answer drawer: "idea", "idea · drafting" (an idea
  * whose draft job runs or waits), "draft" (a written draft of one part, in
- * Ready to Review or in Drafting while drafted again or revised),
+ * Ready to Build or in Drafting while drafted again or revised),
  * "draft · 2 parts" (a split with nothing posted, likewise), "part 3 of 4 ·
  * draft" or "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of
  * one part).
@@ -337,7 +338,8 @@ export function cardPlace(card) {
 
 /**
  * The card's next step, for the side panel's button: answer its waiting job;
- * else unqueue a part on the build queue (`queued`); else draft an idea, post a draft in Ready to Review, or build a part in
+ * else unqueue a part on the build queue (`queued`); else draft an idea, post a draft in Ready to Build (a card with no
+ * part, a split with nothing posted, or whose part has no issue), or build a posted part in
  * Ready to Build, or rebuild one whose run ended without a merged PR (in
  * Building) or one in Ready to Merge; none while a build runs, or while a card is in Drafting (its draft or revise runs).
  * Only a top-row card can show a waiting draft or revise's answer: a row's
@@ -355,7 +357,7 @@ export function nextAction(card) {
   if (card.queued) return { action: "unqueue", disabled: false };
   if (card.column === "ideas") return { action: "draft", disabled };
   if (card.column === "drafting") return null;
-  if (card.column === "review") return { action: "post", disabled };
+  if (card.column === "toBuild" && card.part?.issue == null) return { action: "post", disabled };
   if (card.column === "toBuild" || card.column === "toMerge") return { action: "build", disabled };
   if (card.column === "building") {
     const running = card.jobs.some((j) => j.command === "build" && j.state !== "done");
@@ -391,7 +393,8 @@ export const draftSource = (bundle) =>
  * The step a card dropped on `column` starts, for the board's drag and drop:
  * "draft" for an idea (with a source to draft from) dropped on Drafting,
  * "build" for a part in Ready to Build (with an issue) dropped on Building,
- * else null, and the card snaps back (a Ready to Review card included). A Building card dropped on Building is null too:
+ * else null, and the card snaps back (a draft in Ready to Build with no issue
+ * included: it must be posted before it can be built). A Building card dropped on Building is null too:
  * a rebuild is the bundle view's "Build again…" button's job. Nothing may be dropped on Ready
  * to Merge, and a Ready to Merge card dropped anywhere is null. Blocked parts still give
  * "build", so the drop opens the confirm dialog, which refuses.
@@ -483,7 +486,7 @@ const BUILD_DOES = [
 /**
  * A build of issue `issue`, refused while `blockedBy` names an open issue,
  * naming the first open issue its Blocked by names; with an Approve step
- * (`queue`) when `approvable` (its part is in Ready to Build, not queued).
+ * (`queue`) when `approvable` (its part is in Ready to Build with an issue, not queued).
  * @param {number} issue
  * @param {Part | null} part
  * @param {number[]} blockedBy
@@ -584,7 +587,7 @@ export function stepPlan(card, jobs) {
       card.part,
       card.blockedBy,
       jobs,
-      card.column === "toBuild" && !card.queued,
+      card.column === "toBuild" && card.part.issue != null && !card.queued,
     );
   return null;
 }
@@ -592,7 +595,7 @@ export function stepPlan(card, jobs) {
 /**
  * The plan for "Build #n instead": a build of issue `n`, through its card
  * when one is on the board (so a blocker blocked in turn is refused in turn,
- * and one in Ready to Build and not queued can be approved), else of `n` alone.
+ * and one in Ready to Build with an issue and not queued can be approved), else of `n` alone.
  * @param {number} n
  * @param {Card[]} cards the board's cards
  * @param {Job[]} jobs
@@ -605,6 +608,6 @@ export function blockerPlan(n, cards, jobs) {
     card?.part ?? null,
     card?.blockedBy ?? [],
     jobs,
-    card?.column === "toBuild" && !card.queued,
+    card?.column === "toBuild" && card.part?.issue != null && !card.queued,
   );
 }
