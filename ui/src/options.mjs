@@ -60,7 +60,10 @@ const effortField = {
 /**
  * Each command's fields, with the CLI's defaults. Draft's and revise's "ask
  * the questions here" off sends `--no-ask`: the questions are printed instead,
- * as at the terminal.
+ * as at the terminal. Draft's and revise's "post" is on by default, unlike
+ * the CLI's --post: every draft and revise the board starts posts its draft
+ * when it is done (`--post`), so a drafted packet lands in Ready to Build and
+ * its issue shows the latest revision.
  * @type {Record<Command, Field[]>}
  */
 export const FIELDS = {
@@ -70,12 +73,25 @@ export const FIELDS = {
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
+    {
+      name: "post",
+      label:
+        "post: open an issue labelled factory from the draft (every part of a split) when it is done",
+      kind: "bool",
+      value: true,
+    },
   ],
   revise: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
+    {
+      name: "post",
+      label: "post: update the draft's issues on GitHub (or open them) when it is done",
+      kind: "bool",
+      value: true,
+    },
   ],
   check: [],
   post: [

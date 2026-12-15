@@ -5,8 +5,8 @@ import { FIELDS, initialValues, jobOpts, workFields } from "../ui/src/options.mj
 
 /** The options lib/ui-jobs.mjs accepts per command (its OPTIONS is not exported). */
 const ACCEPTED = {
-  draft: ["model", "effort", "budget", "force", "ask"],
-  revise: ["model", "effort", "budget", "ask"],
+  draft: ["model", "effort", "budget", "force", "ask", "post"],
+  revise: ["model", "effort", "budget", "ask", "post"],
   check: [],
   post: ["yes"],
   build: ["post", "force", "model", "effort", "budget", "repairs"],
@@ -123,13 +123,17 @@ describe("workFields", () => {
       model: "",
       effort: "",
       budget: "2",
+      post: true,
     });
     expect(initialValues(workFields("revise"))).toEqual({
       ask: true,
       model: "",
       effort: "",
       budget: "2",
+      post: true,
     });
+    expect(jobOpts("draft", initialValues(workFields("draft")), {}).post).toBe(true);
+    expect(jobOpts("revise", initialValues(workFields("revise")), {}).post).toBe(true);
     expect(initialValues(workFields("build", { run: true }))).toEqual({
       post: true,
       force: false,
@@ -146,12 +150,14 @@ describe("jobOpts", () => {
     expect(jobOpts("revise", { ask: true, model: "", budget: "2" })).toEqual({
       ask: true,
       budget: "2",
+      post: true,
     });
     expect(jobOpts("revise", { ask: true, model: "  ", budget: "2" })).not.toHaveProperty("model");
     expect(jobOpts("revise", { ask: false, model: "opus", budget: "3" })).toEqual({
       ask: false,
       model: "opus",
       budget: "3",
+      post: true,
     });
   });
 
