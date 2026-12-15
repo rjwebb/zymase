@@ -149,7 +149,8 @@ describe("importPast", () => {
 
     const draft = bySource("draft:.factory/packets/slow.md:created");
     expect(draft).toMatchObject({ action: "draft-finished", bundle: A, issue: 12 });
-    expect(draft?.details).toMatchObject({ part: 1, approximate: true });
+    expect(draft?.details).toMatchObject({ approximate: true });
+    expect(draft?.details).not.toHaveProperty("part");
     expect(String(draft?.time) <= "2030-01-10T00:00:00.000Z").toBe(true);
     expect(
       bySource("draft:.factory/packets/slow.md:modified:2030-01-10T00:00:00.000Z"),

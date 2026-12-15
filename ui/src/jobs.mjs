@@ -82,23 +82,20 @@ export const startedLabel = (job) => `started ${new Date(job.startedAt).toLocale
 export const jobVerb = (command) => command.charAt(0).toUpperCase() + command.slice(1);
 
 /**
- * How a job's part is named: "part 3" in a bundle of two or more parts, else
- * its issue ("#12"); null when there is no part, or a lone part has no issue.
- * @param {import("./work.mjs").Bundle} bundle
- * @param {import("./work.mjs").Part | undefined} part
+ * How a job's packet is named: its issue ("#12"); null when there is none, or
+ * it has no issue.
+ * @param {import("./work.mjs").Part | null | undefined} part
  */
-export function partName(bundle, part) {
-  if (!part) return null;
-  if (bundle.parts.length >= 2) return `part ${part.part}`;
-  return part.issue != null ? `#${part.issue}` : null;
+export function partName(part) {
+  return part?.issue != null ? `#${part.issue}` : null;
 }
 
 /**
- * The job view's heading: "Check part 4", "Build #12", "Draft <bundle title>",
- * or, with no bundle found, the verb and the target's file name or issue.
- * Brainstorm, draft and revise name the whole bundle (namesBundle() in
- * board.mjs); the others the part they name
- * (namesPart() in board.mjs), when one does.
+ * The job view's heading: "Check #12", "Build #12", "Draft <bundle title>",
+ * or, with no bundle found (or a packet with no issue), the verb and the
+ * target's file name or issue. Brainstorm, draft and revise name the whole
+ * bundle (namesBundle() in board.mjs); a check, post or build names its
+ * bundle's packet's issue (namesPart() in board.mjs), when it has one.
  * @param {Pick<Job, "command" | "target">} job
  * @param {import("./work.mjs").Bundle} [bundle]
  * @param {import("./work.mjs").Part} [part]
@@ -107,7 +104,7 @@ export function jobName(job, bundle, part) {
   const verb = jobVerb(job.command);
   if (bundle) {
     if (namesBundle(job)) return `${verb} ${bundleTitle(bundle)}`;
-    const name = partName(bundle, part);
+    const name = partName(part);
     if (name) return `${verb} ${name}`;
   }
   const t = job.target;

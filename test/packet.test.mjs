@@ -28,7 +28,8 @@ import {
   DRAFT_SCHEMA,
   draftBundle,
   draftKey,
-  firstPartPath,
+  draftRefProblems,
+  draftRefs,
   ideaStage,
   imagesDirFor,
   lastSessionId,
@@ -38,13 +39,10 @@ import {
   localImagesAllowed,
   packetSessionSettings,
   packetSessionTools,
-  partPath,
-  partRefProblems,
-  partRefs,
   readDraft,
   removeLocalImage,
   renderDraft,
-  resolveParts,
+  resolveDrafts,
   sessionLogStamp,
   sessionTotal,
   withBundle,
@@ -111,18 +109,16 @@ describe("a draft's bundle ID", () => {
   const id = "0b9f3c2e-5a1d-4e8f-9c7b-2d4a6e8f0a1b";
 
   it("round-trips, first in the marker", () => {
-    const text = renderDraft({ title: "t", sections: good, bundle: id, issue: 4, part: 2, of: 3 });
-    expect(text.split("\n")[0]).toBe(`<!-- factory-packet bundle=${id} issue=4 part=2 of=3 -->`);
-    expect(readDraft(text)).toMatchObject({ bundle: id, issue: 4, part: 2, of: 3, title: "t" });
+    const text = renderDraft({ title: "t", sections: good, bundle: id, issue: 4 });
+    expect(text.split("\n")[0]).toBe(`<!-- factory-packet bundle=${id} issue=4 -->`);
+    expect(readDraft(text)).toMatchObject({ bundle: id, issue: 4, title: "t" });
     expect(readDraft(renderDraft({ title: "t", sections: good, bundle: id })).bundle).toBe(id);
   });
 
   it("is kept by withIssue, and given by it when passed", () => {
-    const text = renderDraft({ title: "t", sections: good, bundle: id, part: 2, of: 3 });
+    const text = renderDraft({ title: "t", sections: good, bundle: id });
     const posted = withIssue(text, 302);
-    expect(posted.split("\n")[0]).toBe(
-      `<!-- factory-packet bundle=${id} issue=302 part=2 of=3 -->`,
-    );
+    expect(posted.split("\n")[0]).toBe(`<!-- factory-packet bundle=${id} issue=302 -->`);
     expect(readDraft(posted)).toMatchObject({ bundle: id, issue: 302 });
     const old = renderDraft({ title: "t", sections: good });
     expect(readDraft(withIssue(old, 7, id))).toMatchObject({ bundle: id, issue: 7 });
@@ -159,10 +155,8 @@ describe("a draft's bundle ID", () => {
   });
 
   it("is written into a draft without one by withBundle, and kept in one that has one", () => {
-    const old = renderDraft({ title: "t", sections: good, issue: 8, part: 2, of: 2 });
-    expect(withBundle(old, id).split("\n")[0]).toBe(
-      `<!-- factory-packet bundle=${id} issue=8 part=2 of=2 -->`,
-    );
+    const old = renderDraft({ title: "t", sections: good, issue: 8 });
+    expect(withBundle(old, id).split("\n")[0]).toBe(`<!-- factory-packet bundle=${id} issue=8 -->`);
     const other = "11111111-2222-4333-8444-555555555555";
     expect(readDraft(withBundle(withBundle(old, id), other)).bundle).toBe(id);
   });
@@ -205,79 +199,50 @@ describe("the posted issue's footer", () => {
   });
 });
 
-describe("a split draft", () => {
-  it("round-trips its part and the number of parts, with or without an issue", () => {
-    const first = renderDraft({ title: "One", sections: good, issue: 218, part: 1, of: 3 });
-    expect(first.split("\n")[0]).toBe("<!-- factory-packet issue=218 part=1 of=3 -->");
-    expect(readDraft(first)).toMatchObject({ issue: 218, part: 1, of: 3, title: "One" });
-    const third = renderDraft({ title: "Three", sections: good, part: 3, of: 3 });
-    expect(third.split("\n")[0]).toBe("<!-- factory-packet part=3 of=3 -->");
-    expect(readDraft(third)).toMatchObject({ issue: null, part: 3, of: 3, title: "Three" });
-    expect(
-      readDraft("<!-- factory-packet issue=293 part=2 of=3 -->\n# T\n\n## What happens\n\nx\n"),
-    ).toMatchObject({ issue: 293, part: 2, of: 3, title: "T" });
-  });
-
-  it("reads a draft that is not split as part 1 of 1, and writes it as before", () => {
-    expect(readDraft(renderDraft({ title: "t", sections: good, issue: 5 }))).toMatchObject({
-      issue: 5,
-      part: 1,
-      of: 1,
-    });
-    expect(renderDraft({ title: "t", sections: good, part: 1, of: 1 })).toBe(
-      renderDraft({ title: "t", sections: good }),
+describe("drafts that name each other", () => {
+  it("reads a marker from an old split, with part= and of=, as one draft", () => {
+    const draft = readDraft(
+      "<!-- factory-packet issue=293 part=2 of=3 -->\n# T\n\n## What happens\n\nx\n",
     );
+    expect(draft).toMatchObject({ issue: 293, title: "T" });
+    expect(draft).not.toHaveProperty("part");
+    expect(draft).not.toHaveProperty("of");
     expect(renderDraft({ title: "t", sections: good })).toMatch(/^<!-- factory-packet -->\n/);
   });
 
-  it("names part n's file after part 1's, and finds part 1's from it", () => {
-    expect(partPath(".factory/packets/218.md", 1)).toBe(".factory/packets/218.md");
-    expect(partPath(".factory/packets/218.md", 2)).toBe(".factory/packets/218-2.md");
-    expect(partPath(".factory/packets/dead-links.md", 3)).toBe(".factory/packets/dead-links-3.md");
-    expect(firstPartPath(".factory/packets/218-3.md", 3)).toBe(".factory/packets/218.md");
-    expect(firstPartPath(".factory/packets/218.md", 1)).toBe(".factory/packets/218.md");
+  it("lists the drafts a text names as #draft-<key>, in order, each once", () => {
+    const text =
+      "## Blocked by\n\n- #draft-slow-pages\n- #99\n- #draft-two, and #draft-slow-pages again.\n";
+    expect(draftRefs(text)).toEqual(["slow-pages", "two"]);
+    expect(draftRefs("#part-1, #Draft-x and #draft-Upper\n")).toEqual([]);
   });
 
-  it("replaces #part-n with the part's issue and leaves other references alone", () => {
-    const text = "## Blocked by\n\n- #part-1\n- #99\n- #part-2, and #part-1 again\n";
-    expect(partRefs(text)).toEqual([1, 2]);
-    expect(resolveParts(text, new Map([[1, 301]]))).toBe(
-      "## Blocked by\n\n- #301\n- #99\n- #part-2, and #301 again\n",
+  it("replaces #draft-<key> with the draft's issue and leaves other references alone", () => {
+    const text =
+      "## Blocked by\n\n- #draft-slow-pages\n- #99\n- #draft-two, and #draft-slow-pages\n";
+    expect(resolveDrafts(text, new Map([["slow-pages", 301]]))).toBe(
+      "## Blocked by\n\n- #301\n- #99\n- #draft-two, and #301\n",
+    );
+    expect(resolveDrafts(text, new Map())).toBe(text);
+  });
+
+  it("names each #draft-<key> with no draft, and each #part-<n> left in the body", () => {
+    const body = "## Blocked by\n\n- #draft-here\n- #draft-gone\n- #part-2, #part-2\n";
+    expect(draftRefProblems({ file: "p.md", body }, (key) => key === "here")).toEqual([
+      "p.md names #draft-gone, but there is no draft .factory/packets/gone.md",
+      "p.md names #part-2, which is not a draft",
+    ]);
+    expect(draftRefProblems({ file: "p.md", body: "#draft-here and #99\n" }, () => true)).toEqual(
+      [],
     );
   });
 
-  it("allows a later part outside Blocked by, but not as a blocker or outside the split", () => {
-    const part = (n, body, blockedBy = "") => ({
-      file: `p${n}.md`,
-      part: n,
-      of: 2,
-      body,
-      packet: { "Blocked by": blockedBy },
-    });
-    expect(partRefProblems(part(1, "#part-2 renames the bucket later.\n"))).toEqual([]);
-    expect(partRefProblems(part(2, "## Blocked by\n\n#part-1\n", "#part-1"))).toEqual([]);
-    expect(partRefProblems(part(1, "## Blocked by\n\n#part-2\n", "#part-2"))).toEqual([
-      "p1.md is blocked by #part-2, which is not an earlier part of its split (blockers come first)",
-    ]);
-    expect(partRefProblems(part(2, "## Blocked by\n\n#part-2\n", "#part-2"))).toHaveLength(1);
-    expect(partRefProblems(part(1, "See #part-3.\n"))).toEqual([
-      "p1.md names #part-3, but its split has 2 parts",
-    ]);
-  });
-
-  it("writes a posted issue into a split part's marker, keeping its part and text", () => {
-    const text = renderDraft({ title: "Two", sections: good, part: 2, of: 3 });
-    const posted = withIssue(text, 302);
-    expect(posted.split("\n")[0]).toBe("<!-- factory-packet issue=302 part=2 of=3 -->");
-    expect(readDraft(posted)).toMatchObject({ issue: 302, part: 2, of: 3, title: "Two" });
-    expect(posted.split("\n").slice(1)).toEqual(text.split("\n").slice(1));
-  });
-
-  it("writes a posted issue into an unsplit draft's marker, or adds one", () => {
+  it("writes a posted issue into a draft's marker, or adds one", () => {
     const text = renderDraft({ title: "New", sections: good });
     const posted = withIssue(text, 7);
     expect(posted.split("\n")[0]).toBe("<!-- factory-packet issue=7 -->");
-    expect(readDraft(posted)).toMatchObject({ issue: 7, part: 1, of: 1 });
+    expect(readDraft(posted)).toMatchObject({ issue: 7, title: "New" });
+    expect(posted.split("\n").slice(1)).toEqual(text.split("\n").slice(1));
     expect(readDraft(withIssue("# Hand title\n\n## What happens\n\nx\n", 9)).issue).toBe(9);
   });
 });
@@ -359,11 +324,11 @@ describe("lint", () => {
 });
 
 describe("draft schema", () => {
-  it("answers with a list of packets, a split reason and the shared questions", () => {
-    expect(DRAFT_SCHEMA.required).toEqual(["packets", "split_reason", "questions"]);
+  it("answers with a list of packets and the shared questions", () => {
+    expect(DRAFT_SCHEMA.required).toEqual(["packets", "questions"]);
     expect(DRAFT_SCHEMA.properties.packets.type).toBe("array");
     expect(DRAFT_SCHEMA.properties.packets.minItems).toBe(1);
-    expect(DRAFT_SCHEMA.properties.split_reason.type).toBe("string");
+    expect(DRAFT_SCHEMA.properties).not.toHaveProperty("split_reason");
     expect(DRAFT_SCHEMA.properties.questions.type).toBe("array");
     expect(DRAFT_SCHEMA.properties.packets.items.required).toEqual([
       "title",
@@ -612,7 +577,7 @@ describe("packet's arguments", () => {
     expect(r.stdout).toContain(`Usage: zymase ${sub}`);
     if (sub === "draft")
       for (const o of ["--budget", "--force", "--no-ask"]) expect(r.stdout).toContain(o);
-    if (sub === "draft" || sub === "post") expect(r.stdout).toMatch(/split/);
+    if (sub === "draft" || sub === "post") expect(r.stdout).toContain("#draft-<key>");
     if (sub === "post") expect(r.stdout).toContain("--yes");
   });
 
@@ -622,11 +587,19 @@ describe("packet's arguments", () => {
     ["idea", ["--force", "zymase-bundle", "packageManager"]],
     [
       "draft",
-      ["--no-ask", "--budget", "--effort", "--post", "#part-<n>", "packageManager", "origin/main"],
+      [
+        "--no-ask",
+        "--budget",
+        "--effort",
+        "--post",
+        "#draft-<key>",
+        "packageManager",
+        "origin/main",
+      ],
     ],
     ["revise", ["--no-ask", "--budget", "--post", "images", "packageManager"]],
     ["check", ["Exit status", "ISSUE_TEMPLATE"]],
-    ["post", ["--parts", "--yes", "Drafted with zymase", "Exit status"]],
+    ["post", ["--yes", "Drafted with zymase", "Exit status"]],
     ["build", ["--model", "--effort", "--force-with-lease", "lib/build.mjs"]],
     ["archive", ["closed #<n> (not planned)", "Exit status"]],
     ["unarchive", ["unarchived bundle <id>"]],
@@ -639,10 +612,10 @@ describe("packet's arguments", () => {
     for (const w of words) expect(r.stdout).toContain(w);
   });
 
-  it("mentions split drafts and --yes in the overview", () => {
+  it("mentions several packets, each its own draft and bundle, in the overview", () => {
     const r = cli("--help");
-    expect(r.stdout).toMatch(/split/);
-    expect(r.stdout).toContain("--yes");
+    expect(r.stdout).toContain("each its own draft and bundle");
+    expect(r.stdout).toContain("#draft-<key>");
   });
 
   it.each([
@@ -658,6 +631,7 @@ describe("packet's arguments", () => {
     [["check"]],
     [["check", "a.md", "b.md"]],
     [["post"]],
+    [["post", "a.md", "--parts", "1"]],
   ])("rejects %j with exit 2 and a message on stderr", (args) => {
     const r = cli(...args);
     expect(r.status).toBe(2);
@@ -699,10 +673,6 @@ describe("packet's arguments", () => {
     mkdirSync(packets, { recursive: true });
     writeFileSync(path.join(dir, "pnpm-lock.yaml"), "");
     writeFileSync(path.join(packets, "x.md"), renderDraft({ title: "X", sections: good }));
-    writeFileSync(
-      path.join(packets, "y-2.md"),
-      renderDraft({ title: "Y two", sections: good, part: 2, of: 2 }),
-    );
     /** Runs the CLI in the temporary repository. */
     const run = (...args) =>
       spawnSync(process.execPath, [script, ...args], {
@@ -740,88 +710,10 @@ describe("packet's arguments", () => {
         expect(r.stderr).toContain(target);
       }
     });
-
-    it("sends a later part to its first part's key", () => {
-      const r = run("revise", ".factory/packets/y-2.md", "a comment");
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain("zymase revise y ");
-    });
   });
 
-  describe("post on a split draft", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "packet-split-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
-    /** Writes a split draft of two parts under `key`, the second blocked by the first. */
-    const split = (key, second = {}) => {
-      const first = path.join(dir, `${key}.md`);
-      writeFileSync(first, renderDraft({ title: "One", sections: good, issue: 9, part: 1, of: 2 }));
-      writeFileSync(
-        partPath(first, 2),
-        renderDraft({
-          title: "Two",
-          sections: { ...good, "Blocked by": "#part-1", ...second },
-          part: 2,
-          of: 2,
-        }),
-      );
-      return first;
-    };
-
-    it("posts nothing without --yes when there is no terminal", () => {
-      const first = split("whole");
-      const r = cli("post", partPath(first, 2));
-      expect(r.status).toBe(1);
-      expect(r.stdout).toContain("update #9: One");
-      expect(r.stdout).toContain("open a new issue: Two");
-      expect(r.stderr).toContain("--yes");
-    });
-
-    it("lists a split whose first part names the second outside Blocked by", () => {
-      const first = split("forward");
-      writeFileSync(
-        first,
-        renderDraft({
-          title: "One",
-          sections: { ...good, "Non-goals": "The rename, which #part-2 does." },
-          issue: 9,
-          part: 1,
-          of: 2,
-        }),
-      );
-      const r = cli("post", first);
-      expect(r.stderr).not.toContain("#part-2");
-      expect(r.stdout).toContain("open a new issue: Two");
-    });
-
-    it("posts no part, even with --yes, when a part is blocked by a later one", () => {
-      const first = split("backwards");
-      writeFileSync(
-        first,
-        renderDraft({
-          title: "One",
-          sections: { ...good, "Blocked by": "#part-2" },
-          issue: 9,
-          part: 1,
-          of: 2,
-        }),
-      );
-      const r = cli("post", first, "--yes");
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain("is blocked by #part-2");
-      expect(r.stdout).not.toContain("open a new issue");
-    });
-
-    it("posts no part, even with --yes, when one part has an empty required section", () => {
-      const first = split("holed", { Scope: "" });
-      const r = cli("post", first, "--yes");
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`${partPath(first, 2)}: "Scope" empty`);
-      expect(r.stdout).not.toContain("open a new issue");
-    });
-  });
-
-  describe("post --parts on a split draft", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "packet-parts-"));
+  describe("post", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "packet-post-"));
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
     const root = path.join(dir, "repo");
     const bin = path.join(dir, "bin");
@@ -862,47 +754,75 @@ describe("packet's arguments", () => {
     };
     const ghCalls = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
     const issueOf = (file) => readDraft(readFileSync(file, "utf8")).issue;
-    /** Writes a split draft of two unposted parts under `key`, the second blocked by the first. */
-    const split = (key, first = {}) => {
+    /** Writes two unposted drafts, `<key>.md` and `<key>-2.md`, the second blocked by the first. */
+    const siblings = (key) => {
       const file = path.join(packets, `${key}.md`);
+      const second = path.join(packets, `${key}-2.md`);
+      writeFileSync(file, renderDraft({ title: "One", sections: good }));
       writeFileSync(
-        file,
-        renderDraft({ title: "One", sections: { ...good, ...first }, part: 1, of: 2 }),
+        second,
+        renderDraft({ title: "Two", sections: { ...good, "Blocked by": `#draft-${key}` } }),
       );
-      writeFileSync(
-        partPath(file, 2),
-        renderDraft({
-          title: "Two",
-          sections: { ...good, "Blocked by": "#part-1" },
-          part: 2,
-          of: 2,
-        }),
-      );
-      return file;
+      return { file, second };
     };
 
-    it("posts only part 2, warning that its blocker stays a draft", () => {
-      const first = split("chosen");
-      const r = run("post", first, "--parts", "2", "--yes");
+    it("posts a draft blocked by one not posted yet, keeping the placeholder, and fills it in later", () => {
+      const { file, second } = siblings("chosen");
+      const r = run("post", second);
       expect(r.status, r.stderr).toBe(0);
       expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(1);
-      expect(r.stdout).toContain("! part 2 is blocked by part 1, which stays a draft");
-      expect(issueOf(first)).toBe(null);
-      const second = issueOf(partPath(first, 2));
-      expect(second).toBeGreaterThan(100);
-      expect(readFileSync(path.join(packets, "chosen-2.body.md"), "utf8")).toContain("#part-1");
+      expect(r.stdout).toContain(
+        `! ${second} is blocked by chosen, which is not posted yet; #draft-chosen stays in its issue until it is`,
+      );
+      expect(issueOf(file)).toBe(null);
+      const two = issueOf(second);
+      expect(two).toBeGreaterThan(100);
+      expect(readFileSync(path.join(packets, "chosen-2.body.md"), "utf8")).toContain(
+        "#draft-chosen",
+      );
 
-      // Posting part 1 later fills in part 2's #part-1 by editing part 2's issue.
-      const later = run("post", first, "--parts", "1", "--yes");
+      // Posting chosen.md later fills in chosen-2's #draft-chosen by editing chosen-2's issue.
+      const later = run("post", file);
       expect(later.status, later.stderr).toBe(0);
-      const one = issueOf(first);
+      const one = issueOf(file);
       expect(one).toBeGreaterThan(100);
+      expect(one).not.toBe(two);
       const made = ghCalls();
       expect(made.filter((c) => c.startsWith("issue create"))).toHaveLength(1);
-      expect(made.filter((c) => c.startsWith(`issue edit ${second} `))).toHaveLength(1);
+      expect(made.filter((c) => c.startsWith(`issue edit ${two} `))).toHaveLength(1);
+      expect(later.stdout).toContain(
+        `filled in #draft-chosen in https://github.com/o/r/issues/${two}`,
+      );
       const body = readFileSync(path.join(packets, "chosen-2.body.md"), "utf8");
       expect(body).toContain(`#${one}`);
-      expect(body).not.toContain("#part-1");
+      expect(body).not.toContain("#draft-chosen");
+      expect(issueOf(second)).toBe(two);
+    });
+
+    it("check and post refuse a #draft-<key> naming no draft, and a #part-<n> left in the body", () => {
+      const file = path.join(".factory", "packets", "dangling.md");
+      writeFileSync(
+        path.join(root, file),
+        renderDraft({ title: "Dangling", sections: { ...good, "Blocked by": "#draft-nothing" } }),
+      );
+      const checked = run("check", file);
+      expect(checked.status).toBe(1);
+      expect(checked.stdout).toContain(
+        `✗ ${file} names #draft-nothing, but there is no draft .factory/packets/nothing.md`,
+      );
+      const posted = run("post", file);
+      expect(posted.status).toBe(1);
+      expect(posted.stderr).toContain(`${file} names #draft-nothing`);
+      expect(ghCalls()).toEqual([]);
+
+      writeFileSync(
+        path.join(root, file),
+        renderDraft({ title: "Dangling", sections: { ...good, "Blocked by": "#part-1" } }),
+      );
+      const old = run("check", file);
+      expect(old.status).toBe(1);
+      expect(old.stdout).toContain(`✗ ${file} names #part-1, which is not a draft`);
+      expect(issueOf(path.join(root, file))).toBe(null);
     });
 
     it("exits 1 when it cannot read a new issue's number, leaving the draft with no issue", () => {
@@ -918,33 +838,6 @@ describe("packet's arguments", () => {
       } finally {
         rmSync(path.join(dir, "garble"));
       }
-    });
-
-    it("posts part 2 even when part 1 has an empty required section", () => {
-      const first = split("holey", { Scope: "" });
-      const r = run("post", first, "--parts", "2", "--yes");
-      expect(r.status, r.stderr).toBe(0);
-      expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(1);
-      expect(issueOf(first)).toBe(null);
-    });
-
-    it.each([["3"], ["0"], ["1,3"]])("posts nothing and exits 1 for --parts %s", (parts) => {
-      const first = split(`bad-${parts.replace(",", "-")}`);
-      const r = run("post", first, "--parts", parts, "--yes");
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain("--parts");
-      expect(ghCalls()).toEqual([]);
-      expect(issueOf(first)).toBe(null);
-      expect(issueOf(partPath(first, 2))).toBe(null);
-    });
-
-    it("posts nothing and exits 1 for --parts on a draft that is not split", () => {
-      const file = path.join(packets, "whole.md");
-      writeFileSync(file, renderDraft({ title: "Whole", sections: good }));
-      const r = run("post", file, "--parts", "1", "--yes");
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain("not split");
-      expect(ghCalls()).toEqual([]);
     });
   });
 
@@ -981,7 +874,6 @@ describe("packet's arguments", () => {
               { title: "One", sections: good, reproduced: "fails" },
               { title: "Two", sections: good, reproduced: "fails" },
             ],
-            split_reason: "two changes",
             questions: [],
           },
         })}\n`,
@@ -1058,8 +950,19 @@ describe("packet's arguments", () => {
       ].join("\n"),
       { mode: 0o755 },
     );
-    /** Makes the stand-in claude answer with a split of two parts, the first's sections `first`. */
-    const answer = (first = {}) =>
+    /**
+     * Makes the stand-in claude answer with `packets`: by default two, the first's sections
+     * `first` and the second blocked by the first as #part-1.
+     * @param {Record<string, string>} [first]
+     * @param {{ title: string, sections: Record<string, string> }[]} [packets]
+     */
+    const answer = (
+      first = {},
+      packets = [
+        { title: "One", sections: { ...good, ...first } },
+        { title: "Two", sections: { ...good, "Blocked by": "#part-1" } },
+      ],
+    ) =>
       writeFileSync(
         path.join(dir, "answer.jsonl"),
         `${JSON.stringify({
@@ -1069,11 +972,7 @@ describe("packet's arguments", () => {
           total_cost_usd: 0.5,
           duration_ms: 1000,
           structured_output: {
-            packets: [
-              { title: "One", sections: { ...good, ...first }, reproduced: "fails" },
-              { title: "Two", sections: good, reproduced: "fails" },
-            ],
-            split_reason: "two changes",
+            packets: packets.map((p) => ({ ...p, reproduced: "fails" })),
             questions: [],
           },
         })}\n`,
@@ -1090,37 +989,70 @@ describe("packet's arguments", () => {
     const ghCalls = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
     const issueOf = (file) => readDraft(readFileSync(file, "utf8")).issue;
 
-    it("posts every part of a draft, then a revise updates their issues", () => {
+    it("drafts two packets as <key>.md and <key>-2.md, each its own bundle, the second naming the first as #draft-<key>", () => {
+      answer();
+      const drafted = run("draft", "two things", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(drafted.stdout).toContain("the session drafted 2 packets, each its own bundle");
+      expect(drafted.stdout).toContain("two-things-2.md\n  Two");
+      expect(ghCalls()).toEqual([]);
+      const firstText = readFileSync(path.join(packets, "two-things.md"), "utf8");
+      const secondText = readFileSync(path.join(packets, "two-things-2.md"), "utf8");
+      for (const text of [firstText, secondText]) {
+        expect(text.split("\n")[0]).not.toContain("part=");
+        expect(text.split("\n")[0]).not.toContain("of=");
+      }
+      const first = readDraft(firstText);
+      const second = readDraft(secondText);
+      expect(first.bundle).toBeTruthy();
+      expect(second.bundle).toBeTruthy();
+      expect(second.bundle).not.toBe(first.bundle);
+      expect(readBundle(root, String(second.bundle))).toBeTruthy();
+      expect(second.packet["Blocked by"]).toBe("#draft-two-things");
+      expect(secondText).not.toContain("#part-");
+    });
+
+    it("posts each draft as its own issue, the second naming the first's, then a revise of the first updates only its issue", () => {
       answer();
       const drafted = run("draft", "slow pages", "--no-ask", "--post");
       expect(drafted.status, drafted.stderr).toBe(0);
       expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(2);
       const first = path.join(packets, "slow-pages.md");
+      const second = path.join(packets, "slow-pages-2.md");
       const one = issueOf(first);
-      const two = issueOf(partPath(first, 2));
+      const two = issueOf(second);
       expect(one).toBeGreaterThan(100);
       expect(two).toBeGreaterThan(100);
       expect(one).not.toBe(two);
+      const body = readFileSync(path.join(packets, "slow-pages-2.body.md"), "utf8");
+      expect(body).toContain(`#${one}`);
+      expect(body).not.toContain("#draft-");
+      expect(body).not.toContain("#part-");
 
+      answer({}, [{ title: "One", sections: good }]);
       const revised = run("revise", "slow-pages", "shorter", "--no-ask", "--post");
       expect(revised.status, revised.stderr).toBe(0);
       const made = ghCalls();
       expect(made.filter((c) => c.startsWith("issue create"))).toEqual([]);
       expect(made.filter((c) => c.startsWith(`issue edit ${one} `)).length).toBeGreaterThan(0);
-      expect(made.filter((c) => c.startsWith(`issue edit ${two} `)).length).toBeGreaterThan(0);
+      expect(made.filter((c) => c.startsWith(`issue edit ${two} `))).toEqual([]);
       expect(issueOf(first)).toBe(one);
-      expect(issueOf(partPath(first, 2))).toBe(two);
+      expect(issueOf(second)).toBe(two);
     });
 
-    it("posts nothing and exits 1 when a part has an empty required section, keeping the draft", () => {
-      answer({ Scope: "" });
+    it("posts the other drafts and exits 1 when one has an empty required section, keeping it", () => {
+      answer({}, [
+        { title: "One", sections: { ...good, Scope: "" } },
+        { title: "Two", sections: good },
+      ]);
       const r = run("draft", "empty scope", "--no-ask", "--post");
       expect(r.status).toBe(1);
       expect(r.stderr).toContain('"Scope" empty');
-      expect(ghCalls().filter((c) => c.startsWith("issue"))).toEqual([]);
+      expect(ghCalls().filter((c) => c.startsWith("issue create"))).toHaveLength(1);
       const first = path.join(packets, "empty-scope.md");
       expect(existsSync(first)).toBe(true);
       expect(issueOf(first)).toBe(null);
+      expect(issueOf(path.join(packets, "empty-scope-2.md"))).toBeGreaterThan(100);
     });
   });
 
@@ -1147,7 +1079,6 @@ describe("packet's arguments", () => {
         duration_ms: 1000,
         structured_output: {
           packets: [{ title: "One", sections: good, reproduced: "fails" }],
-          split_reason: "",
           questions: [],
         },
       })}\n`,
@@ -1267,7 +1198,6 @@ describe("packet's arguments", () => {
         duration_ms: 1000,
         structured_output: {
           packets: [{ title: "One", sections: good, reproduced: "fails" }],
-          split_reason: "",
           questions: [],
         },
       })}\n`,

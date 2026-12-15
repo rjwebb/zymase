@@ -1,12 +1,12 @@
 // @ts-check
 /**
- * The bundles for the Bundles screen. A bundle is an idea with its packets
- * (one, or the parts of a split, made by `draft` or by a later `revise`), the
- * issues they are posted as, their build runs and their PRs. A bundle with an
- * ID (a UUID, from its record in .factory/bundles/) is keyed by that ID and
- * holds every artifact its record lists or whose stamp names it; artifacts
- * from before bundle IDs are keyed by their draft key (part 1's file name
- * without `.md`), as they always were. Built from what GET /api/bundles,
+ * The bundles for the Bundles screen. A bundle is an idea with at most one
+ * packet (made by `draft` or by a later `revise`; a draft that writes several
+ * packets makes a bundle of each), the issue it is posted as, its build run
+ * and its PR. A bundle with an ID (a UUID, from its record in
+ * .factory/bundles/) is keyed by that ID and holds every artifact its record
+ * lists or whose stamp names it; artifacts from before bundle IDs are keyed by
+ * their draft key (the draft's file name without `.md`). Built from what GET /api/bundles,
  * GET /api/ideas, GET /api/packets, GET /api/runs and GET /api/prs return.
  * Pure, so it is tested without a DOM.
  */
@@ -45,7 +45,8 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * A draft as GET /api/packets returns it, with its bundle ID (or null), its
- * file's modified time (ms) and the issues its Blocked by names.
+ * file's modified time (ms), the issues its Blocked by names and the drafts
+ * it names as `#draft-<key>`.
  * @typedef {import("./targets.mjs").Packet & { bundle?: string | null, images?: number, modifiedAt?: number,
  *   blockedBy?: number[] }} DraftPacket
  */
@@ -93,21 +94,21 @@ import { reviseTarget } from "./targets.mjs";
  */
 
 /**
- * A part's latest run, with the link to its branch's PRs.
+ * A packet's latest run, with the link to its branch's PRs.
  * @typedef {{ dir: string, finishedAt: number, state: string, reasons: string[], cost: number,
  *   branch: string | null, prs: string | null }} PartRun
  */
 
 /**
- * One packet of a bundle (file and path are null for a run with no draft here).
+ * A bundle's packet (file and path are null for a run with no draft here).
  * `modifiedAt` is its draft's modified time (ms), or null. `issueCreatedAt`
  * and `issueUpdatedAt` are when GitHub says its issue was opened and last
  * updated, and its PR's `createdAt` and `updatedAt` the same for the PR
  * (ISO 8601); each is null when not known (a closed issue is not in the
  * GitHub copy). `blockedBy` is the issues its draft's Blocked by names, open
- * or not ([] with no draft or none named), `blockedByParts` the `#part-<n>`
- * numbers it names and `scope` the paths its Scope names (each [] with no
- * draft).
+ * or not ([] with no draft or none named), `blockedByDrafts` the keys of the
+ * drafts it names as `#draft-<key>` (sibling drafts not posted when it was
+ * written) and `scope` the paths its Scope names (each [] with no draft).
  * @typedef {{
  *   file: string | null,
  *   path: string | null,
@@ -116,8 +117,6 @@ import { reviseTarget } from "./targets.mjs";
  *   issueUrl: string | null,
  *   issueCreatedAt: string | null,
  *   issueUpdatedAt: string | null,
- *   part: number,
- *   of: number,
  *   lint: { missing: string[], warnings: string[] } | null,
  *   run: PartRun | null,
  *   pr: { number: number, url: string, state: string, createdAt: string | null,
@@ -125,14 +124,15 @@ import { reviseTarget } from "./targets.mjs";
  *   images: number,
  *   modifiedAt: number | null,
  *   blockedBy: number[],
- *   blockedByParts: number[],
+ *   blockedByDrafts: string[],
  *   scope: string[],
  * }} Part
  */
 
 /**
  * A bundle's stage. `archived` (its record's `archived` is set) overrides
- * the stage its parts give it. A bundle's `archived` is the time its record
+ * the stage its packet gives it. `parts` is its packet as a list of zero
+ * (an idea not drafted yet) or one. A bundle's `archived` is the time its record
  * was archived, or null. `draft` is its record's `draft`, or null when the
  * record has none. `created` is its record's `created` (ms), or else
  * the oldest of its files' times; `updated` is the latest of them (see
@@ -283,10 +283,10 @@ const partRun = (run) => ({
 });
 
 /**
- * A bundle's stage: idea with no parts, merged once every part's PR is merged,
- * built once a part has a run, draft while a part with a draft file has no
- * issue, else posted (every part is posted and none has a run). `archived`
- * overrides it, in bundles(). If gh fails to list the PRs, the server keeps
+ * A bundle's stage: idea with no packet, merged once its packet's PR is
+ * merged, built once it has a run, draft while its draft file has no issue,
+ * else posted (posted, with no run). `archived` overrides it, in bundles().
+ * If gh fails to list the PRs, the server keeps
  * the ones it last listed, so a bundle stays `merged` (none is, if none were
  * ever listed).
  * @param {Part[]} parts
@@ -304,26 +304,30 @@ const stageOf = (parts) => {
 const baseName = (/** @type {string} */ p) => p.replace(/\/+$/, "").split("/").pop() ?? p;
 
 /**
- * The bundles. A draft, run or local idea whose stamp names a bundle ID, or
- * that the ID's record lists, belongs to that bundle, keyed by the ID; so do
- * the runs of its parts' issues. Artifacts with no ID are grouped as before
- * bundle IDs: a draft (a split's parts, from `draft` or `revise`) under part
- * 1's key with its idea and each part's newest run; then each local idea and
- * each open GitHub issue with no draft; then each run whose issue has no
- * draft, keyed by the issue; then each run with no issue, keyed by its
- * directory. A draft's idea is the local idea `.factory/ideas/<key>.md` it was
- * drafted from or, for `<n>.md`, issue #n (ideaOf). A record with nothing else
- * here is a bundle of its own, unless it was made for an issue that another
- * bundle's draft was posted as (a duplicate, left out). Bundle IDs are not
- * read from GitHub. If gh fails to list the issues, the error shows
- * (SourceErrors in Work.jsx) and the rest is still listed.
+ * The bundles, each with at most one packet. A draft, run or local idea whose
+ * stamp names a bundle ID, or that the ID's record lists, belongs to that
+ * bundle, keyed by the ID; so does the newest run of its draft's issue. Each
+ * draft file is a bundle of its own: one with no ID is keyed by its own draft
+ * key (its file name without `.md`, so `12-2.md` is `12-2`), with its idea
+ * and its issue's newest run, and so is a second draft whose stamp names an ID
+ * that already has one (from a record written before each packet had a bundle
+ * of its own). Then each local idea and each open GitHub issue with no draft;
+ * then each run whose issue has no draft, keyed by the issue (or, a run whose
+ * record names an ID that already has a packet, likewise); then each run with
+ * no issue, keyed by its directory. A draft's idea is the local idea
+ * `.factory/ideas/<key>.md` it was drafted from or, for `<n>.md`, issue #n
+ * (ideaOf). A record with nothing else here is a bundle of its own, unless it
+ * was made for an issue that another bundle's draft was posted as (a
+ * duplicate, left out). Bundle IDs are not read from GitHub. If gh fails to
+ * list the issues, the error shows (SourceErrors in Work.jsx) and the rest is
+ * still listed.
  *
- * A part's PR is the newest PR from its run's branch; else, in a bundle with
- * an ID, one its record lists by number or branch, or from a
- * `factory/<n>-<id8>-` branch, that part's issue's first (or any, for a
- * bundle of one part); else the newest from a `factory/<issue>-` branch, so a
- * PR from a run in another checkout still shows. A part with a run and no PR
- * found keeps a link to a search for the run branch's PRs (prsUrl).
+ * A packet's PR is the newest PR from its run's branch; else, in a bundle
+ * with an ID, one its record lists by number or branch, or from a
+ * `factory/<n>-<id8>-` branch, its issue's first, else any; else the newest
+ * from a `factory/<issue>-` branch, so a PR from a run in another checkout
+ * still shows. A packet with a run and no PR found keeps a link to a search
+ * for the run branch's PRs (prsUrl).
  * @param {{ ideas: Ideas, packets: DraftPacket[], runs: Run[], prs?: Pr[], records?: BundleRecord[] }} sources
  * @returns {Bundle[]}
  */
@@ -448,17 +452,16 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
   /** The bundle (key and ID) of each issue a draft is posted as. */
   /** @type {Map<number, Bundle>} */
   const posted = new Map();
-  /** The key each draft is grouped under without an ID. */
-  /** @type {Map<Bundle, string>} */
-  const draftKey = new Map();
   for (const p of packets) {
-    const key = reviseTarget(p.file, p.part);
-    const id =
+    const key = reviseTarget(p.file);
+    const named =
       norm(p.bundle) ??
       listedPacket.get(p.file) ??
       (p.issue ? (listedIssue.get(p.issue) ?? null) : null) ??
       ideaBundle.get(key) ??
       null;
+    // An ID that already has a packet (an old record of several) leaves this one its own key.
+    const id = named && !byKey.get(named)?.parts.length ? named : null;
     const run = p.issue ? newest.get(p.issue) : undefined;
     /** @type {Part} */
     const part = {
@@ -468,26 +471,20 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       issue: p.issue,
       issueUrl: issueUrl(p.issue),
       ...partIssueTimes(p.issue),
-      part: p.part,
-      of: p.of,
       lint: { missing: p.missing ?? [], warnings: p.warnings ?? [] },
       run: run ? partRun(run) : null,
       pr: null,
       images: p.images ?? 0,
       modifiedAt: p.modifiedAt ?? null,
       blockedBy: p.blockedBy ?? [],
-      blockedByParts: p.blockedByParts ?? [],
+      blockedByDrafts: p.blockedByDrafts ?? [],
       scope: p.scope ?? [],
     };
     runOf.set(part, run);
     const bundle = bundleAt(id ?? key, id);
-    if (!draftKey.has(bundle)) draftKey.set(bundle, key);
-    bundle.parts.push(part);
+    bundle.parts = [part];
+    bundle.idea = ideaOf(key);
     if (p.issue && !posted.has(p.issue)) posted.set(p.issue, bundle);
-  }
-  for (const bundle of byKey.values()) {
-    bundle.parts.sort((a, b) => a.part - b.part);
-    bundle.idea = ideaOf(/** @type {string} */ (draftKey.get(bundle)));
   }
 
   for (const idea of local) {
@@ -544,15 +541,13 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       issue: n,
       issueUrl: n ? (run.issue?.url ?? issueUrl(n)) : null,
       ...partIssueTimes(n),
-      part: 1,
-      of: 1,
       lint: null,
       run: partRun(run),
       pr: null,
       images: 0,
       modifiedAt: null,
       blockedBy: [],
-      blockedByParts: [],
+      blockedByDrafts: [],
       scope: [],
     };
     runOf.set(part, run);
@@ -562,12 +557,10 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
   for (const [n, run] of newest) {
     if (posted.has(n)) continue;
     const id = runBundle(run);
-    if (id) {
+    if (id && !byKey.get(id)?.parts.length) {
       const bundle = bundleAt(id, id);
       if (!bundle.idea) bundle.idea = issueIdea(n);
-      const part = runPart(run, n);
-      part.part = bundle.parts.length + 1;
-      bundle.parts.push(part);
+      bundle.parts = [runPart(run, n)];
       posted.set(n, bundle);
       continue;
     }
@@ -586,12 +579,14 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       };
     bundle.parts = [runPart(run, n)];
   }
-  // A run with no issue in its record still shows, by its directory.
+  // A run with no issue in its record still shows, by its directory (or its
+  // bundle's ID, when that bundle has no packet yet).
   for (const run of runs)
     if (!run.issue) {
-      const id = runBundle(run);
+      const named = runBundle(run);
+      const id = named && !byKey.get(named)?.parts.length ? named : null;
       const bundle = bundleAt(id ?? run.dir, id);
-      bundle.parts.push(runPart(run, null));
+      if (!bundle.parts.length) bundle.parts = [runPart(run, null)];
     }
 
   // A record minted for an issue (by `build` or `archive`) that a draft in
@@ -633,7 +628,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       part.pr = prView(
         (run?.branch ? byNumber.find((p) => p.headRefName === run.branch) : undefined) ??
           (issue ? joined.find((p) => p.headRefName.startsWith(`factory/${issue}-`)) : undefined) ??
-          (bundle.parts.length === 1 ? joined[0] : undefined) ??
+          joined[0] ??
           (issue ? byNumber.find((p) => p.headRefName.startsWith(`factory/${issue}-`)) : undefined),
       );
     }
@@ -654,8 +649,8 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
 
 /**
  * The bundles sorted by `updated`, newest first, with those of unknown time
- * last; ties keep their order. Leaves `list` as it was. The board's rows and
- * top-row cards come in this order, so a bundle whose issue or PR just
+ * last; ties keep their order. Leaves `list` as it was. The board's cards
+ * come in this order, so a bundle whose issue or PR just
  * changed on GitHub moves to the top.
  * @param {Bundle[]} list
  * @returns {Bundle[]}
@@ -709,9 +704,9 @@ export function stageCounts(list) {
 export const bundlesAt = (list, stages) => list.filter((bundle) => stages.includes(bundle.stage));
 
 /**
- * The bundles the Merged screen lists: those at stage merged, whose every
- * part has a merged PR (a split with only some parts merged is not; an
- * archived bundle is at stage archived), newest first by `updated`.
+ * The bundles the Merged screen lists: those at stage merged, whose packet
+ * has a merged PR (an archived bundle is at stage archived), newest first by
+ * `updated`.
  * @param {Bundle[]} list
  * @returns {Bundle[]}
  */
@@ -755,7 +750,7 @@ export function archiveTargetOf(bundle) {
 
 /**
  * The bundle a reference names: its key or bundle ID, or failing that the
- * bundle with a part whose draft file is `ref` or whose draft key is `ref`, or
+ * bundle whose draft file is `ref` or whose draft key is `ref`, or
  * whose local idea's key is `ref`, or whose issue (or idea's issue) is the
  * number `ref`. A job's `ref` (GET /api/jobs) is one of these, and so is an
  * old `#/bundles/<key>` or `#/work/<key>` link.
@@ -770,7 +765,7 @@ export function findBundle(list, ref) {
   if (byKey) return byKey;
   const byFile = list.find(
     (b) =>
-      b.parts.some((p) => p.file === ref || (p.file && reviseTarget(p.file, p.part) === ref)) ||
+      b.parts.some((p) => p.file === ref || (p.file && reviseTarget(p.file) === ref)) ||
       (b.idea?.kind === "local" && b.idea.file.replace(/\.md$/, "") === ref),
   );
   if (byFile) return byFile;

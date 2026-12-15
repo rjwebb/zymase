@@ -1,4 +1,4 @@
-import { bundleTitle, rowSummary } from "./board.mjs";
+import { bundleTitle } from "./board.mjs";
 import { routeHash } from "./route.mjs";
 import { dateTime } from "./time.mjs";
 import { SourceErrors, useSources } from "./Work.jsx";
@@ -6,12 +6,11 @@ import { bundles, mergedBundles } from "./work.mjs";
 
 /**
  * The Merged screen (`#/merged`, opened by the "Merged" link in the Bundles
- * board's header; the top bar has none): every bundle whose parts all have a
- * merged PR (mergedBundles; not a split with only some parts merged, nor an
- * archived bundle), newest first by updated time. Its heading is "Merged"
- * with the count, under "← Bundles". A table with a row each: Bundle (its
- * title, a link to its view), Parts, PRs (each part's PR as a `#n` link to
- * GitHub), Cost (the sum of its parts' latest runs' costs) and Updated (empty
+ * board's header; the top bar has none): every bundle whose packet has a
+ * merged PR (mergedBundles; not an archived bundle), newest first by updated
+ * time. Its heading is "Merged" with the count, under "← Bundles". A table
+ * with a row each: Bundle (its title, a link to its view), PR (its PR as a
+ * `#n` link to GitHub), Cost (its latest run's cost) and Updated (empty
  * when not known); "No merged bundles." with none, "Loading…" while loading.
  * It loads from the same sources as the Bundles board, again as jobs wait or
  * end and as the server's copy of GitHub changes, with the same load errors
@@ -46,15 +45,14 @@ export function Merged({ jobsVersion }) {
           <thead>
             <tr>
               <th>Bundle</th>
-              <th>Parts</th>
-              <th>PRs</th>
+              <th>PR</th>
               <th className="cost">Cost</th>
               <th>Updated</th>
             </tr>
           </thead>
           <tbody>
             {list.map((bundle) => {
-              const { parts, cost } = rowSummary(bundle);
+              const cost = bundle.parts.reduce((sum, p) => sum + (p.run?.cost ?? 0), 0);
               return (
                 <tr key={bundle.key}>
                   <td>
@@ -65,7 +63,6 @@ export function Merged({ jobsVersion }) {
                       {bundleTitle(bundle)}
                     </a>
                   </td>
-                  <td>{parts}</td>
                   <td>
                     <span className="merged-prs">
                       {bundle.parts.map(

@@ -19,13 +19,13 @@ import { useSources } from "./Work.jsx";
 import { bundles, findBundle } from "./work.mjs";
 
 /**
- * Where a job belongs: Bundles › its bundle › its part, such as `Bundles ›
- * <bundle title> › part 4` (`#12` for a bundle of one part; no part for draft
- * or revise, which name the whole bundle). While the bundles load, or when
+ * Where a job belongs: Bundles › its bundle › its issue, such as `Bundles ›
+ * <bundle title> › #12` (no issue for draft or revise, which name the whole
+ * bundle, nor for a packet not posted yet). While the bundles load, or when
  * none is found, the bundle crumb is the job's ref.
  */
 function Breadcrumb({ job, bundle, part }) {
-  const crumb = bundle ? partName(bundle, part) : null;
+  const crumb = bundle ? partName(part) : null;
   return (
     <nav className="crumbs" aria-label="Breadcrumb">
       <a href={routeHash({ screen: "bundles" })}>Bundles</a>
@@ -199,7 +199,7 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
     return () => source.close();
   }, [id]);
 
-  // The bundles, loaded again when the job's state changes, to name its bundle and part.
+  // The bundles, loaded again when the job's state changes, to name its bundle and issue.
   const { sources } = useSources(job ? `${job.id}:${job.state}` : "");
   const bundle = sources && job?.ref ? findBundle(bundles(sources), job.ref) : undefined;
   const part = bundle && job ? bundle.parts.find((p) => namesPart(job, p)) : undefined;
@@ -484,8 +484,7 @@ function Questions({ questions, id, onAnswered }) {
 }
 
 /**
- * A yes-or-no question (`item`: { question, fallback }), such as keeping a
- * split or posting every part of one: Yes and No buttons, the default picked
+ * A yes-or-no question (`item`: { question, fallback }): Yes and No buttons, the default picked
  * out and focused, either one answering at once; also the answer drawer's
  * (AnswerDrawer.jsx).
  */

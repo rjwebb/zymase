@@ -1,16 +1,14 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
 import {
-  buildAllPlan,
   bundleJobs,
   bundleSummary,
-  canBuildAll,
+  isPosting,
   partJobs,
   partNext,
   partStatus,
   partStep,
   partWaitsOn,
-  postingParts,
   shortId,
   stageCounts,
 } from "../ui/src/bundle-view.mjs";
@@ -18,22 +16,20 @@ import {
 /** @param {Partial<import("../ui/src/work.mjs").Part>} p */
 const part = (p) =>
   /** @type {import("../ui/src/work.mjs").Part} */ ({
-    file: `x-${p.part ?? 1}.md`,
-    path: `.factory/packets/x-${p.part ?? 1}.md`,
-    title: "a part",
+    file: "x.md",
+    path: ".factory/packets/x.md",
+    title: "a packet",
     issue: null,
     issueUrl: null,
     issueCreatedAt: null,
     issueUpdatedAt: null,
-    part: 1,
-    of: 2,
     lint: null,
     run: null,
     pr: null,
     images: 0,
     modifiedAt: null,
     blockedBy: [],
-    blockedByParts: [],
+    blockedByDrafts: [],
     scope: [],
     ...p,
   });
@@ -88,69 +84,79 @@ describe("partStatus in Ready to Build", () => {
 });
 
 describe("partWaitsOn", () => {
-  it("names unmerged parts and open issues, as parts when the bundle has them", () => {
-    const one = part({ part: 1, issue: 164 });
-    const two = part({ part: 2, issue: 165, blockedBy: [164, 90, 12] });
-    expect(partWaitsOn(two, [one, two], new Set([164, 165, 90]))).toEqual(["part 1 (#164)", "#90"]);
-    const draft = part({ part: 2, blockedByParts: [1] });
-    expect(partWaitsOn(draft, [part({ part: 1 }), draft], new Set())).toEqual(["part 1"]);
+  it("names the open issues and the unposted drafts it is blocked by", () => {
+    const p = part({ issue: 165, blockedBy: [164, 90, 12] });
+    expect(partWaitsOn(p, new Set([164, 165, 90]))).toEqual(["#164", "#90"]);
+    const draft = part({ blockedByDrafts: ["x-1"] });
+    expect(partWaitsOn(draft, new Set(), [{ key: "x-1", title: "Faster builds" }])).toEqual([
+      "draft Faster builds",
+    ]);
+    const both = part({ issue: 165, blockedBy: [164] });
+    expect(partWaitsOn(both, new Set([164]), [{ key: "x-1", title: "T" }])).toEqual([
+      "#164",
+      "draft T",
+    ]);
   });
 
-  it("drops a merged or closed part", () => {
-    const merged = part({
-      part: 1,
-      issue: 164,
-      pr: { number: 9, url: "u", state: "MERGED", createdAt: null, updatedAt: null },
-    });
-    const two = part({ part: 2, blockedByParts: [1] });
-    expect(partWaitsOn(two, [merged, two], new Set([164]))).toEqual([]);
-    expect(partWaitsOn(two, [part({ part: 1, issue: 164 }), two], new Set())).toEqual([]);
+  it("drops a closed issue, and a draft not given (posted, or not here)", () => {
+    const p = part({ blockedBy: [164], blockedByDrafts: ["x-1"] });
+    expect(partWaitsOn(p, new Set())).toEqual([]);
   });
 });
 
 describe("partNext", () => {
-  it("posts a draft, builds a posted part and opens an open PR", () => {
+  it("posts a draft, builds a posted packet and opens an open PR", () => {
     const posted = part({ issue: 5 });
-    const b = bundle([part({}), posted]);
-    expect(partNext(part({}), b, [], false)).toBe("post");
+    const b = bundle([posted]);
+    expect(partNext(part({}), bundle([part({})]), [], false)).toBe("post");
     expect(partNext(posted, b, [], false)).toBe("build");
     expect(partNext(part({ issue: 5, run }), b, [], false)).toBe("build");
     const pr = { number: 9, url: "u", state: "OPEN", createdAt: null, updatedAt: null };
     expect(partNext(part({ issue: 5, run, pr }), b, [], false)).toBe("pr");
   });
 
-  it("has none while building or drafting, in a split under review, or archived", () => {
+  it("has none while building or drafting, or archived", () => {
     const posted = part({ issue: 5 });
     const b = bundle([posted]);
     expect(partNext(posted, b, [job({ command: "build", target: "5" })], false)).toBeNull();
     expect(partNext(part({}), bundle([part({})]), [], true)).toBeNull();
-    const split = bundle([part({ part: 1 }), part({ part: 2 })]);
-    expect(partNext(split.parts[0], split, [], false)).toBeNull();
     expect(partNext(posted, bundle([posted], { stage: "archived" }), [], false)).toBeNull();
   });
 });
 
 describe("bundleSummary", () => {
-  it("counts the parts, lists the issues and says the next step", () => {
-    const one = part({ part: 1, issue: 164 });
-    const two = part({ part: 2, issue: 165, blockedBy: [164] });
-    expect(bundleSummary(bundle([one, two]), [], [], new Set([164, 165]))).toEqual([
-      "2 parts",
-      "#164, #165",
-      "both posted",
+  it("lists the issue and says the next step", () => {
+    const p = part({ issue: 164 });
+    expect(bundleSummary(bundle([p]), [], [], new Set([164]))).toEqual([
+      "1 part",
+      "#164",
+      "posted",
       "next: Build #164",
+    ]);
+    expect(bundleSummary(bundle([part({ issue: 164, run })]), [], [], new Set([164]))).toEqual([
+      "1 part",
+      "#164",
+      "run ESCALATE",
+      "next: Build #164 again",
     ]);
   });
 
-  it("skips a part that waits, and mixes statuses", () => {
-    const one = part({ part: 1, issue: 164, run });
-    const two = part({ part: 2 });
-    expect(bundleSummary(bundle([one, two]), [], [], new Set([164]))).toEqual([
-      "2 parts",
-      "#164",
-      "1 run ESCALATE, 1 draft",
-      "next: Build #164 again",
+  it("posts a draft even while it waits on an unposted draft", () => {
+    const draft = part({ blockedByDrafts: ["x-1"] });
+    const drafts = [{ key: "x-1", title: "T" }];
+    expect(bundleSummary(bundle([draft]), [], [], new Set(), drafts)).toEqual([
+      "1 part",
+      "draft",
+      "next: Post the draft",
     ]);
+  });
+
+  it("has no next step while a posted packet waits on an issue or a draft", () => {
+    const waits = part({ issue: 165, blockedBy: [164] });
+    expect(bundleSummary(bundle([waits]), [], [], new Set([164, 165])).at(-1)).toBe("posted");
+    const onDraft = part({ issue: 165, blockedByDrafts: ["x-1"] });
+    const drafts = [{ key: "x-1", title: "T" }];
+    expect(bundleSummary(bundle([onDraft]), [], [], new Set([165]), drafts).at(-1)).toBe("posted");
   });
 
   it("says an idea's and a waiting job's next step, and none when archived", () => {
@@ -167,31 +173,30 @@ describe("bundleSummary", () => {
       bundleSummary(bundle([part({ issue: 5 })], { stage: "archived" }), [], [], new Set()),
     ).toEqual(["1 part", "#5", "posted"]);
   });
-
-  it("sends a split with nothing posted to its review", () => {
-    const split = bundle([part({ part: 1 }), part({ part: 2 })]);
-    expect(bundleSummary(split, [], [], new Set()).at(-1)).toBe(
-      "next: review the split and post it",
-    );
-  });
 });
 
 describe("stageCounts", () => {
-  it("counts the parts at each stage, merged ones at Merged", () => {
+  it("counts the packet at its stage, a merged one at Merged", () => {
     const merged = part({
       issue: 3,
       pr: { number: 9, url: "u", state: "MERGED", createdAt: null, updatedAt: null },
     });
-    const counts = stageCounts(bundle([part({ issue: 5 }), merged, part({})]), [], []);
-    expect(Object.fromEntries(counts.map((s) => [s.stage, s.count]))).toEqual({
+    const at = (/** @type {import("../ui/src/work.mjs").Part} */ p) =>
+      Object.fromEntries(stageCounts(bundle([p]), [], []).map((s) => [s.stage, s.count]));
+    expect(at(part({ issue: 5 }))).toEqual({
       ideas: 0,
       drafting: 0,
-      toBuild: 2,
+      toBuild: 1,
       building: 0,
       toMerge: 0,
-      merged: 1,
+      merged: 0,
     });
-    expect(counts.map((s) => s.title).at(-1)).toBe("Merged");
+    expect(at(merged)).toMatchObject({ toBuild: 0, merged: 1 });
+    expect(
+      stageCounts(bundle([merged]), [], [])
+        .map((s) => s.title)
+        .at(-1),
+    ).toBe("Merged");
   });
 
   it("puts a bundle with no parts at Ideas, or Drafting while drafted", () => {
@@ -209,35 +214,20 @@ describe("shortId", () => {
   });
 });
 
-describe("postingParts", () => {
-  const one = part({ part: 1 });
-  const two = part({ part: 2 });
-  const split = bundle([one, two]);
+describe("isPosting", () => {
+  const draft = part({});
   /** @param {object} j */
-  const post = (j) => job({ command: "post", target: one.path, ...j });
+  const post = (j) => job({ command: "post", target: draft.path, ...j });
 
-  it("is every part for a post of the whole split", () => {
-    expect(postingParts(split, [post({})])).toEqual(new Set([1, 2]));
-    expect(postingParts(split, [post({ target: two.file })])).toEqual(new Set([1, 2]));
+  it("is true while a post of the packet runs or waits", () => {
+    expect(isPosting(draft, [post({})])).toBe(true);
+    expect(isPosting(draft, [post({ state: "waiting" })])).toBe(true);
   });
 
-  it("is only the named parts for a post with parts", () => {
-    const waiting = post({ state: "waiting", opts: { yes: true, parts: "2" } });
-    expect(postingParts(split, [waiting])).toEqual(new Set([2]));
-    expect(postingParts(split, [post({ opts: { parts: "1,2" } })])).toEqual(new Set([1, 2]));
-  });
-
-  it("is the one part of a one-part bundle", () => {
-    const only = part({ of: 1 });
-    const jobs = [job({ command: "post", target: only.path })];
-    expect(postingParts(bundle([only]), jobs)).toEqual(new Set([1]));
-  });
-
-  it("is empty for a done post, other jobs and another bundle's post", () => {
-    expect(postingParts(split, [post({ state: "done" })]).size).toBe(0);
-    const others = [post({ command: "check" }), post({ command: "build" })];
-    expect(postingParts(split, others).size).toBe(0);
-    expect(postingParts(split, [post({ target: ".factory/packets/y-1.md" })]).size).toBe(0);
+  it("is false for a done post, other jobs and another packet's post", () => {
+    expect(isPosting(draft, [post({ state: "done" })])).toBe(false);
+    expect(isPosting(draft, [post({ command: "check" }), post({ command: "build" })])).toBe(false);
+    expect(isPosting(draft, [post({ target: ".factory/packets/y.md" })])).toBe(false);
   });
 });
 
@@ -254,13 +244,17 @@ describe("partStep", () => {
     });
   });
 
-  it("keeps a draft ready to post while a post names only another part", () => {
-    const one = part({ part: 1 });
-    const two = part({ part: 2, issue: 5 });
-    const jobs = [job({ command: "post", target: one.path, opts: { parts: "2" } })];
-    expect(partStep(one, bundle([one, two]), jobs, false, [])?.text).toBe(
+  it("keeps a draft ready to post while another draft is posted", () => {
+    const draft = part({});
+    const jobs = [job({ command: "post", target: ".factory/packets/y.md" })];
+    expect(partStep(draft, bundle([draft]), jobs, false, [])?.text).toBe(
       "The draft is ready to post as an issue.",
     );
+  });
+
+  it("offers to post a draft that waits on an unposted draft", () => {
+    const draft = part({ blockedByDrafts: ["y"] });
+    expect(partStep(draft, bundle([draft]), [], false, ["draft Y"])?.kind).toBe("post");
   });
   const ready = { ...run, state: "PR_READY", reasons: ["every check passed"], cost: 2.39 };
 
@@ -288,9 +282,13 @@ describe("partStep", () => {
   it("builds a posted part, or says what it waits on", () => {
     const p = part({ issue: 5 });
     expect(partStep(p, bundle([p]), [], false, [])?.kind).toBe("build");
-    expect(partStep(p, bundle([p]), [], false, ["part 1 (#4)"])).toMatchObject({
+    expect(partStep(p, bundle([p]), [], false, ["#4"])).toMatchObject({
       kind: "wait",
-      text: "Build #5 once part 1 (#4) is merged.",
+      text: "Build #5 once #4 is merged.",
+    });
+    expect(partStep(p, bundle([p]), [], false, ["#4", "draft Y"])).toMatchObject({
+      kind: "wait",
+      text: "Build #5 once #4 and draft Y are merged.",
     });
   });
 
@@ -312,8 +310,8 @@ describe("partStep", () => {
 });
 
 describe("partJobs", () => {
-  it("returns the part's running or waiting jobs, not done ones or another part's", () => {
-    const five = part({ part: 1, issue: 5 });
+  it("returns the packet's running or waiting jobs, not done ones or another packet's", () => {
+    const five = part({ issue: 5 });
     const running = job({ id: "a", command: "build", target: "5" });
     const waiting = job({ id: "b", command: "build", target: "#5", state: "waiting" });
     const done = job({ id: "c", command: "build", target: "5", state: "done" });
@@ -324,64 +322,12 @@ describe("partJobs", () => {
 });
 
 describe("bundleJobs", () => {
-  it("returns the bundle's running or waiting jobs that name none of its parts", () => {
-    const five = part({ part: 1, issue: 5 });
+  it("returns the bundle's running or waiting jobs that do not name its packet", () => {
+    const five = part({ issue: 5 });
     const draft = job({ id: "a", command: "draft", target: "t.md" });
     const revise = job({ id: "b", command: "revise", target: "t.md", state: "waiting" });
     const done = job({ id: "c", command: "draft", target: "t.md", state: "done" });
     const build = job({ id: "d", command: "build", target: "5" });
     expect(bundleJobs([draft, revise, done, build], [five])).toEqual([draft, revise]);
-  });
-});
-
-describe("buildAllPlan and canBuildAll", () => {
-  /** @param {string} state */
-  const pr = (state) => ({ number: 9, url: "u", createdAt: null, updatedAt: null, state });
-  /** @param {number} issue */
-  const entry = (issue) => ({ issue, approved: "2026-01-01T00:00:00Z", waiting: null });
-
-  it("builds two posted parts as separate PRs", () => {
-    const parts = [part({ part: 1, issue: 5 }), part({ part: 2, issue: 6 })];
-    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 5 }, { issue: 6 }]);
-    expect(canBuildAll(parts, [], [])).toBe(true);
-  });
-
-  it("skips a merged first part", () => {
-    const parts = [
-      part({ part: 1, issue: 5, pr: pr("MERGED") }),
-      part({ part: 2, issue: 6 }),
-      part({ part: 3, issue: 7 }),
-    ];
-    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 6 }, { issue: 7 }]);
-  });
-
-  it("does not rebuild a part with an open PR", () => {
-    const parts = [
-      part({ part: 1, issue: 5, run, pr: pr("OPEN") }),
-      part({ part: 2, issue: 6 }),
-      part({ part: 3, issue: 7, run }),
-    ];
-    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 6 }, { issue: 7 }]);
-  });
-
-  it("leaves out a queued part and one building now", () => {
-    const parts = [
-      part({ part: 1, issue: 5 }),
-      part({ part: 2, issue: 6 }),
-      part({ part: 3, issue: 7 }),
-      part({ part: 4, issue: 8 }),
-    ];
-    const jobs = [job({ command: "build", target: "6" })];
-    expect(buildAllPlan(parts, jobs, [entry(5)])).toEqual([{ issue: 7 }, { issue: 8 }]);
-  });
-
-  it("is false for a bundle of three parts with only one buildable", () => {
-    const parts = [
-      part({ part: 1, issue: 5, pr: pr("MERGED") }),
-      part({ part: 2, issue: 6, run, pr: pr("OPEN") }),
-      part({ part: 3, issue: 7 }),
-    ];
-    expect(buildAllPlan(parts, [], [])).toEqual([{ issue: 7 }]);
-    expect(canBuildAll(parts, [], [])).toBe(false);
   });
 });

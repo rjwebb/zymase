@@ -1,17 +1,18 @@
 // @ts-check
 /**
  * The Bundles board: columns for the stages (Ideas, Drafting, Ready to
- * Build, Building, Ready to Merge), a shared top row for the ideas and drafts not posted yet and the
- * bundles of one part, and a row (a swimlane) for each bundle of two or more
- * parts once any of them is posted, with a card per part not merged yet.
- * Merged bundles are left off; the Merged view lists them. Built from
- * the bundles (work.mjs), the job list (GET /api/jobs) and the open issues
- * (the keys of GET /api/ideas's `issueTimes`: the server's copy of the open
- * issues), and the build queue (GET /api/queue). Pure, so it is tested
- * without a DOM. There are no stage chips: a
- * card's column is its stage. There is no Ready to Review column: a draft not
- * posted yet sits in Ready to Build beside the posted parts, with Post as its
- * step until it has an issue, then Build.
+ * Build, Building, Ready to Merge) and one card per bundle, as each bundle
+ * has at most one packet (a draft that writes several packets makes a bundle,
+ * and so a card, of each). Merged and archived bundles are left off; the
+ * Merged and Archived views list them. Built from the bundles (work.mjs), the
+ * job list (GET /api/jobs) and the open issues (the keys of GET /api/ideas's
+ * `issueTimes`: the server's copy of the open issues), and the build queue
+ * (GET /api/queue). Pure, so it is tested without a DOM. There are no stage
+ * chips: a card's column is its stage. There is no Ready to Review column: a
+ * draft not posted yet sits in Ready to Build beside the posted packets, with
+ * Post as its step until it has an issue, then Build. A card names what it is
+ * blocked by: the open issues its packet's Blocked by names, and the sibling
+ * drafts not posted yet that it names as `#draft-<key>`.
  */
 import { duration } from "./jobs.mjs";
 import { byUpdated, findBundle } from "./work.mjs";
@@ -42,17 +43,20 @@ export const COLUMN_TITLES = {
  */
 
 /**
- * A card: a bundle of no posted part or of one part (`part` is its one part,
- * or null), or one part of a bundle's row. `jobs` are its jobs, oldest first:
- * those whose target names its part (namesPart) and, on a top-row card, those
- * whose bundle is the card's; `waiting` whether one of them waits for answers;
- * `blockedBy` the open issues its part's Blocked by (`blockedBy` on GET
- * /api/packets) names; `queued` its part's approved build on the build queue
- * (GET /api/queue): when it was approved and why it waits (`waiting`, the
- * server's reason, such as "blocked by #9", or null when it starts at the
- * queue's next run), or null when its part is not queued.
+ * A card: a bundle, with `part` its packet (or null for an idea not drafted
+ * yet). `jobs` are its jobs, oldest first: those whose target names its
+ * packet (namesPart) and those whose bundle is the card's; `waiting` whether
+ * one of them waits for answers; `blockedBy` the open issues its packet's
+ * Blocked by (`blockedBy` on GET /api/packets) names; `blockedByDrafts` the
+ * drafts it names as `#draft-<key>` that have no issue yet (draftBlockers),
+ * each `{ key, title }`; `queued` its packet's approved build on the build
+ * queue (GET /api/queue): when it was approved and why it waits (`waiting`,
+ * the server's reason, such as "blocked by #9", or null when it starts at the
+ * queue's next run), or null when it is not queued.
+ * @typedef {{ key: string, title: string }} DraftBlocker
  * @typedef {{ key: string, bundle: Bundle, part: Part | null, column: Column, jobs: Job[],
- *   waiting: boolean, blockedBy: number[], queued: Queued | null }} Card
+ *   waiting: boolean, blockedBy: number[], blockedByDrafts: DraftBlocker[],
+ *   queued: Queued | null }} Card
  */
 
 /**
@@ -81,32 +85,23 @@ const queuedFor = (part, queue) => {
  */
 
 /**
- * A bundle's row: its parts' cards, the count of its parts and of those
- * merged, its cost (its parts' latest build runs'), whether any of its
- * jobs waits for answers, and `jobs`: its bundle's brainstorm, draft and revise jobs (namesBundle),
- * oldest first, which name the whole bundle and so are on none of its cards.
- * @typedef {{ key: string, bundle: Bundle, parts: number, merged: number, cost: number,
- *   waiting: boolean, jobs: Job[], cells: Cells }} Row
- */
-
-/**
  * The issue number a job's target names (`12` or `#12`), or null.
  * @param {string} target
  */
 const targetIssue = (target) => (/^#?\d+$/.test(target) ? Number(target.replace("#", "")) : null);
 
 /**
- * Whether a job works on its whole bundle rather than one part: a brainstorm
- * of its idea, or a draft or revise. Its pill goes on the bundle's card (or
- * its row's header), as a draft's does.
+ * Whether a job works on its whole bundle rather than its packet: a
+ * brainstorm of its idea, or a draft or revise. Its pill goes on the bundle's
+ * card, as any job's does.
  * @param {Pick<Job, "command">} job
  */
 export const namesBundle = (job) =>
   job.command === "brainstorm" || job.command === "draft" || job.command === "revise";
 
 /**
- * Whether a job names a part: its issue number, or its draft's path or file.
- * A brainstorm, draft or revise names the whole bundle, not one part (namesBundle).
+ * Whether a job names a packet: its issue number, or its draft's path or file.
+ * A brainstorm, draft or revise names the whole bundle, not its packet (namesBundle).
  * @param {Job} job
  * @param {Part} part
  */
@@ -159,17 +154,23 @@ export function partColumn(part, jobs = [], drafting = false) {
 export const blockers = (part, open) => (part.blockedBy ?? []).filter((n) => open.has(n));
 
 /**
- * A row's "n parts · n merged" (merged parts have no card but still count)
- * and cost: the sum of its parts' latest build runs' costs; earlier runs and
- * draft and revise jobs are not counted.
- * @param {Bundle} bundle
+ * The drafts a packet's Blocked by names as `#draft-<key>` that are not
+ * posted yet: for each key, the draft in `list` whose file is `<key>.md`, when
+ * it has no issue, as `{ key, title }` (its title, else its file). A posted
+ * draft is left out (its issue is then a blocker like any other, once the
+ * Blocked by names it), and so is a key with no draft here.
+ * @param {Part | null} part
+ * @param {Bundle[]} list
+ * @returns {DraftBlocker[]}
  */
-export function rowSummary(bundle) {
-  return {
-    parts: bundle.parts.length,
-    merged: bundle.parts.filter((p) => p.pr?.state === "MERGED").length,
-    cost: bundle.parts.reduce((sum, p) => sum + (p.run?.cost ?? 0), 0),
-  };
+export function draftBlockers(part, list) {
+  /** @type {DraftBlocker[]} */
+  const out = [];
+  for (const key of part?.blockedByDrafts ?? []) {
+    const draft = list.flatMap((b) => b.parts).find((p) => p.file === `${key}.md`);
+    if (draft?.file && draft.issue == null) out.push({ key, title: draft.title || draft.file });
+  }
+  return out;
 }
 
 /** @returns {Cells} */
@@ -186,30 +187,26 @@ const bundleJobs = (list, bundle, jobs) =>
   jobs.filter((j) => j.ref && findBundle(list, j.ref) === bundle);
 
 /**
- * The board. Archived bundles (listed on the Archived screen) and merged ones
- * (every part's PR merged; on the Merged screen) are left off, row or card.
- * Rows are the bundles of two or more parts with any part posted, newest
- * first, with a card for each part not merged yet in its part's column, so a
- * part left unposted sits in Ready to Build (Drafting while its bundle is
- * drafted or revised); the rest (not posted, or of one part) are cards in the
- * top row, newest first within each column ("newest" is byUpdated's order).
- * A draft or revise never moves a posted part. A draft or revise names a
- * whole bundle, not one part, so in a row a waiting one marks only the row's
- * header (`waiting`), while on a top-row card it marks the card.
- * A part on the build queue (`queue`) stays in Ready to Build, with its
+ * The board: one card per bundle, in its column, newest first within each
+ * column ("newest" is byUpdated's order). Archived bundles (listed on the
+ * Archived screen) and merged ones (its PR merged; on the Merged screen) are
+ * left off. A bundle not posted is in Drafting while it is drafted or
+ * revised, else in Ideas with no draft yet, else in Ready to Build, as a
+ * draft to post; a posted one is in its packet's column (partColumn), so a
+ * draft or revise never moves it. A draft blocked by a sibling draft not
+ * posted yet lists it in `blockedByDrafts` and can still be posted.
+ * A packet on the build queue (`queue`) stays in Ready to Build, with its
  * entry as its card's `queued`; it moves to Building when the server starts
  * its build, as any build does. There is no Queued column.
  * @param {Bundle[]} list every bundle, archived ones included (a job's ref may name one)
  * @param {Job[]} jobs
  * @param {Iterable<number>} openIssues
  * @param {QueueEntry[]} [queue] the build queue (GET /api/queue), empty by default
- * @returns {{ top: Cells, rows: Row[] }}
+ * @returns {{ top: Cells }}
  */
 export function board(list, jobs, openIssues, queue = []) {
   const open = new Set(openIssues);
   const top = emptyCells();
-  /** @type {Row[]} */
-  const rows = [];
   for (const bundle of byUpdated(list)) {
     if (bundle.stage === "archived" || bundle.stage === "merged") continue;
     const own = bundleJobs(list, bundle, jobs);
@@ -217,45 +214,16 @@ export function board(list, jobs, openIssues, queue = []) {
     const drafting = own.some(
       (j) => (j.command === "draft" || j.command === "revise") && j.state !== "done",
     );
-    const anyPosted = bundle.parts.some((p) => p.issue != null);
-    if (anyPosted && bundle.parts.length > 1) {
-      const cells = emptyCells();
-      for (const part of bundle.parts) {
-        const partJobs = jobs.filter((j) => namesPart(j, part));
-        const column = partColumn(part, jobs, drafting);
-        if (!column) continue;
-        cells[column].cards.push({
-          key: `${bundle.key}:${part.file ?? part.issue ?? part.run?.dir ?? part.part}`,
-          bundle,
-          part,
-          column,
-          jobs: partJobs,
-          waiting: partJobs.some((j) => j.state === "waiting"),
-          blockedBy: blockers(part, open),
-          queued: queuedFor(part, queue),
-        });
-      }
-      rows.push({
-        key: bundle.key,
-        bundle,
-        ...rowSummary(bundle),
-        waiting: own.some((j) => j.state === "waiting"),
-        jobs: own.filter(namesBundle),
-        cells,
-      });
-      continue;
-    }
-    const part = bundle.parts.length === 1 ? bundle.parts[0] : null;
-    // Nothing posted: Drafting while being drafted, else Ideas with no draft
-    // yet, else Ready to Build, as a draft to post.
+    const part = bundle.parts[0] ?? null;
     /** @type {Column | null} */
-    const column = !anyPosted
-      ? drafting
-        ? "drafting"
-        : bundle.stage === "idea"
-          ? "ideas"
-          : "toBuild"
-      : partColumn(/** @type {Part} */ (part), jobs);
+    const column =
+      part?.issue != null
+        ? partColumn(part, jobs)
+        : drafting
+          ? "drafting"
+          : bundle.stage === "idea"
+            ? "ideas"
+            : "toBuild";
     if (!column) continue;
     const cardJobs = jobs.filter((j) => own.includes(j) || (part && namesPart(j, part)));
     top[column].cards.push({
@@ -266,10 +234,11 @@ export function board(list, jobs, openIssues, queue = []) {
       jobs: cardJobs,
       waiting: cardJobs.some((j) => j.state === "waiting"),
       blockedBy: part ? blockers(part, open) : [],
+      blockedByDrafts: draftBlockers(part, list),
       queued: queuedFor(part, queue),
     });
   }
-  return { top, rows };
+  return { top };
 }
 
 /**
@@ -280,7 +249,7 @@ export const waitingCount = (jobs) => jobs.filter((j) => j.state === "waiting").
 
 /**
  * The jobs that have not ended (running or waiting), in their order: those a
- * card or a row's header shows a pill for. Ended jobs stay on the job list
+ * card shows a pill for. Ended jobs stay on the job list
  * until "Clear finished" but get no pill.
  * @param {Job[]} jobs
  */
@@ -304,48 +273,28 @@ export function bundleTitle(bundle) {
 }
 
 /**
- * How many parts a top-row card's split has: its bundle's part count when the
- * card has no part of its own and its bundle has two or more (a split with
- * nothing posted), else null (a one-part card, an idea, a swimlane's card).
- * @param {Card} card
- * @returns {number | null}
- */
-export function splitParts(card) {
-  const n = card.bundle.parts.length;
-  return card.part == null && n >= 2 ? n : null;
-}
-
-/**
- * Where a card is, for the side panel and the answer drawer: "idea", "idea · drafting" (an idea
- * whose draft job runs or waits), "draft" (a written draft of one part, in
- * Ready to Build or in Drafting while drafted again or revised),
- * "draft · 2 parts" (a split with nothing posted, likewise), "part 3 of 4 ·
- * draft" or "part 3 of 4 · posted as #90" ("posted as #90" for a bundle of
- * one part).
+ * Where a card is, for the answer drawer: "idea", "idea · drafting" (an idea
+ * whose draft job runs or waits), "draft" (a written draft, in Ready to Build
+ * or in Drafting while drafted again or revised) or "posted as #90".
  * @param {Card} card
  */
 export function cardPlace(card) {
-  const { part } = card;
   if (card.column === "ideas") return "idea";
   if (card.column === "drafting" && card.bundle.stage === "idea") return "idea · drafting";
-  const n = splitParts(card);
-  if (n != null) return `draft · ${n} parts`;
-  if (!part) return "draft";
-  const of = part.of > 1 ? `part ${part.part} of ${part.of}` : "";
-  const state = part.issue != null ? `posted as #${part.issue}` : "draft";
-  return of ? `${of} · ${state}` : state;
+  if (card.part?.issue != null) return `posted as #${card.part.issue}`;
+  return "draft";
 }
 
 /**
- * The card's next step, for the side panel's button: answer its waiting job;
- * else unqueue a part on the build queue (`queued`); else draft an idea, post a draft in Ready to Build (a card with no
- * part, a split with nothing posted, or whose part has no issue), or build a posted part in
- * Ready to Build, or rebuild one whose run ended without a merged PR (in
- * Building) or one in Ready to Merge; none while a build runs, or while a card is in Drafting (its draft or revise runs).
- * Only a top-row card can show a waiting draft or revise's answer: a row's
- * part cards never hold those jobs. `disabled` when its part is blocked by an
- * open issue (the side panel does not use it: the button stays enabled, so
- * the dialog's refusal can be reached).
+ * The card's next step, for the confirm dialog: answer its waiting job;
+ * else unqueue a packet on the build queue (`queued`); else draft an idea,
+ * post a draft in Ready to Build (one with no issue), or build a posted packet
+ * in Ready to Build, or rebuild one whose run ended without a merged PR (in
+ * Building) or one in Ready to Merge; none while a build runs, or while a
+ * card is in Drafting (its draft or revise runs). `disabled` only when its
+ * packet is blocked by an open issue, not by a sibling draft not posted yet
+ * (`blockedByDrafts`), which does not stop a post (the dialog does not use
+ * it: its button stays enabled, so the dialog's refusal can be reached).
  * @param {Card} card
  * @returns {{ action: "answer", job: Job, disabled: boolean }
  *   | { action: "draft" | "post" | "build" | "unqueue", disabled: boolean } | null}
@@ -410,13 +359,11 @@ export function dropStep(card, column) {
 }
 
 /**
- * The part a card's Post posts: its own part with a draft, else its bundle's
- * first draft not posted yet, else null.
+ * The packet a card's Post posts: the card's own, when it has a draft, else null.
  * @param {Card} card
  * @returns {Part | null}
  */
-export const postPart = (card) =>
-  card.part?.file ? card.part : (card.bundle.parts.find((p) => p.file && p.issue == null) ?? null);
+export const postPart = (card) => (card.part?.file ? card.part : null);
 
 /** How many earlier runs an estimate goes by, the most recent. */
 export const ESTIMATE_RUNS = 10;
@@ -471,16 +418,14 @@ const BUILD_DOES = [
  * A step the confirm dialog offers: its command and target, the part it acts
  * on (post's draft, build's part, when known), what it will do, its estimate,
  * and, for a build blocked by an open issue, a refusal naming the first one
- * and offering to build it instead. `parts` is the post's `parts` option: the
- * card's own part number, for a draft part's card in a bundle's row, which
- * posts only that part. `queue`, on the build of a part in Ready to Build
- * (blocked or not), is the Approve step beside it: approve the build and put
- * it on the build queue (POST /api/queue), labelled "Approve", or "Approve,
- * and build once #n is merged" for a part blocked by #n.
+ * and offering to build it instead. `queue`, on the build of a packet in
+ * Ready to Build (blocked or not), is the Approve step beside it: approve the
+ * build and put it on the build queue (POST /api/queue), labelled "Approve",
+ * or "Approve, and build once #n is merged" for a packet blocked by #n.
  * @typedef {{ command: "draft" | "post" | "build", target: string, part: Part | null,
  *   does: string[], estimate: ReturnType<typeof stepEstimate>,
  *   refusal: { issue: number, text: string, offer: string } | null,
- *   parts?: string, queue?: { command: "queue", target: string, label: string } | null }} StepPlan
+ *   queue?: { command: "queue", target: string, label: string } | null }} StepPlan
  */
 
 /**
@@ -522,9 +467,10 @@ const buildPlan = (issue, part, blockedBy, jobs, approvable = false) => {
 
 /**
  * The confirm dialog's plan for a card's next step (nextAction): draft from
- * the idea's source, post the draft's path, or build the part's issue (with
- * an Approve step for a part in Ready to Build not queued yet). A queued
- * part's plan (its next step is Unqueue) is its build now, with no Approve,
+ * the idea's source, post the draft's path (it posts that draft alone), or
+ * build the packet's issue (with an Approve step for a packet in Ready to
+ * Build not queued yet). A queued packet's plan (its next step is Unqueue) is
+ * its build now, with no Approve,
  * so a queued card dropped on Building can still be built at once. Null when
  * the next step is none or Answer, or cannot be taken from the card (no
  * source, draft or issue).
@@ -543,9 +489,9 @@ export function stepPlan(card, jobs) {
       part: null,
       does: [
         "reads the idea and the repository",
-        "writes a task packet (or a split of several) to .factory/packets/",
+        "writes a task packet to .factory/packets/ (or several, each a bundle of its own)",
         "may ask you questions as it goes",
-        "opens a GitHub issue labelled factory from it (every part of a split), so it lands in Ready to Build",
+        "opens a GitHub issue labelled factory from each packet, so it lands in Ready to Build",
         "Others with access to the repository will see it.",
       ],
       estimate: stepEstimate("draft", jobs),
@@ -555,20 +501,6 @@ export function stepPlan(card, jobs) {
   if (next?.action === "post") {
     const part = postPart(card);
     if (!part?.path) return null;
-    // A draft part's own card in a bundle's row posts that part alone.
-    if (card.part === part && part.of > 1 && part.issue == null)
-      return {
-        command: "post",
-        target: part.path,
-        part,
-        parts: String(part.part),
-        does: [
-          `Open one GitHub issue, labelled factory, from part ${part.part} of ${part.of}; the other drafts stay as they are.`,
-          "Others with access to the repository will see it.",
-        ],
-        estimate: stepEstimate("post", jobs),
-        refusal: null,
-      };
     return {
       command: "post",
       target: part.path,

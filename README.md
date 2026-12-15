@@ -21,6 +21,14 @@ pnpm exec zymase doctor   # check this repository and machine are ready
 issue its Blocked by names is closed. Drop `--stack-on` from any script that
 passes it. Open stacked PRs are left alone: merge or rebase them by hand.
 
+Drafts now make one bundle per packet. Right after upgrading, and before
+`zymase ui`, run `pnpm exec zymase backfill`, then `pnpm exec zymase unsplit`
+(`pnpm exec zymase unsplit --dry-run` first to preview), which makes each part
+of an old split its own bundle. Until unsplit runs, the parts of an old split
+show as separate drafts sharing one bundle, and nothing else warns about this.
+
+`zymase post --parts` is removed: post each draft with `zymase post <file>`.
+
 ### Upgrading from 0.1.0
 
 0.2.0 replaces the `factory` and `packet` commands with `zymase`, with no

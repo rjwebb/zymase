@@ -22,25 +22,23 @@ import {
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
+  draftBlockers,
   draftSource,
   dropStep,
   jobPillText,
   liveJobs,
-  splitParts,
   stepPlan,
   waitingCount,
 } from "./board.mjs";
 import {
-  buildAllPlan,
   bundleJobs,
   bundleSummary,
-  canBuildAll,
   isDrafting,
+  isPosting,
   partJobs,
   partStatus,
   partStep,
   partWaitsOn,
-  postingParts,
   shortId,
   stageCounts,
 } from "./bundle-view.mjs";
@@ -49,7 +47,6 @@ import { ErrorNote } from "./ErrorNote.jsx";
 import { Markdown } from "./Markdown.jsx";
 import { NEW_IDEA_HINT, NEW_IDEA_PROMPT, newIdeaCopy, newIdeaKey } from "./new-idea.mjs";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
-import { blockedWarnings, draftSummary, partNote, postSpec, reviewing } from "./review.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
@@ -87,9 +84,8 @@ const IMAGE_NOTE =
  * "+ Add image" link uploads more, with IMAGE_NOTE as its tooltip; `note` is
  * said instead when read-only. `version` reads the list again; `onChanged` is called after
  * an upload or a removal. Errors go to `setError`: a refused file adds none of
- * the files picked with it. Shown under a local idea's text and in each open
- * part with a draft; a later part of a split shows its first part's images,
- * which every part shares (the server's images route). Read-only for an
+ * the files picked with it. Shown under a local idea's text and in the
+ * bundle's packet when it has a draft. Read-only for an
  * archived bundle, and for a draft of a GitHub issue (imagesFromIssue).
  */
 function Images({ path, readOnly = false, note = "", version, onChanged, setError }) {
@@ -375,9 +371,9 @@ function OptionFields({ fields, values, setValues, extra = {}, locked = {} }) {
 
 /**
  * Draft's options (ask, model, effort, budget), under the bundle. Draft again
- * (`again`) sends force, so it says first what it overwrites (the bundle's
- * drafts in .factory/packets/, `<key>.md` and any split parts), and that
- * unsaved edits here are lost. While the idea has unsaved edits
+ * (`again`) sends force, so it says first what it overwrites (the drafts in
+ * .factory/packets/ drafted from the idea, `<key>.md` and any drafted with
+ * it), and that unsaved edits here are lost. While the idea has unsaved edits
  * (`ideaDirty`), its button says it saves them first ("Save and draft").
  */
 function DraftForm({ bundleKey, again, dirty, ideaDirty, onStart, onCancel }) {
@@ -393,8 +389,8 @@ function DraftForm({ bundleKey, again, dirty, ideaDirty, onStart, onCancel }) {
     >
       {again && (
         <p className="error">
-          Drafting again overwrites this bundle's drafts in .factory/packets/ ({bundleKey}.md and
-          any split parts).
+          Drafting again overwrites the drafts in .factory/packets/ drafted from this idea (
+          {bundleKey}.md and any drafted with it).
           {dirty && " Your unsaved edits here are lost."}
         </p>
       )}
@@ -448,8 +444,8 @@ function BrainstormForm({ ideaDirty, onStart, onCancel }) {
 
 /**
  * Revise's comment box and its options (ask, model, effort, budget), under
- * the part it revises; it starts a `revise` job on the first part's issue
- * number or key (reviseTarget).
+ * the packet it revises; it starts a `revise` job on the draft's key, its
+ * file name without `.md` (reviseTarget).
  */
 function ReviseForm({ dirty, onStart, onCancel }) {
   const fields = workFields("revise");
@@ -490,31 +486,20 @@ function ReviseForm({ dirty, onStart, onCancel }) {
 
 /**
  * Asks before starting a `post` job: posting writes to GitHub, where others
- * see it; it says whether it writes to the part's issue or opens a new one.
- * On any part of a split it offers to post every part without asking (yes);
- * a split with no part posted shows the review screen instead, which has no
- * Post… of its own, so in practice that is a split with a part posted.
+ * see it; it says whether it writes to the packet's issue or opens a new one.
+ * Post asks nothing more and has no options, so its `opts` are `{}`.
  */
 function PostConfirm({ part, dirty, onPost, onCancel }) {
-  const context = { of: part.of };
-  const fields = workFields("post", context);
-  const [values, setValues] = useState(() => initialValues(fields));
   return (
     <div className="inline-form confirm">
       <p>
         {part.issue
           ? `Write this draft to issue #${part.issue} on GitHub?`
           : "Open a new GitHub issue, labelled factory, from this draft?"}{" "}
-        {part.of > 1 && !values.yes && "Post asks again before posting every part of the split. "}
         <span className="muted">Others with access to the repository will see it.</span>
       </p>
-      <OptionFields fields={fields} values={values} setValues={setValues} />
       <div className="buttons">
-        <button
-          type="button"
-          className="primary"
-          onClick={() => onPost(jobOpts("post", values, context))}
-        >
+        <button type="button" className="primary" onClick={() => onPost(jobOpts("post", {}))}>
           {dirty ? "Save and post" : "Post"}
         </button>
         <button type="button" onClick={onCancel}>
@@ -580,116 +565,18 @@ function BuildForm({ issue, run, dirty, onStart, onCancel }) {
 }
 
 /**
- * "Build all…"'s form, in the bundle view (BundleActions) and in a dialog
- * over the Bundles board (BuildAllDialog, from a bundle's row header): it
- * puts every part buildAllPlan picks on the build queue, never starting a
- * job itself. Each part is built as a separate PR, from main. It shows
- * build's options (workFields "build"; force when a part to build has an
- * earlier run), and lists the issues it queues. "Approve all" calls
- * approveBuild (POST /api/queue) for each, in part order; a failed approval
- * shows its error and stops the rest. Either way it then calls `onApproved`
- * (which reads the queue again), and on success `onDone`. The queue starts
- * each part once nothing blocks or conflicts with it, so a part whose
- * Blocked by names an earlier part waits until that part's issue is closed.
- */
-function BuildAllForm({ parts, jobs, queue, onApproved, onDone, onCancel }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const plan = buildAllPlan(parts, jobs, queue);
-  const context = {
-    run: plan.some((e) => parts.find((p) => p.issue === e.issue)?.run),
-  };
-  const fields = workFields("build", context);
-  const [values, setValues] = useState(() => initialValues(workFields("build", { run: true })));
-  const approveAll = async () => {
-    const opts = jobOpts("build", values, context);
-    setBusy(true);
-    setError("");
-    let ok = true;
-    for (const { issue } of plan) {
-      try {
-        await approveBuild(issue, opts);
-      } catch (e) {
-        setError(`Could not approve #${issue}: ${e.message}`);
-        ok = false;
-        break;
-      }
-    }
-    setBusy(false);
-    onApproved?.();
-    if (ok) onDone?.();
-  };
-  return (
-    <form
-      className="inline-form build-all"
-      onSubmit={(e) => {
-        e.preventDefault();
-        approveAll();
-      }}
-    >
-      <OptionFields
-        fields={fields}
-        values={values}
-        setValues={setValues}
-        extra={{ force: values.post ? ", and close its PR" : "" }}
-      />
-      <ul className="build-all-plan">
-        {plan.map(({ issue }) => (
-          <li key={issue}>#{issue}</li>
-        ))}
-      </ul>
-      {error && <p className="error">{error}</p>}
-      <div className="buttons">
-        <button type="submit" className="primary" disabled={busy || !plan.length}>
-          Approve all
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/**
- * BuildAllForm in a modal over the Bundles board, opened from a bundle's row
- * header, as StepDialog is: Escape or Cancel closes it, as does approving.
- */
-function BuildAllDialog({ bundle, jobs, queue, onApproved, onClose }) {
-  const dialog = useRef(null);
-  useEffect(() => {
-    const d = dialog.current;
-    if (d && !d.open) d.showModal();
-  }, []);
-  const close = () => dialog.current?.close();
-  return (
-    <dialog ref={dialog} className="step-dialog" onClose={onClose}>
-      <h3>Build all of {bundleTitle(bundle)}</h3>
-      <BuildAllForm
-        parts={bundle.parts}
-        jobs={jobs}
-        queue={queue}
-        onApproved={onApproved}
-        onDone={close}
-        onCancel={close}
-      />
-    </dialog>
-  );
-}
-
-/**
- * The name a bundle's drafts have in .factory/packets/: its first draft's key,
+ * The name a bundle's draft has in .factory/packets/: its draft's key,
  * else its local idea's, else its key (a bundle with an ID is keyed by it).
  */
 function draftKeyOf(bundle) {
   const part = bundle.parts.find((p) => p.file);
-  if (part) return reviseTarget(part.file, part.part);
+  if (part) return reviseTarget(part.file);
   if (bundle.idea?.kind === "local") return bundle.idea.file.replace(/\.md$/, "");
   return bundle.key;
 }
 
 /**
- * The bundle's own actions, above its parts; none for an archived bundle. At
+ * The bundle's own actions, above its packet; none for an archived bundle. At
  * `idea`: "Draft…" (a `draft` job on the idea's file or issue number),
  * "Brainstorm…" for a local idea file (brainstormTarget; BrainstormForm, a
  * `brainstorm` job on the file, whose questions are answered in the answer
@@ -704,27 +591,11 @@ function draftKeyOf(bundle) {
  * ask a question: the form closes, or stays open if the job could not start
  * (the error shows in the view), and the job is in the Jobs list at once.
  *
- * When more than one part can be built now (canBuildAll, from `jobs` and the
- * build queue `queue`), "Build all…" opens BuildAllForm (`action`
- * "buildAll"), which puts those parts on the build queue, each part a
- * separate PR, then calls `onQueueChanged` and closes.
- *
- * `dirty` is whether the drafts have unsaved edits, for Draft again's warning;
+ * `dirty` is whether the draft has unsaved edits, for Draft again's warning;
  * `ideaDirty` whether the idea has, which Draft, Draft again and Brainstorm save first with
  * `saveIdea`, starting no job when that fails.
  */
-function BundleActions({
-  bundle,
-  action,
-  setAction,
-  start,
-  dirty,
-  ideaDirty = false,
-  saveIdea,
-  jobs = [],
-  queue = [],
-  onQueueChanged,
-}) {
+function BundleActions({ bundle, action, setAction, start, dirty, ideaDirty = false, saveIdea }) {
   const idea = bundle.idea;
   const source =
     idea?.kind === "local" ? idea.path : idea?.kind === "issue" ? String(idea.number) : "";
@@ -732,22 +603,12 @@ function BundleActions({
   const canDraft = bundle.stage === "idea" && Boolean(source);
   const canDraftAgain = bundle.parts.some((p) => p.file) && Boolean(source);
   const ideaFile = brainstormTarget(bundle);
-  const buildAll = canBuildAll(bundle.parts, jobs, queue);
-  if (!canDraft && !canDraftAgain && !issueIdea && !buildAll) return null;
+  if (!canDraft && !canDraftAgain && !issueIdea) return null;
   const toggle = (name) => setAction(action === name ? null : name);
   return (
     <>
-      {(canDraft || issueIdea || buildAll) && (
+      {(canDraft || issueIdea) && (
         <div className="buttons bundle-actions">
-          {buildAll && (
-            <button
-              type="button"
-              className={action === "buildAll" ? "active" : ""}
-              onClick={() => toggle("buildAll")}
-            >
-              Build all…
-            </button>
-          )}
           {canDraft && (
             <button
               type="button"
@@ -816,16 +677,6 @@ function BundleActions({
           onStart={(opts) =>
             start({ command: "build", target: source, opts }).then((job) => job && setAction(null))
           }
-          onCancel={() => setAction(null)}
-        />
-      )}
-      {action === "buildAll" && buildAll && (
-        <BuildAllForm
-          parts={bundle.parts}
-          jobs={jobs}
-          queue={queue}
-          onApproved={onQueueChanged}
-          onDone={() => setAction(null)}
           onCancel={() => setAction(null)}
         />
       )}
@@ -949,10 +800,11 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
 }
 
 /**
- * One part of an opened bundle, in a box that is always shown. Its head: the
- * title, and under it part n of m, its issue's number, its status
- * (partStatus: draft, posted, building, PR open…), what it waits on
- * (partWaitsOn: "waits on part 1 (#164)") and lint. Then its step (PartStep:
+ * The bundle's packet, in a box that is always shown. Its head: the title,
+ * and under it its issue's number, its status (partStatus: draft, posted,
+ * building, PR open…), what it waits on (partWaitsOn, from the open issues
+ * and `drafts`, the sibling drafts it names that are not posted yet: "waits
+ * on #164, draft Faster builds") and lint. Then its step (PartStep:
  * what to decide or do now, such as "PR #166 is ready: review it and merge it
  * on GitHub.", with its buttons), then its packet, the only part that folds,
  * headed by its file path and when the draft was last modified: its issue
@@ -960,30 +812,22 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
  * finished time) and PR with theirs, its tools (PartButtons), its images,
  * then its draft rendered as Markdown (Markdown.jsx, which makes no raw HTML)
  * across the view's width. The packet is open at first on a draft not posted
- * yet (the draft is what to look at then), on the review screen and with no
- * step; folded once posted. When the address names the part
- * (`openFromAddress`) its packet opens and the part scrolls into view; the
- * user opening or closing the packet calls `onOpenChange`, which names the
- * part in the address or drops it. Check, Revise and Post act on the file, so
+ * yet (the draft is what to look at then) and with no step; folded once
+ * posted. Check, Revise and Post act on the file, so
  * they save unsaved edits first ("Save and check"). After each job waits or
  * ends (`version`) the draft is read again: an unedited editor takes the new
  * text, and an edited one says the file changed and offers to load it.
- * Build… shows at `posted` and `built` on a part with an issue.
- * A part whose build is on the build queue (`queued`, its GET /api/queue
+ * Build… shows at `posted` and `built` on a packet with an issue.
+ * A packet whose build is on the build queue (`queued`, its GET /api/queue
  * entry; given only over the board) shows "Queued" and why it waits under its
  * head, with Unqueue (`onUnqueue`); the queue runs only while `zymase ui` runs.
- * An archived bundle's part shows its text read-only, with no actions. On the
- * review screen (`review`) it labels Check "Check against code",
- * has no Post of its own, and gives the screen its save through `onSaver`, so
- * the screen's Post saves unsaved edits first.
- * Each running or waiting job of the part (partJobs: a build, post or check
+ * An archived bundle's packet shows its text read-only, with no actions.
+ * Each running or waiting job of the packet (partJobs: a build, post or check
  * of it) has a pill (JobPill, "build · running") linking to the job's view:
- * beside the step's sentence, or in the head when there is no step (the
- * review screen, an archived bundle).
- * While a post that posts the part runs or waits (postingParts: every part
- * for a post of the whole split, only the named parts for a post with
- * `parts`), its Post buttons (Post…, Update issue…) are disabled
- * (`posting`, given to PartStep and PartButtons).
+ * beside the step's sentence, or in the head when there is no step (an
+ * archived bundle).
+ * While a post of it runs or waits (isPosting), its Post buttons (Post…,
+ * Update issue…) are disabled (`posting`, given to PartStep and PartButtons).
  */
 function PartPanel({
   part,
@@ -991,15 +835,12 @@ function PartPanel({
   jobs = [],
   drafting = false,
   openIssues = new Set(),
+  drafts = [],
   start,
   onDirty,
   onSaved,
   setError,
   version,
-  review = false,
-  onSaver,
-  openFromAddress = false,
-  onOpenChange,
   queued = null,
   onUnqueue,
 }) {
@@ -1007,7 +848,6 @@ function PartPanel({
   const [saved, setSaved] = useState(null);
   const [onDisk, setOnDisk] = useState(null);
   const [action, setAction] = useState(null);
-  const box = useRef(null);
   const [editing, setEditing] = useState(false);
   const dirty = text !== null && text !== saved;
   const id = part.file ?? "";
@@ -1039,7 +879,7 @@ function PartPanel({
         } else if (draft.text !== last) setOnDisk(draft.text);
       })
       .catch((e) => {
-        // A revise can merge a split and delete this part; the reloaded list drops it.
+        // A draft can be deleted (by draft again, say); the reloaded list drops it.
         if (e.message !== "no such draft") setError(e.message);
       });
   }, [part.file, version, setError]);
@@ -1058,13 +898,6 @@ function PartPanel({
       return false;
     }
   };
-  const saver = useRef(save);
-  saver.current = save;
-  useEffect(() => {
-    if (!onSaver) return;
-    onSaver(id, saver);
-    return () => onSaver(id, null);
-  }, [id, onSaver]);
   /** Saves, then starts the job; resolves the job, or nothing if either failed. */
   const saveThenStart = async (spec) => {
     if (await save()) return start(spec);
@@ -1074,7 +907,7 @@ function PartPanel({
     setSaved(onDisk);
     setOnDisk(null);
   };
-  const target = part.file ? reviseTarget(part.file, part.part) : "";
+  const target = part.file ? reviseTarget(part.file) : "";
   const canBuild = (bundle.stage === "posted" || bundle.stage === "built") && part.issue;
   const archived = bundle.stage === "archived";
   const fromIssue = part.file ? imagesFromIssue(part.file) : null;
@@ -1082,41 +915,23 @@ function PartPanel({
 
   const lintProblems = part.lint && (part.lint.missing.length > 0 || part.lint.warnings.length > 0);
   const status = partStatus(part, jobs, drafting);
-  const waitsOn = partWaitsOn(part, bundle.parts, openIssues);
-  const step = review ? null : partStep(part, bundle, jobs, drafting, waitsOn);
+  const waitsOn = partWaitsOn(part, openIssues, drafts);
+  const step = partStep(part, bundle, jobs, drafting, waitsOn);
   const pills = partJobs(part, jobs).map((job) => <JobPill key={job.id} job={job} />);
-  const posting = postingParts(bundle, jobs).has(part.part);
+  const posting = isPosting(part, jobs);
   // The packet (its file, history, tools and text) is open on a draft not
-  // posted yet, where the draft is what to look at, and when the address
-  // names the part; folded once it is posted, under the step.
-  const [packetOpen, setPacketOpen] = useState(
-    review || openFromAddress || part.issue == null || !step,
-  );
-  // What the page last knew of the packet, so the toggle the browser fires
-  // for a packet rendered open, or opened from the address, is not taken as
-  // the user opening it.
-  const shownOpen = useRef(packetOpen);
-  // The address names this part (on load, Back or Forward): open its packet and bring it into view.
-  useEffect(() => {
-    if (!openFromAddress) return;
-    shownOpen.current = true;
-    setPacketOpen(true);
-    box.current?.scrollIntoView({ block: "start" });
-  }, [openFromAddress]);
+  // posted yet, where the draft is what to look at; folded once it is
+  // posted, under the step.
+  const [packetOpen, setPacketOpen] = useState(part.issue == null || !step);
 
   return (
-    <section ref={box} className="editor part-panel">
+    <section className="editor part-panel">
       <div className="part-head">
         <span className="part-line">
           <span className="part-title" title={part.path ?? undefined}>
             {part.title || part.file || `#${part.issue ?? ""} (no draft here)`}
           </span>
           <span className="part-facts small">
-            {part.of > 1 && (
-              <span className="muted">
-                part {part.part} of {part.of}
-              </span>
-            )}
             {part.issue != null && <Issue part={part} brief />}
             <span className={`badge status-${status.label.split(" ")[0]}`}>{status.label}</span>
             {waitsOn.length > 0 && (
@@ -1157,11 +972,7 @@ function PartPanel({
         open={packetOpen}
         onToggle={(e) => {
           // The browser fires toggle when the packet opens or closes, by a click or from code.
-          const isOpen = e.currentTarget.open;
-          setPacketOpen(isOpen);
-          if (isOpen === shownOpen.current) return;
-          shownOpen.current = isOpen;
-          onOpenChange?.(isOpen);
+          setPacketOpen(e.currentTarget.open);
         }}
       >
         <summary className="part-packet-head small">
@@ -1222,7 +1033,6 @@ function PartPanel({
             saveThenStart={saveThenStart}
             start={start}
             onEdit={() => setEditing(true)}
-            review={review}
             stepPosts={step?.kind === "post"}
             posting={posting}
           />
@@ -1262,19 +1072,17 @@ function PartPanel({
 }
 
 /**
- * The top of an open part: its step (bundle-view.mjs partStep), the one thing
+ * The top of the packet: its step (bundle-view.mjs partStep), the one thing
  * to decide or do about it now, as a sentence with a detail line under it and
  * the step's buttons. An open PR: "Review PR #n ↗" (opens it on GitHub, where
- * it is merged) and "Build again…" for when it is wrong; a part to build or
+ * it is merged) and "Build again…" for when it is wrong; a packet to build or
  * build again: its buildLabel (Build… or "Build again…"); one whose build
- * waits on another to merge:
+ * waits on an issue or draft to merge:
  * "Build anyway…"; a draft: Post…. Build… and Post… open their forms here.
  * Beside the sentence, `pills`: a JobPill for each running or waiting job of
- * the part (partJobs), such as "Building now." then "build · running", each
- * linking to the job's view. While a post that posts the part runs or waits
- * (`posting`: every part for a post of the whole split, only the named parts
- * for a post with `parts`), Post… is disabled and its form not shown, and
- * the step says "Posting now.".
+ * the packet (partJobs), such as "Building now." then "build · running", each
+ * linking to the job's view. While a post of it runs or waits (`posting`),
+ * Post… is disabled and its form not shown, and the step says "Posting now.".
  */
 function PartStep({
   step,
@@ -1350,14 +1158,12 @@ function PartStep({
 }
 
 /**
- * A part's packet tools, under its step (PartStep), which holds Build… and
+ * The packet's tools, under its step (PartStep), which holds Build… and
  * Post…: Edit, Save, Check and Revise on its draft, then, on a posted draft,
  * "Update issue…", which posts the draft to its issue again. With no step
- * (the review screen, an archived bundle) Build… comes first here, when the
- * part can be built (`canBuild`). While a post that posts the part runs or
- * waits (`posting`: every part for a post of the whole split, only the named
- * parts for a post with `parts`), Post… and "Update issue…" are disabled and
- * the post form is not shown.
+ * Build… comes first here, when the packet can be built (`canBuild`). While a
+ * post of it runs or waits (`posting`), Post… and "Update issue…" are
+ * disabled and the post form is not shown.
  */
 function PartButtons({
   part,
@@ -1371,12 +1177,11 @@ function PartButtons({
   saveThenStart,
   start,
   onEdit,
-  review,
   stepPosts,
   posting = false,
 }) {
-  const check = review ? "Check against code" : "Check";
-  const canPost = part.file && !review;
+  const check = "Check";
+  const canPost = part.file;
   return (
     <>
       <div className="buttons">
@@ -1609,28 +1414,12 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
   );
 }
 
-const COLLAPSED_KEY = "zymase-board-collapsed";
-
-/**
- * The keys of the board's rows collapsed last in this tab (sessionStorage);
- * none at first, so rows start expanded.
- */
-function savedCollapsed() {
-  try {
-    const keys = JSON.parse(window.sessionStorage.getItem(COLLAPSED_KEY) ?? "null");
-    if (Array.isArray(keys) && keys.every((k) => typeof k === "string")) return keys;
-  } catch {
-    // not JSON; none
-  }
-  return [];
-}
-
 /**
  * What the Bundles board and a bundle's view are made from: the ideas, drafts,
  * runs, PRs and bundle records, loaded again as jobs wait or end and as the
  * server's copy of GitHub changes (the issues and PRs come from that copy;
  * GET /api/prs for the PRs). `refresh` ("Refresh from GitHub") asks the server
- * to read GitHub again. Also the job view's, to name a job's bundle and part,
+ * to read GitHub again. Also the job view's, to name a job's bundle and issue,
  * and the Merged and Archived screens'.
  */
 export function useSources(jobsVersion) {
@@ -1717,25 +1506,20 @@ export function SourceErrors({ sources, error, setError }) {
 
 /**
  * The Bundles screen: a board (board.mjs) with a column per stage (Ideas,
- * Drafting, Ready to Build, Building, Ready to Merge), a top row
- * of the ideas, drafts and one-part bundles, and a row per bundle of two or
- * more parts once one is posted; a draft not posted yet sits in Ready to
- * Build with Post as its step, and Build once it has an issue; merged bundles are on the Merged screen
- * instead, linked from the header. Clicking a card, or a row's Open, opens its
+ * Drafting, Ready to Build, Building, Ready to Merge) and a card per bundle;
+ * a draft not posted yet sits in Ready to Build with Post as its step, and
+ * Build once it has an issue; merged bundles are on the Merged screen
+ * instead, linked from the header. Clicking a card opens its
  * bundle's view in a modal over the board (BundleModal), at `#/bundles/<id>`
- * (`openBundle`), so the modal has a link of its own and Back closes it; the open
- * bundle's cards are highlighted. A part's card opens its part too
- * (`#/bundles/<id>/part/<n>`, `openPart`), and opening or closing a part in
- * the modal calls `onOpenPart`. Dragging an idea to Drafting or a posted part from Ready to Build to
- * Building, within its own
- * row, opens that step's confirm dialog (any other drop snaps back);
+ * (`openBundle`), so the modal has a link of its own and Back closes it; the
+ * open bundle's card is highlighted. Dragging an idea to Drafting or a posted
+ * packet from Ready to Build to Building opens that step's confirm dialog
+ * (any other drop snaps back);
  * jobs start through `onStart`. The dialog's Approve puts a Ready to Build
- * part's build on the build queue (useQueue, GET /api/queue) instead: the
- * part stays in Ready to Build marked Queued, with why it waits, until the
- * server starts its build, and its part in the bundle modal has Unqueue. The
- * queue runs only while `zymase ui` runs. A bundle's row header has "Build
- * all…" when more than one of its parts can be built now: BuildAllDialog
- * queues them all, each part a separate PR. "+ New idea" opens its form in a modal over
+ * packet's build on the build queue (useQueue, GET /api/queue) instead: the
+ * card stays in Ready to Build marked Queued, with why it waits, until the
+ * server starts its build, and its packet in the bundle modal has Unqueue.
+ * The queue runs only while `zymase ui` runs. "+ New idea" opens its form in a modal over
  * the board; the idea it adds shows on the board, which stays open.
  * A waiting job's "Answer n questions" (on its card), and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
@@ -1743,61 +1527,39 @@ export function SourceErrors({ sources, error, setError }) {
  * waiting on you" (when any job waits), "+ New idea", "Refresh from GitHub",
  * and links to the Merged, Archived and Log screens.
  */
-export function Work({
-  jobsVersion,
-  jobs,
-  onStart,
-  onJobsChanged,
-  openBundle,
-  openPart,
-  onOpenPart,
-  onBundleTitle,
-}) {
+export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, onBundleTitle }) {
   const data = useSources(jobsVersion);
   const { sources, error, setError, load, refresh } = data;
   const { queue, load: loadQueue } = useQueue(sources);
   // Whether the "+ New idea" form is open, and why a new idea's draft did not start.
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
-  const [collapsed, setCollapsed] = useState(savedCollapsed);
-  useEffect(() => {
-    window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
-  }, [collapsed]);
   // The key of the card being dragged, and of the card dropped whose step's dialog is open.
   const [dragged, setDragged] = useState(null);
   const [dropped, setDropped] = useState(null);
   // The id of the job whose questions the answer drawer shows.
   const [answering, setAnswering] = useState(null);
-  // The key of the row whose "Build all…" dialog is open.
-  const [buildingAll, setBuildingAll] = useState(null);
 
   const all = sources ? bundles(sources) : [];
   const open = Object.keys(sources?.ideas.issueTimes ?? {}).map(Number);
-  const { top, rows } = board(all, jobs ?? [], open, queue);
+  const { top } = board(all, jobs ?? [], open, queue);
   const waiting = waitingCount(jobs ?? []);
-  const cards = [top, ...rows.map((r) => r.cells)].flatMap((cells) =>
-    COLUMNS.flatMap((c) => cells[c].cards),
-  );
+  const cards = COLUMNS.flatMap((c) => top[c].cards);
   // The open bundle's key, whatever names it in the address (ID, key or issue).
   const selected = openBundle ? (findBundle(all, openBundle)?.key ?? null) : null;
   const droppedCard = cards.find((c) => c.key === dropped) ?? null;
   const drag = { dragged, onDrag: setDragged, onDrop: setDropped };
-  const toggleRow = (key) =>
-    setCollapsed(
-      collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
-    );
   const select = (card) => {
     const open = card.bundle.id ?? card.bundle.key;
-    window.location.hash = routeHash({ screen: "bundles", open, part: card.part?.part });
+    window.location.hash = routeHash({ screen: "bundles", open });
   };
   const closeModal = () => {
     window.location.hash = routeHash({ screen: "bundles" });
   };
-  const topCount = COLUMNS.reduce((n, c) => n + top[c].cards.length, 0);
   const longest = firstWaiting(jobs ?? []);
   const answerJob = (jobs ?? []).find((j) => j.id === answering);
   const answerCard = cards.find((c) => c.jobs.some((j) => j.id === answering)) ?? null;
-  // A draft or revise of a bundle's row is on none of its cards: its bundle stands in.
+  // A job of a bundle with no card (archived or merged): its bundle stands in.
   const answerBundle = answerCard?.bundle ?? (answerJob ? findBundle(all, answerJob.ref) : null);
   const answerPlace = answerCard ?? (answerBundle ? { bundle: answerBundle, part: null } : null);
 
@@ -1846,7 +1608,7 @@ export function Work({
       <SourceErrors sources={sources} error={error} setError={setError} />
       <ErrorNote message={addError} onDismiss={() => setAddError("")} />
       {!sources && !error && <p className="muted">Loading…</p>}
-      {sources && !topCount && !rows.length && <p className="muted">No ideas, drafts or runs.</p>}
+      {sources && !cards.length && <p className="muted">No ideas, drafts or runs.</p>}
       <div className="board-layout">
         <div className="board">
           <div className="board-row board-columns">
@@ -1856,7 +1618,7 @@ export function Work({
               </div>
             ))}
           </div>
-          {topCount > 0 && (
+          {cards.length > 0 && (
             <BoardCells
               cells={top}
               selected={selected}
@@ -1865,65 +1627,6 @@ export function Work({
               {...drag}
             />
           )}
-          {rows.map((row) => {
-            const shut = collapsed.includes(row.key);
-            return (
-              <div key={row.key} className={`board-lane ${row.waiting ? "waiting" : ""}`}>
-                {/* A row's header: a toggle that collapses it, the bundle's title, "n
-                    parts · n merged · $cost" (rowSummary), "waiting on you" while any
-                    job of its bundle waits, a pill (JobPill) for each running or
-                    waiting draft or revise of the bundle (row.jobs, which no card of
-                    the row holds), "Build all…" when more than one of its parts
-                    can be built now (canBuildAll, with the board's jobs and build
-                    queue), which opens BuildAllDialog and reads the queue again
-                    once it approves, and Open (the bundle's view). */}
-                <div className="board-lane-head">
-                  <button
-                    type="button"
-                    className="link"
-                    aria-expanded={!shut}
-                    onClick={() => toggleRow(row.key)}
-                  >
-                    {shut ? "▸" : "▾"}
-                  </button>
-                  <strong>{bundleTitle(row.bundle)}</strong>
-                  <span className="muted small">
-                    {row.parts} parts · {row.merged} merged · ${row.cost.toFixed(2)}
-                  </span>
-                  {row.waiting && <span className="waiting-tag">waiting on you</span>}
-                  {liveJobs(row.jobs).map((job) => (
-                    <JobPill key={job.id} job={job} />
-                  ))}
-                  {!row.bundle.archived &&
-                    row.bundle.stage !== "archived" &&
-                    canBuildAll(row.bundle.parts, jobs ?? [], queue) && (
-                      <button
-                        type="button"
-                        className="small"
-                        onClick={() => setBuildingAll(row.key)}
-                      >
-                        Build all…
-                      </button>
-                    )}
-                  <a
-                    className="small"
-                    href={routeHash({ screen: "bundles", open: row.bundle.id ?? row.key })}
-                  >
-                    Open
-                  </a>
-                </div>
-                {!shut && (
-                  <BoardCells
-                    cells={row.cells}
-                    selected={selected}
-                    onSelect={select}
-                    onAnswer={setAnswering}
-                    {...drag}
-                  />
-                )}
-              </div>
-            );
-          })}
         </div>
       </div>
       {openBundle && (
@@ -1936,8 +1639,6 @@ export function Work({
           onClose={closeModal}
           data={data}
           jobs={jobs ?? []}
-          openPart={openPart}
-          onOpenPart={onOpenPart}
           queue={queue}
           onQueueChanged={loadQueue}
         />
@@ -1951,16 +1652,6 @@ export function Work({
           onStart={onStart}
           onApproved={loadQueue}
           onClose={() => setDropped(null)}
-        />
-      )}
-      {buildingAll && rows.some((r) => r.key === buildingAll) && (
-        <BuildAllDialog
-          key={`build-all:${buildingAll}`}
-          bundle={rows.find((r) => r.key === buildingAll).bundle}
-          jobs={jobs ?? []}
-          queue={queue}
-          onApproved={loadQueue}
-          onClose={() => setBuildingAll(null)}
         />
       )}
       {adding && (
@@ -1991,9 +1682,9 @@ export function Work({
 }
 
 /**
- * One row of the board: a cell per column, each with its cards. A cell is a
+ * The board's row of cells: a cell per column, each with its cards. A cell is a
  * drop target only for the card being dragged
- * (`dragged`) when it is in this row and dropStep allows the move; any other
+ * (`dragged`) when dropStep allows the move; any other
  * drop is refused and the browser snaps the card back. While a card is
  * dragged only the cell it may be dropped on is highlighted. A drop calls
  * `onDrop` with the card's key, which opens the step's confirm dialog, and
@@ -2050,13 +1741,43 @@ function BoardCells({ cells, selected, onSelect, onAnswer, dragged, onDrag, onDr
   );
 }
 
-/** A card's title: its part's draft title, else its bundle's. */
-const cardTitle = (card) =>
-  (card.part && card.bundle.parts.length > 1 ? card.part.title || card.part.file : null) ??
-  bundleTitle(card.bundle);
+/**
+ * A card's title: its packet's draft title, so sibling drafts of one idea
+ * are told apart, else its bundle's (bundleTitle).
+ */
+const cardTitle = (card) => card.part?.title || bundleTitle(card.bundle);
 
-/** "blocked by #1, #2". */
-const blockedText = (card) => `blocked by ${card.blockedBy.map((n) => `#${n}`).join(", ")}`;
+/**
+ * A card's "blocked by" line: "#n" for each open issue its packet's Blocked
+ * by names (`blockedBy`), then the title of each sibling draft not posted yet
+ * that it names (`blockedByDrafts`), each linked to its bundle's view. It
+ * sits under the card, outside its button, so its links can be followed.
+ */
+function BlockedBy({ card }) {
+  const items = [
+    ...card.blockedBy.map((n) => ({ key: `#${n}`, node: `#${n}` })),
+    ...card.blockedByDrafts.map((d) => ({
+      key: `draft:${d.key}`,
+      node: (
+        <a href={routeHash({ screen: "bundles", open: d.key })} draggable={false}>
+          {d.title}
+        </a>
+      ),
+    })),
+  ];
+  if (!items.length) return null;
+  return (
+    <p className="small blocked-note card-blocked-by">
+      blocked by{" "}
+      {items.map((item, i) => (
+        <span key={item.key}>
+          {i > 0 && ", "}
+          {item.node}
+        </span>
+      ))}
+    </p>
+  );
+}
 
 /**
  * A queued build's state: "Queued" and why it waits, as the server gives it
@@ -2086,10 +1807,12 @@ function JobPill({ job }) {
 }
 
 /**
- * A card: its title, "· n parts" for a split with nothing posted, and #n once
- * posted; an amber border while a job waits, and "blocked by #n" with a
- * dashed border, greyed, while blocked; "Queued" and why it waits (queuedText)
- * while its build is approved on the build queue. Draggable: `onDrag` gets its key when a drag starts and
+ * A card: its title (cardTitle) and #n once posted; an amber border while a
+ * job waits, and a dashed border, greyed, while blocked by an open issue;
+ * "Queued" and why it waits (queuedText) while its build is approved on the
+ * build queue. Under it, the "blocked by" line (BlockedBy): the open issues
+ * and the sibling drafts not posted yet that its packet names, each draft
+ * linked to its bundle. Draggable: `onDrag` gets its key when a drag starts and
  * null when it ends. A card with a running or waiting job (liveJobs) has a
  * pill for each (JobPill) beside it, not inside: the card is a button, so a
  * pill's click opens the job's view and neither selects nor drags the card.
@@ -2100,7 +1823,7 @@ function JobPill({ job }) {
 function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
   const waiting = card.jobs.find((j) => j.state === "waiting");
   const live = liveJobs(card.jobs);
-  const parts = splitParts(card);
+  const blocked = card.blockedBy.length > 0 || card.blockedByDrafts.length > 0;
   const classes = [
     "card",
     card.waiting && "waiting",
@@ -2123,16 +1846,15 @@ function BoardCard({ card, selected, onSelect, onAnswer, onDrag }) {
       onDragEnd={() => onDrag(null)}
     >
       <span className="card-title">{cardTitle(card)}</span>
-      {parts != null && <span className="muted small"> · {parts} parts</span>}
       {card.part?.issue != null && <span className="muted small"> #{card.part.issue}</span>}
-      {card.blockedBy.length > 0 && <span className="small blocked-note">{blockedText(card)}</span>}
       {card.queued && <span className="small queued-note">{queuedText(card.queued)}</span>}
     </button>
   );
-  if (!waiting && live.length === 0) return button;
+  if (!waiting && live.length === 0 && !blocked) return button;
   return (
     <div className="card-wrap">
       {button}
+      <BlockedBy card={card} />
       {live.length > 0 && (
         <div className="job-pills">
           {live.map((job) => (
@@ -2184,10 +1906,9 @@ function estimateText(command, estimate) {
  * is, or "No earlier <command> runs to go by"), "Up to $<budget>" where the
  * step has a budget, and its options as the bundle view's forms offer them
  * (build's force only after an earlier run or when one left a worktree or
- * branch; a part's post posts that part alone, so it has no "post every part
- * of a split without asking"), with Start and "Cancel, put it back". A
+ * branch; post has none), with Start and "Cancel, put it back". A
  * refused build says why and offers "Build #n instead" in place of Start.
- * A build with an Approve step (the plan's `queue`: a part in Ready to Build
+ * A build with an Approve step (the plan's `queue`: a packet in Ready to Build
  * with an issue, blocked or not) has Approve beside Start ("Approve, and build once #n is
  * merged" beside "Build #n instead" when refused), which puts the build, with
  * the options the form holds, on the build queue (POST /api/queue), calls
@@ -2197,12 +1918,7 @@ function estimateText(command, estimate) {
 function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
   const { command, part, refusal } = plan;
   const left = useLeftovers(command === "build" && !refusal ? plan.target : null);
-  const context =
-    command === "build"
-      ? { run: Boolean(part?.run) || left }
-      : command === "post"
-        ? { of: plan.parts ? 1 : (part?.of ?? 1) }
-        : { again: false };
+  const context = command === "build" ? { run: Boolean(part?.run) || left } : { again: false };
   const fields = workFields(command, context);
   // Build's values include force from the start, for when leftovers show it.
   const [values, setValues] = useState(() =>
@@ -2225,13 +1941,7 @@ function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
     setBusy(true);
     setError("");
     try {
-      const opts = jobOpts(command, values, context);
-      // One part of a split: --parts names it, and yes skips post's own question.
-      await onStart({
-        command,
-        target: plan.target,
-        opts: plan.parts ? { ...opts, yes: true, parts: plan.parts } : opts,
-      });
+      await onStart({ command, target: plan.target, opts: jobOpts(command, values, context) });
       onCancel();
     } catch (err) {
       setError(err.message);
@@ -2264,9 +1974,6 @@ function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
               <li key={d}>{d}</li>
             ))}
           </ul>
-          {command === "post" && !plan.parts && (part?.of ?? 1) > 1 && !values.yes && (
-            <p className="muted">Post asks again before posting every part of the split.</p>
-          )}
           <p className="muted">
             {estimateText(command, plan.estimate)}
             {"budget" in values && ` Up to $${values.budget}.`}
@@ -2311,8 +2018,8 @@ function StepBody({ plan, onStart, onApproved, onCancel, onInstead }) {
  * card among `cards` when one is on the board, so it is refused in turn when
  * it is blocked too. Built from the card and the job list alone, so it can
  * open from a drop on the board. A drop moves nothing: "Cancel, put it back"
- * leaves the card where it was, and a blocked part dropped on Building gets
- * the refusal and stays in Ready to Build. A Ready to Build part's build has
+ * leaves the card where it was, and a blocked packet dropped on Building gets
+ * the refusal and stays in Ready to Build. A Ready to Build packet's build has
  * Approve too (a draft there with no issue has Post instead, and no Approve), which queues it (StepBody) and calls `onApproved`.
  */
 function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
@@ -2345,138 +2052,6 @@ function StepDialog({ card, jobs, cards = [], onStart, onApproved, onClose }) {
         </form>
       )}
     </dialog>
-  );
-}
-
-/**
- * The review screen of a finished split with nothing posted (review.mjs's
- * `reviewing`), shown in the bundle's view in place of its parts. Its heading
- * says "Draft ready · n parts", with the draft's time and cost ("took 4m ·
- * $1.20", draftSummary) when its record has them, and it says nothing is on
- * GitHub yet. The parts are on the left, each with a checkbox (ticked at
- * first) and its Scope's size and first paths (partNote); clicking one shows
- * its draft on the right, with its actions but no "Post…". "Post n issues"
- * saves unsaved edits, starts one `post` job (postSpec: yes, and `parts`
- * unless every part is ticked) and goes to the board; a ticked part blocked by
- * a part that stays a draft is warned about (blockedWarnings) but still
- * posted. "Keep as draft" goes to the board without posting. Unticked parts
- * stay drafts, posted later from their own cards in the bundle's row.
- * `jobs`, the job list, gives each part the pills of its running or waiting
- * jobs (PartPanel). "Post n issues" is disabled while a post that posts any
- * ticked part runs or waits (postingParts: every part for a post of the
- * whole split, only the named parts for a post with `parts`).
- */
-function Review({ bundle, jobs = [], start, onDirty, onSaved, setError, version }) {
-  const parts = bundle.parts;
-  const [ticked, setTicked] = useState(() => new Set(parts.map((p) => p.part)));
-  const [selected, setSelected] = useState(parts[0]?.part ?? 1);
-  const [busy, setBusy] = useState(false);
-  const savers = useRef(new Map());
-  const onSaver = useCallback((id, saver) => {
-    if (saver) savers.current.set(id, saver);
-    else savers.current.delete(id);
-  }, []);
-  const chosen = parts.filter((p) => ticked.has(p.part)).length;
-  const posting = postingParts(bundle, jobs);
-  const tickedPosting = parts.some((p) => ticked.has(p.part) && posting.has(p.part));
-  const warnings = blockedWarnings(parts, ticked);
-  const summary = draftSummary(bundle);
-  const board = routeHash({ screen: "bundles" });
-  const toggle = (n) =>
-    setTicked((prev) => {
-      const next = new Set(prev);
-      if (next.has(n)) next.delete(n);
-      else next.add(n);
-      return next;
-    });
-  const post = async () => {
-    setBusy(true);
-    for (const saver of savers.current.values()) {
-      if (!(await saver.current())) {
-        setBusy(false);
-        return;
-      }
-    }
-    const job = await start(postSpec(bundle, ticked));
-    setBusy(false);
-    if (job) window.location.hash = board;
-  };
-  return (
-    <div className="review">
-      <h3>
-        {bundleTitle(bundle)}
-        <span className="muted">
-          {" "}
-          · Draft ready · {parts.length} parts{summary && ` · ${summary}`}
-        </span>
-      </h3>
-      <p className="muted">
-        Nothing is on GitHub yet. Each part you post becomes an issue, and a card of its own in
-        Ready to Build.
-      </p>
-      <div className="review-body">
-        <ul className="review-parts">
-          {parts.map((part) => (
-            <li key={part.part} className={part.part === selected ? "selected" : ""}>
-              <input
-                type="checkbox"
-                checked={ticked.has(part.part)}
-                aria-label={`Post part ${part.part}`}
-                onChange={() => toggle(part.part)}
-              />
-              <button type="button" className="link" onClick={() => setSelected(part.part)}>
-                <span className="review-part-title">
-                  {part.part}. {part.title || part.file}
-                </span>
-                <span className="muted small">{partNote(part)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="review-draft">
-          {parts.map((part) => (
-            <div key={part.file ?? part.part} hidden={part.part !== selected}>
-              <PartPanel
-                part={part}
-                bundle={bundle}
-                jobs={jobs}
-                start={start}
-                onDirty={onDirty}
-                onSaved={onSaved}
-                setError={setError}
-                version={version}
-                review
-                onSaver={onSaver}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="review-foot">
-        {warnings.map((w) => (
-          <p key={w} className="blocked-note">
-            ! {w}
-          </p>
-        ))}
-        <div className="buttons">
-          <button
-            type="button"
-            className="primary"
-            disabled={chosen === 0 || busy || tickedPosting}
-            title={tickedPosting ? "Being posted now" : undefined}
-            onClick={post}
-          >
-            Post {chosen} issue{chosen === 1 ? "" : "s"}
-          </button>
-          <a className="button" href={board}>
-            Keep as draft
-          </a>
-        </div>
-        <p className="muted small">
-          Posted issues are visible to anyone who can see the repository.
-        </p>
-      </div>
-    </div>
   );
 }
 
@@ -2638,8 +2213,7 @@ function CopyId({ id }) {
 
 /**
  * The stage strip under a bundle's summary: the board's columns, then Merged
- * (stageCounts), each with how many of its parts are there; the stages with
- * any are highlighted.
+ * (stageCounts), with the stage its packet (or idea) is at highlighted.
  */
 function StageStrip({ stages }) {
   return (
@@ -2664,32 +2238,29 @@ function StageStrip({ stages }) {
  *   Close; on its own page a link back to Bundles above;
  * - one small line: `created <date time>`, `updated <date time>` (each left
  *   out when not known) and its bundle ID shortened, which copies the ID;
- * - its summary (bundleSummary): how many parts, their issues, their
- *   statuses and the next step, such as "2 parts · #164, #165 · both posted ·
- *   next: Build #164", then a pill (JobPill, "draft · running") for each
- *   running or waiting job of the bundle that names none of its parts
- *   (bundleJobs: a draft or revise, or a post of the split), linking to the
- *   job's view; a part's own jobs have their pills on the part (PartPanel);
+ * - its summary (bundleSummary): its packet, its issue, its status and the
+ *   next step, such as "1 part · #164 · posted · next: Build #164" (no next
+ *   step while it waits on an open issue or a sibling draft not posted yet),
+ *   then a pill (JobPill, "draft · running") for each running or waiting job
+ *   of the bundle that does not name its packet (bundleJobs: a draft or
+ *   revise), linking to the job's view; the packet's own jobs have their
+ *   pills on the packet (PartPanel);
  * - the stage strip (StageStrip);
  * - Unarchive with when it was archived (an archived bundle), or the archive
  *   confirm once chosen from "⋯", and the bundle's actions (BundleActions:
- *   Draft…, a local idea's Brainstorm…, an issue's Check and Build…, Draft again's form once chosen
- *   from "⋯", and "Build all…" when more than one part can be built now,
- *   which queues them all, each part a separate PR, then calls
- *   `onQueueChanged`);
- * - each part (PartPanel), or the review screen of a split with nothing
- *   posted (Review);
- * - its idea, in a box closed at first once the bundle has parts: a local
+ *   Draft…, a local idea's Brainstorm…, an issue's Check and Build…, and
+ *   Draft again's form once chosen from "⋯");
+ * - its packet, when it has one (PartPanel, given the sibling drafts its
+ *   Blocked by names that are not posted yet: draftBlockers);
+ * - its idea, in a box closed at first once the bundle has a packet: a local
  *   idea's file and text rendered as Markdown, with Edit… and its images, or
  *   an issue's title and link.
  *
  * An archived bundle's idea is read-only, with no "Edit…", and it has no
- * actions. `openPart` is the part open from the address (#/…/part/<n>), which
- * opens and scrolls into view; opening or closing a part calls `onOpenPart`
- * with its number, or null, to put it in the address. `onTitle` is called
+ * actions. `onTitle` is called
  * with the bundle's title once it is loaded (the key if no bundle has it),
  * for the page title. `queue` is the build queue (GET /api/queue), given only
- * in BundleModal, over the board: a queued part shows Queued, with why it
+ * in BundleModal, over the board: a queued packet shows Queued, with why it
  * waits, and Unqueue (DELETE /api/queue/:issue, then `onQueueChanged`).
  */
 function BundleBody({
@@ -2700,15 +2271,13 @@ function BundleBody({
   onClose,
   data,
   jobs = [],
-  openPart = null,
-  onOpenPart,
   queue = [],
   onQueueChanged,
 }) {
   const { sources, error, setError, load, refresh } = data;
-  // The bundle's parts with unsaved edits, for Draft again's warning.
+  // The bundle's draft, when it has unsaved edits, for Draft again's warning.
   const [dirtyParts, setDirtyParts] = useState(() => new Set());
-  // The bundle action open ("draft", "again", "brainstorm", "build" or "buildAll"), and whether the archive confirm is.
+  // The bundle action open ("draft", "again", "brainstorm" or "build"), and whether the archive confirm is.
   const [action, setAction] = useState(null);
   const [archiving, setArchiving] = useState(false);
   const markDirty = useCallback(
@@ -2749,10 +2318,9 @@ function BundleBody({
     canDraftAgain && { label: "Draft again…", onClick: () => setAction("again") },
     canArchive && { label: "Archive (not planned)…", onClick: () => setArchiving(true) },
   ].filter(Boolean);
-  const onPartOpen = (n, isOpen) => {
-    if (isOpen) onOpenPart?.(n);
-    else if (openPart === n) onOpenPart?.(null);
-  };
+  // The bundle's one packet (or none), and the sibling drafts it names that are not posted yet.
+  const packet = current?.parts[0] ?? null;
+  const drafts = draftBlockers(packet, all);
   const local = current?.idea?.kind === "local" ? current.idea : null;
 
   return (
@@ -2785,7 +2353,7 @@ function BundleBody({
       )}
       {current && (
         <p className="bundle-summary">
-          {bundleSummary(current, own, jobs, open).join(" · ")}
+          {bundleSummary(current, own, jobs, open, drafts).join(" · ")}
           {bundleJobs(own, current.parts).map((job) => (
             <JobPill key={job.id} job={job} />
           ))}
@@ -2818,48 +2386,31 @@ function BundleBody({
               dirty={dirtyParts.size > 0}
               ideaDirty={ideaEditor.dirty}
               saveIdea={ideaEditor.save}
-              jobs={jobs}
-              queue={queue}
-              onQueueChanged={onQueueChanged}
             />
           )}
-          {reviewing(current) ? (
-            <Review
-              key={`review:${current.key}`}
+          {packet && (
+            <PartPanel
+              key={packet.file ?? packet.run?.dir}
+              part={packet}
               bundle={current}
               jobs={jobs}
+              drafting={drafting}
+              openIssues={open}
+              drafts={drafts}
               start={start}
               onDirty={markDirty}
               onSaved={load}
               setError={setError}
               version={jobsVersion}
+              queued={
+                packet.issue != null ? (queue.find((e) => e.issue === packet.issue) ?? null) : null
+              }
+              onUnqueue={() =>
+                unqueueBuild(packet.issue)
+                  .then(() => onQueueChanged?.())
+                  .catch((e) => setError(e.message))
+              }
             />
-          ) : (
-            current.parts.map((part) => (
-              <PartPanel
-                key={part.file ?? part.run?.dir}
-                part={part}
-                bundle={current}
-                jobs={jobs}
-                drafting={drafting}
-                openIssues={open}
-                start={start}
-                onDirty={markDirty}
-                onSaved={load}
-                setError={setError}
-                version={jobsVersion}
-                openFromAddress={openPart === part.part}
-                onOpenChange={(isOpen) => onPartOpen(part.part, isOpen)}
-                queued={
-                  part.issue != null ? (queue.find((e) => e.issue === part.issue) ?? null) : null
-                }
-                onUnqueue={() =>
-                  unqueueBuild(part.issue)
-                    .then(() => onQueueChanged?.())
-                    .catch((e) => setError(e.message))
-                }
-              />
-            ))
           )}
           {current.idea && (
             <details className="idea-section" open={!current.parts.length || undefined}>
@@ -2941,8 +2492,6 @@ function BundleModal({
   onClose,
   data,
   jobs,
-  openPart,
-  onOpenPart,
   queue,
   onQueueChanged,
 }) {
@@ -2973,8 +2522,6 @@ function BundleModal({
         onClose={onClose}
         data={data}
         jobs={jobs}
-        openPart={openPart}
-        onOpenPart={onOpenPart}
         queue={queue}
         onQueueChanged={onQueueChanged}
       />

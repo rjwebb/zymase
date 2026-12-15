@@ -1,20 +1,21 @@
 // @ts-check
 /**
  * What a bundle's view (Work.jsx's BundleBody) says about the bundle at a
- * glance: each part's status, what it waits on and its next step, the
+ * glance: its packet's status, what it waits on and its next step, the
  * one-line summary under the title, the stage strip, and which running or
- * waiting jobs it links from each part and from the summary. Built from the
+ * waiting jobs it links from the packet and from the summary. Built from the
  * bundle (work.mjs), the job list and the open issues, as the board is
- * (board.mjs), so a part's status matches its card's column. Pure, so it is
+ * (board.mjs), so the packet's status matches its card's column. A bundle has
+ * at most one packet (`parts` is a list of zero or one). Pure, so it is
  * tested without a DOM.
  */
 import { COLUMN_TITLES, COLUMNS, liveJobs, namesPart, partColumn } from "./board.mjs";
-import { reviewing } from "./review.mjs";
 
 /**
  * @typedef {import("./work.mjs").Bundle} Bundle
  * @typedef {import("./work.mjs").Part} Part
  * @typedef {import("./board.mjs").Job} Job
+ * @typedef {import("./board.mjs").DraftBlocker} DraftBlocker
  */
 
 /** The stage strip's steps: the board's columns, then Merged. */
@@ -32,54 +33,33 @@ export const isDrafting = (own) =>
   own.some((j) => (j.command === "draft" || j.command === "revise") && j.state !== "done");
 
 /**
- * A part's running or waiting jobs (liveJobs), those that name it (namesPart),
- * such as a build, post or check of it: PartPanel links each from the part
- * with a JobPill.
+ * A packet's running or waiting jobs (liveJobs), those that name it
+ * (namesPart), such as a build, post or check of it: PartPanel links each
+ * from the packet with a JobPill.
  * @param {Part} part
  * @param {Job[]} jobs
  */
 export const partJobs = (part, jobs) => liveJobs(jobs).filter((j) => namesPart(j, part));
 
 /**
- * The bundle's part numbers that a running or waiting post (liveJobs) is
- * posting: each post job that names any part of the bundle (namesPart). A
- * post without `parts` posts the whole split (or the one part of a one-part
- * draft), so every part's number; one with `parts` (as "1,3") posts only
- * those parts, so only the numbers it lists that are parts of the bundle.
- * PartPanel and Review disable a part's Post buttons while it is in here.
- * @param {Bundle} bundle
+ * Whether a post of the packet is running or waiting: PartPanel disables its
+ * Post buttons then.
+ * @param {Part} part
  * @param {Job[]} jobs
- * @returns {Set<number>}
  */
-export function postingParts(bundle, jobs) {
-  const numbers = new Set(bundle.parts.map((p) => p.part));
-  /** @type {Set<number>} */
-  const out = new Set();
-  for (const job of liveJobs(jobs)) {
-    if (job.command !== "post" || !bundle.parts.some((p) => namesPart(job, p))) continue;
-    const parts = job.opts?.parts;
-    if (parts) {
-      for (const s of String(parts).split(",")) {
-        const n = Number(s.trim());
-        if (numbers.has(n)) out.add(n);
-      }
-    } else for (const n of numbers) out.add(n);
-  }
-  return out;
-}
+export const isPosting = (part, jobs) => partJobs(part, jobs).some((j) => j.command === "post");
 
 /**
- * The bundle's own running or waiting jobs that name none of its parts: a
- * draft or revise, or a post of the split from the review screen. BundleBody
- * links each from the summary line with a JobPill.
+ * The bundle's own running or waiting jobs that name none of its packets: a
+ * draft or revise. BundleBody links each from the summary line with a JobPill.
  * @param {Job[]} own the bundle's own jobs (those whose ref finds it)
- * @param {Part[]} parts the bundle's parts
+ * @param {Part[]} parts the bundle's packet, as a list of zero or one
  */
 export const bundleJobs = (own, parts) =>
   liveJobs(own).filter((j) => !parts.some((p) => namesPart(j, p)));
 
 /**
- * A part's status, a short label for its line: "draft" (in Ready to Build
+ * A packet's status, a short label for its line: "draft" (in Ready to Build
  * with no issue yet), "drafting", "posted" (in Ready to Build with an issue,
  * no run yet), "building" (a build of it runs or waits),
  * "PR open", "PR closed" or "run <state>" (a run with no open PR), or
@@ -106,40 +86,28 @@ export function partStatus(part, jobs, drafting) {
 }
 
 /**
- * What a part waits on, such as ["part 1"] or ["part 1 (#164)", "#90"]: the
- * parts its Blocked by names (`#part-<n>`) that are not merged, and the open
- * issues it names, each said as its part when a part of the bundle has it.
+ * What a packet waits on, such as ["#164", "draft Faster builds"]: the open
+ * issues its Blocked by names, then the sibling drafts not posted yet that it
+ * names as `#draft-<key>` (`drafts`, from draftBlockers in board.mjs), each
+ * as "draft <title>".
  * @param {Part} part
- * @param {Part[]} parts the bundle's parts
  * @param {Set<number>} open the open issues
+ * @param {DraftBlocker[]} [drafts] the drafts it names that are not posted yet
  * @returns {string[]}
  */
-export function partWaitsOn(part, parts, open) {
-  /** @type {Map<number, string>} */
-  const byPart = new Map();
-  const other = [];
-  for (const n of part.blockedByParts ?? []) {
-    const sibling = parts.find((p) => p.part === n);
-    if (sibling?.pr?.state === "MERGED") continue;
-    if (sibling?.issue != null && !open.has(sibling.issue)) continue;
-    byPart.set(n, sibling?.issue != null ? `part ${n} (#${sibling.issue})` : `part ${n}`);
-  }
-  for (const issue of part.blockedBy ?? []) {
-    if (!open.has(issue)) continue;
-    const sibling = parts.find((p) => p.issue === issue);
-    if (sibling) byPart.set(sibling.part, `part ${sibling.part} (#${issue})`);
-    else other.push(`#${issue}`);
-  }
-  return [...[...byPart.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s), ...other];
+export function partWaitsOn(part, open, drafts = []) {
+  return [
+    ...(part.blockedBy ?? []).filter((n) => open.has(n)).map((n) => `#${n}`),
+    ...drafts.map((d) => `draft ${d.title}`),
+  ];
 }
 
 /**
- * A part's next step, its line's button: "post" a draft in Ready to Build
- * with no issue yet (unless the bundle shows the review screen, which posts,
- * or it has no file), "build" a posted part or
- * rebuild one whose run ended with no open PR, "pr" (open its PR) while its PR
- * is open; null while it is drafted or built, once merged, and in an archived
- * bundle.
+ * A packet's next step, its line's button: "post" a draft in Ready to Build
+ * with no issue yet (unless it has no file), "build" a posted packet or
+ * rebuild one whose run ended with no open PR, "pr" (open its PR) while its
+ * PR is open; null while it is drafted or built, once merged, and in an
+ * archived bundle.
  * @param {Part} part
  * @param {Bundle} bundle
  * @param {Job[]} jobs
@@ -149,8 +117,7 @@ export function partWaitsOn(part, parts, open) {
 export function partNext(part, bundle, jobs, drafting) {
   if (bundle.stage === "archived" || bundle.archived) return null;
   const { column, label } = partStatus(part, jobs, drafting);
-  if (column === "toBuild" && part.issue == null)
-    return part.file && !reviewing(bundle) ? "post" : null;
+  if (column === "toBuild" && part.issue == null) return part.file ? "post" : null;
   if (column === "toBuild") return "build";
   if (column === "building") return label === "building" ? null : "build";
   if (column === "toMerge") return part.pr ? "pr" : null;
@@ -158,35 +125,20 @@ export function partNext(part, bundle, jobs, drafting) {
 }
 
 /**
- * "both posted", "all 3 merged", "1 posted, 1 draft": the parts' statuses,
- * in the order they first come.
- * @param {string[]} labels
- */
-function statusPhrase(labels) {
-  /** @type {Map<string, number>} */
-  const counts = new Map();
-  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
-  if (counts.size === 1) {
-    const n = labels.length;
-    return n === 1 ? labels[0] : n === 2 ? `both ${labels[0]}` : `all ${n} ${labels[0]}`;
-  }
-  return [...counts].map(([label, n]) => `${n} ${label}`).join(", ");
-}
-
-/**
- * The line under a bundle's title, as its parts: "2 parts · #164, #165 ·
- * both posted · next: Build #164". The next step is answering a waiting job,
- * else drafting an idea, else reviewing a split with nothing posted, else the
- * first part (in order) with a step and nothing to wait on ("Post part 2",
- * "Build #164", "Build #164 again", "Review PR #170"), else none. An archived
- * bundle has no next step.
+ * The line under a bundle's title: "1 part · #164 · posted · next: Build
+ * #164". The next step is answering a waiting job, else drafting an idea,
+ * else the packet's step: "Post the draft" (even while it waits on an issue
+ * or a sibling draft not posted yet), or, when it waits on nothing
+ * (partWaitsOn, with `drafts`), "Build #164", "Build #164 again" or "Review
+ * PR #170"; else none. An archived bundle has no next step.
  * @param {Bundle} bundle
  * @param {Job[]} own the bundle's own jobs (those whose ref finds it)
  * @param {Job[]} jobs every job
  * @param {Set<number>} open the open issues
+ * @param {DraftBlocker[]} [drafts] the drafts its packet names that are not posted yet
  * @returns {string[]}
  */
-export function bundleSummary(bundle, own, jobs, open) {
+export function bundleSummary(bundle, own, jobs, open, drafts = []) {
   const archived = bundle.stage === "archived" || Boolean(bundle.archived);
   const drafting = isDrafting(own);
   const { parts } = bundle;
@@ -196,7 +148,7 @@ export function bundleSummary(bundle, own, jobs, open) {
     out.push(`${parts.length} ${parts.length === 1 ? "part" : "parts"}`);
     const issues = parts.filter((p) => p.issue != null).map((p) => `#${p.issue}`);
     if (issues.length) out.push(issues.join(", "));
-    out.push(statusPhrase(parts.map((p) => partStatus(p, jobs, drafting).label)));
+    out.push(parts.map((p) => partStatus(p, jobs, drafting).label).join(", "));
   }
   if (archived) return out;
   const allJobs = [...own, ...jobs.filter((j) => parts.some((p) => namesPart(j, p)))];
@@ -204,13 +156,12 @@ export function bundleSummary(bundle, own, jobs, open) {
   if (allJobs.some((j) => j.state === "waiting")) next = "answer its questions";
   else if (drafting) next = "";
   else if (!parts.length) next = bundle.idea ? "Draft" : "";
-  else if (reviewing(bundle)) next = "review the split and post it";
   else
     for (const part of parts) {
       const step = partNext(part, bundle, jobs, drafting);
-      if (!step || partWaitsOn(part, parts, open).length) continue;
-      const name = parts.length > 1 ? `part ${part.part}` : "the draft";
-      if (step === "post") next = `Post ${name}`;
+      // A draft is posted whatever it waits on; a build waits.
+      if (!step || (step !== "post" && partWaitsOn(part, open, drafts).length)) continue;
+      if (step === "post") next = "Post the draft";
       else if (step === "pr") next = `Review PR #${part.pr?.number}`;
       else next = `Build #${part.issue}${part.run ? " again" : ""}`;
       break;
@@ -220,9 +171,9 @@ export function bundleSummary(bundle, own, jobs, open) {
 }
 
 /**
- * The stage strip: each stage (STAGES) with how many of the bundle's parts
- * are at it, by their board column (partColumn), merged parts at Merged. A
- * bundle with no parts is one at Ideas, or at Drafting while drafted.
+ * The stage strip: each stage (STAGES), with a count of 1 at the one its
+ * packet is at, by its board column (partColumn), a merged one at Merged. A
+ * bundle with no packet is at Ideas, or at Drafting while drafted.
  * @param {Bundle} bundle
  * @param {Job[]} own
  * @param {Job[]} jobs
@@ -238,42 +189,6 @@ export function stageCounts(bundle, own, jobs) {
 }
 
 /**
- * What "Build all…" approves (BuildAllForm in Work.jsx): the parts to put on
- * the build queue, in part order, each `{ issue }`. A part is built when it
- * has an issue, its column (partStatus) is Ready to Build or Building with no
- * build running (posted, or a run that ended with no open PR), and it is not
- * on the build queue (`queue`). Merged parts are skipped, and a part with an
- * open PR, a running build or a queued build is not built again.
- * @param {Part[]} parts the bundle's parts
- * @param {Job[]} jobs every job
- * @param {import("./board.mjs").QueueEntry[]} queue the build queue (GET /api/queue)
- * @returns {{ issue: number }[]}
- */
-export function buildAllPlan(parts, jobs, queue) {
-  const plan = [];
-  for (const part of [...parts].sort((a, b) => a.part - b.part)) {
-    if (part.issue == null) continue;
-    const { column, label } = partStatus(part, jobs, false);
-    if (column === null) continue;
-    const queued = queue.some((e) => e.issue === part.issue);
-    const buildable =
-      (column === "toBuild" || (column === "building" && label !== "building")) && !queued;
-    if (buildable) plan.push({ issue: part.issue });
-  }
-  return plan;
-}
-
-/**
- * Whether a bundle shows "Build all…": when more than one of its parts can be
- * built now (buildAllPlan), not merely when it has several parts.
- * @param {Part[]} parts
- * @param {Job[]} jobs
- * @param {import("./board.mjs").QueueEntry[]} queue
- */
-export const canBuildAll = (parts, jobs, queue) =>
-  buildAllPlan(parts, jobs, queue, false).length > 1;
-
-/**
  * A bundle ID shortened for its line: the first 8 characters of a UUID, else
  * the ID as it is.
  * @param {string} id
@@ -281,22 +196,21 @@ export const canBuildAll = (parts, jobs, queue) =>
 export const shortId = (id) => (/^[0-9a-f]{8}-/.test(id) ? id.slice(0, 8) : id);
 
 /**
- * What an open part leads with: the one thing to decide or do about it now,
- * as a sentence (`text`), a detail line (`detail`, such as the run's
+ * What an open packet leads with: the one thing to decide or do about it
+ * now, as a sentence (`text`), a detail line (`detail`, such as the run's
  * reasons) and the step's kind, which picks its buttons in PartPanel:
  * "pr" (review the open PR on GitHub and merge it there; "Build again…" if it
- * is wrong), "build" (Build… a posted part, or "Build again…" one whose run ended
- * with no open PR), "post" (Post… a draft in Ready to Build with no issue yet; its text is "Posting now." while
- * a post that posts the part runs or waits, postingParts, and PartStep
- * disables Post… then), "wait" (a build waits on
- * another part or issue to merge first), or "none" (building, drafting,
- * merged: nothing to do but wait or look). Null in an archived bundle and
- * while the bundle shows its review screen (which posts the split).
+ * is wrong), "build" (Build… a posted packet, or "Build again…" one whose run
+ * ended with no open PR), "post" (Post… a draft in Ready to Build with no
+ * issue yet; its text is "Posting now." while a post of it runs or waits,
+ * isPosting, and PartStep disables Post… then), "wait" (a build waits on an
+ * issue or a draft to merge first), or "none" (building, drafting, merged:
+ * nothing to do but wait or look). Null in an archived bundle.
  * @param {Part} part
  * @param {Bundle} bundle
  * @param {Job[]} jobs
  * @param {boolean} drafting
- * @param {string[]} waitsOn partWaitsOn's answer for the part
+ * @param {string[]} waitsOn partWaitsOn's answer for the packet
  * @returns {{ kind: "pr" | "build" | "post" | "wait" | "none", text: string, detail: string } | null}
  */
 export function partStep(part, bundle, jobs, drafting, waitsOn) {
@@ -326,9 +240,8 @@ export function partStep(part, bundle, jobs, drafting, waitsOn) {
     return { kind: "build", text, detail: reasons };
   }
   if (column === "toBuild" && part.issue == null) {
-    if (reviewing(bundle) || !part.file) return null;
-    if (postingParts(bundle, jobs).has(part.part))
-      return { kind: "post", text: "Posting now.", detail: "" };
+    if (!part.file) return null;
+    if (isPosting(part, jobs)) return { kind: "post", text: "Posting now.", detail: "" };
     return { kind: "post", text: "The draft is ready to post as an issue.", detail: "" };
   }
   if (column === "toBuild") {

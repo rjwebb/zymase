@@ -36,10 +36,10 @@ describe("backfillBundles", () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it("stamps an idea and its split's drafts and log with one new bundle", () => {
+  it("gives each file of an old split its own bundle, stamping the idea, drafts and log", () => {
     write(".factory/ideas/slow.md", "loading is slow\n");
-    write(".factory/packets/slow.md", draft({ part: 1, of: 2, issue: 12 }));
-    write(".factory/packets/slow-2.md", draft({ part: 2, of: 2 }));
+    write(".factory/packets/slow.md", "<!-- factory-packet issue=12 part=1 of=2 -->\n# T\n");
+    write(".factory/packets/slow-2.md", "<!-- factory-packet part=2 of=2 -->\n# U\n");
     write(".factory/packets/slow.body.md", "posted body\n");
     write(".factory/packets/slow.jsonl", '{"type":"system"}\n');
 
@@ -50,18 +50,24 @@ describe("backfillBundles", () => {
     expect(read(".factory/ideas/slow.md")).toMatch(/^loading is slow\n\n<!-- zymase-bundle /);
     expect(readDraft(read(".factory/packets/slow.md")).bundle).toBe(id);
     expect(readDraft(read(".factory/packets/slow.md")).issue).toBe(12);
-    expect(readDraft(read(".factory/packets/slow-2.md")).bundle).toBe(id);
+    const other = readDraft(read(".factory/packets/slow-2.md")).bundle;
+    expect(other).toBeTruthy();
+    expect(other).not.toBe(id);
     expect(read(".factory/packets/slow.body.md")).toBe("posted body\n");
     expect(isLogStamp(read(".factory/packets/slow.jsonl").split("\n")[0])).toBe(true);
     const record = readBundle(root, /** @type {string} */ (id));
     expect(record?.idea).toEqual({ file: ".factory/ideas/slow.md" });
-    expect(record?.packets).toEqual([".factory/packets/slow.md", ".factory/packets/slow-2.md"]);
+    expect(record?.packets).toEqual([".factory/packets/slow.md"]);
     expect(record?.issues).toEqual([12]);
     expect(record?.logs).toEqual([".factory/packets/slow.jsonl"]);
-    expect(steps.map((s) => s.kind)).toEqual(["idea", "draft", "draft", "log"]);
-    expect(listBundles(root)).toHaveLength(1);
-    expect(queryLog(root).map((e) => [e.action, e.via, e.details])).toEqual([
-      ["backfilled", "cli", { made: [id], changes: 4 }],
+    const second = readBundle(root, /** @type {string} */ (other));
+    expect(second?.idea).toBeNull();
+    expect(second?.packets).toEqual([".factory/packets/slow-2.md"]);
+    expect(second?.issues).toEqual([]);
+    expect(steps.map((s) => s.kind).sort()).toEqual(["draft", "draft", "idea", "log"]);
+    expect(listBundles(root)).toHaveLength(2);
+    expect(queryLog(root).map((e) => [e.action, e.via, e.details.changes])).toEqual([
+      ["backfilled", "cli", 4],
     ]);
   });
 

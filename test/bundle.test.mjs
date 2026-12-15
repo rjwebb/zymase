@@ -51,6 +51,17 @@ describe("bundle records", () => {
     expect(queueBuild(root, newBundleId(), first)).toBeNull();
   });
 
+  it("writes a sibling's from when given, and no from key otherwise", () => {
+    const sibling = createBundle(root, { idea: null, from: { description: "dead links" } });
+    expect(readBundle(root, sibling.id)).toMatchObject({
+      idea: null,
+      from: { description: "dead links" },
+    });
+    const plain = createBundle(root, { idea: { issue: 12 } });
+    expect(readBundle(root, plain.id)).not.toHaveProperty("from");
+    expect(JSON.parse(readFileSync(bundleFile(root, plain.id), "utf8"))).not.toHaveProperty("from");
+  });
+
   it("reads a record with no queue as an empty queue", () => {
     const bundle = createBundle(root);
     expect(queueOf(bundle)).toEqual([]);

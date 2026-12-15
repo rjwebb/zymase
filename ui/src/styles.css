@@ -518,57 +518,6 @@ a.button.primary {
   display: inline-flex;
   gap: 0.5rem;
 }
-/* The review screen of a finished split: the parts with checkboxes, the chosen draft beside them. */
-.review {
-  display: grid;
-  gap: 0.5rem;
-}
-.review h3 {
-  margin: 0;
-}
-.review-body {
-  display: grid;
-  grid-template-columns: minmax(12rem, 1fr) 3fr;
-  gap: 1rem;
-  align-items: start;
-}
-.review-parts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.25rem;
-}
-.review-parts li {
-  display: flex;
-  gap: 0.5rem;
-  align-items: flex-start;
-  padding: 0.3rem 0.4rem;
-  border: 1px solid transparent;
-  border-radius: 4px;
-}
-.review-parts li.selected {
-  border-color: var(--accent);
-}
-.review-parts button.link {
-  display: grid;
-  text-align: left;
-  text-decoration: none;
-  color: inherit;
-}
-.review-part-title {
-  font-weight: 600;
-}
-.review-draft .editor {
-  margin-top: 0;
-}
-.review-foot {
-  border-top: 1px solid var(--border);
-  padding-top: 0.5rem;
-}
-.review-foot p {
-  margin: 0.25rem 0;
-}
 .nav a.button {
   flex: 1;
   text-align: center;
@@ -676,20 +625,9 @@ button.dismiss {
   padding-bottom: 0.3rem;
   border-bottom: 1px solid var(--border);
 }
-.board > .board-row:not(.board-columns),
-.board-lane {
+.board > .board-row:not(.board-columns) {
   border-bottom: 1px solid var(--border);
   padding: 0.5rem 0;
-}
-.board-lane-head {
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  flex-wrap: wrap;
-  margin-bottom: 0.4rem;
-}
-.board-lane-head .waiting-tag {
-  margin-left: 0;
 }
 button.waiting-tag {
   background: none;
@@ -738,10 +676,7 @@ button.waiting-tag:hover {
 .blocked-note {
   color: var(--muted);
 }
-.card .blocked-note {
-  display: block;
-}
-/* A part whose build is approved on the build queue: its card's Queued mark,
+/* A packet whose build is approved on the build queue: its card's Queued mark,
    and the line under its head in the bundle modal, with Unqueue. */
 .card.queued {
   border-left: 3px solid var(--accent);
@@ -760,7 +695,7 @@ button.waiting-tag:hover {
   margin: 0.25rem 0;
 }
 /* A running or waiting job's pill, linking to its view: on a card and in a
-   split's row header. Amber while the job waits. */
+   bundle's view. Amber while the job waits. */
 .job-pills {
   display: flex;
   flex-wrap: wrap;
@@ -790,12 +725,19 @@ button.waiting-tag:hover {
 .bundle-summary .job-pill {
   margin-left: 0.4rem;
 }
-/* A card with a running or waiting job: its pills and, for a waiting job,
-   "Answer n questions" beside it. */
+/* A card that is blocked or has a running or waiting job: its "blocked by"
+   line, its pills and, for a waiting job, "Answer n questions" under it. */
 .card-wrap {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
+}
+/* A card's "blocked by" line: the open issues and the drafts not posted yet
+   its packet names, each draft linking to its bundle. */
+.card-blocked-by {
+  margin: 0;
+  padding: 0 0.5rem;
+  overflow-wrap: anywhere;
 }
 .card-answer {
   align-self: flex-start;
@@ -1089,12 +1031,6 @@ dialog.step-dialog .step-does {
   padding-left: 1.25rem;
 }
 
-/* Build all's list of the issues it queues. */
-.build-all-plan {
-  margin: 0.25rem 0 0.5rem;
-  padding-left: 1.25rem;
-}
-
 /* A bundle's view, a modal over the board at #/bundles/<id>. The dialog's
    own padding is 0 so a click on its edge is not taken for the backdrop. */
 dialog.bundle-dialog {
@@ -1162,28 +1098,6 @@ dialog.new-idea-dialog textarea {
 }
 .add-image-input {
   display: none;
-}
-
-/* A split the answer drawer asks to keep: the reason, then each part, which
-   opens to its draft. */
-.split-summary {
-  margin: 0.5rem 0;
-}
-.split-reason {
-  margin: 0 0 0.5rem;
-}
-.split-part {
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.3rem 0.5rem;
-  margin-bottom: 0.4rem;
-}
-.split-part-title {
-  cursor: pointer;
-  font-weight: 600;
-}
-.split-part .markdown {
-  font-size: 0.9em;
 }
 
 /* A bundle's view: the "⋯" menu, the line of times and ID, the summary,

@@ -168,23 +168,16 @@ describe("withJob", () => {
 });
 
 /**
- * A bundle of `n` parts, each with a draft `.factory/packets/foo-<i>.md` and,
- * from `issues`, an issue number.
- * @param {number} n
- * @param {(number | null)[]} [issues]
+ * A bundle with its one draft `.factory/packets/foo.md` and, given `issue`,
+ * the issue it is posted as.
+ * @param {number | null} [issue]
  * @returns {any}
  */
-const bundleOf = (n, issues = []) => ({
+const bundleOf = (issue = null) => ({
   key: "foo",
   id: "foo",
   idea: { kind: "local", file: "foo.md", title: "Foo the bar" },
-  parts: Array.from({ length: n }, (_, i) => ({
-    file: `foo-${i + 1}.md`,
-    path: `.factory/packets/foo-${i + 1}.md`,
-    issue: issues[i] ?? null,
-    part: i + 1,
-    of: n,
-  })),
+  parts: [{ file: "foo.md", path: ".factory/packets/foo.md", issue }],
 });
 
 describe("jobVerb", () => {
@@ -200,27 +193,26 @@ describe("jobVerb", () => {
 });
 
 describe("jobName", () => {
-  it("names the part of a bundle of two or more parts", () => {
-    const bundle = bundleOf(4);
-    const j = job({ command: "check", target: ".factory/packets/foo-4.md" });
-    expect(jobName(j, bundle, bundle.parts[3])).toBe("Check part 4");
-    const two = bundleOf(2, [null, 31]);
-    expect(jobName(job({ command: "build", target: "31" }), two, two.parts[1])).toBe(
-      "Build part 2",
+  it("names a check or build by its bundle's issue", () => {
+    const bundle = bundleOf(31);
+    const j = job({ command: "check", target: ".factory/packets/foo.md" });
+    expect(jobName(j, bundle, bundle.parts[0])).toBe("Check #31");
+    expect(jobName(job({ command: "build", target: "31" }), bundle, bundle.parts[0])).toBe(
+      "Build #31",
     );
   });
 
   it("names a single-part bundle's issue", () => {
-    const bundle = bundleOf(1, [12]);
+    const bundle = bundleOf(12);
     expect(jobName(job({ command: "build", target: "12" }), bundle, bundle.parts[0])).toBe(
       "Build #12",
     );
   });
 
   it("names the whole bundle for draft and revise", () => {
-    const bundle = bundleOf(3);
+    const bundle = bundleOf();
     expect(jobName(job({ command: "draft", target: "foo" }), bundle)).toBe("Draft Foo the bar");
-    expect(jobName(job({ command: "revise", target: "foo-2.md" }), bundle)).toBe(
+    expect(jobName(job({ command: "revise", target: "foo.md" }), bundle)).toBe(
       "Revise Foo the bar",
     );
   });

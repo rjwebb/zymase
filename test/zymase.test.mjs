@@ -44,8 +44,14 @@ describe("the zymase command", () => {
     const r = cli(flag);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("Usage: zymase");
-    for (const sub of ["draft", "revise", "check", "post", "build"])
+    for (const sub of ["draft", "revise", "check", "post", "build", "unsplit"])
       expect(r.stdout).toMatch(new RegExp(`^ +${sub}\\b.*\\S {2,}\\S`, "m"));
+  });
+
+  it("documents unsplit's --dry-run in its help", () => {
+    const r = cli("unsplit", "--help");
+    expect(r.status).toBe(0);
+    for (const text of ["--dry-run", "nothing written"]) expect(r.stdout).toContain(text);
   });
 
   it.each([[[]], [["factory", "12"]], [["packet", "draft", "12"]]])(
@@ -214,7 +220,6 @@ describe("the bundle ID on drafts", () => {
           total_cost_usd: 0,
           structured_output: {
             packets: packets.map((p) => ({ ...p, sections, reproduced: "fails" })),
-            split_reason: packets.length > 1 ? "two changes" : "",
             questions: [],
           },
         })}\n`,
@@ -280,23 +285,33 @@ describe("the bundle ID on drafts", () => {
     expect(r.stderr).toContain("missing.md");
   });
 
-  it("stamps every part of a split with one new ID, and records the parts and the log", () => {
+  it("gives each packet its own ID, and records each one's draft and log", () => {
     const c = checkout();
     c.answer([{ title: "One" }, { title: "Two" }]);
     const r = c.run("draft", "dead links show a raw code", "--no-ask");
     expect(r.status, r.stderr).toBe(0);
-    const id = c.bundleOfDraft(".factory/packets/dead-links-show-a-raw-code.md");
+    expect(r.stdout).toContain("the session drafted 2 packets, each its own bundle");
+    const key = "dead-links-show-a-raw-code";
+    const id = c.bundleOfDraft(`.factory/packets/${key}.md`);
+    const second = c.bundleOfDraft(`.factory/packets/${key}-2.md`);
     expect(id).toMatch(UUID);
-    expect(c.bundleOfDraft(".factory/packets/dead-links-show-a-raw-code-2.md")).toBe(id);
+    expect(second).toMatch(UUID);
+    expect(second).not.toBe(id);
+    expect(c.read(`.factory/packets/${key}-2.md`)).not.toContain("part=");
     const record = c.record(id);
     expect(record.idea).toEqual({ description: "dead links show a raw code" });
-    expect(record.packets).toEqual([
-      ".factory/packets/dead-links-show-a-raw-code.md",
-      ".factory/packets/dead-links-show-a-raw-code-2.md",
-    ]);
-    expect(record.logs).toEqual([".factory/packets/dead-links-show-a-raw-code.jsonl"]);
-    const log = c.read(".factory/packets/dead-links-show-a-raw-code.jsonl").split("\n");
+    expect(record).not.toHaveProperty("from");
+    expect(record.packets).toEqual([`.factory/packets/${key}.md`]);
+    expect(record.logs).toEqual([`.factory/packets/${key}.jsonl`]);
+    const other = c.record(second);
+    expect(other.idea).toBeNull();
+    expect(other.from).toEqual({ description: "dead links show a raw code" });
+    expect(other.packets).toEqual([`.factory/packets/${key}-2.md`]);
+    expect(other.logs).toEqual([`.factory/packets/${key}-2.jsonl`]);
+    const log = c.read(`.factory/packets/${key}.jsonl`).split("\n");
     expect(JSON.parse(log[0])).toEqual({ type: "zymase_bundle", bundle: id });
+    const copy = c.read(`.factory/packets/${key}-2.jsonl`).split("\n");
+    expect(JSON.parse(copy[0])).toEqual({ type: "zymase_bundle", bundle: second });
   });
 
   it("uses the idea file's ID when drafting from it", () => {
@@ -324,13 +339,17 @@ describe("the bundle ID on drafts", () => {
     const r = c.run("draft", "a thing", "--force", "--no-ask");
     expect(r.status, r.stderr).toBe(0);
     expect(c.bundleOfDraft(".factory/packets/a-thing.md")).toBe(id);
-    expect(c.bundleOfDraft(".factory/packets/a-thing-2.md")).toBe(id);
+    const second = c.bundleOfDraft(".factory/packets/a-thing-2.md");
+    expect(second).toMatch(UUID);
+    expect(second).not.toBe(id);
     const stamps = c
       .read(".factory/packets/a-thing.jsonl")
       .split("\n")
       .filter((line) => line.includes("zymase_bundle"));
     expect(stamps).toHaveLength(1);
-    expect(readdirSync(path.join(c.root, ".factory", "bundles"))).toEqual([`${id}.json`]);
+    expect(readdirSync(path.join(c.root, ".factory", "bundles")).sort()).toEqual(
+      [`${id}.json`, `${second}.json`].sort(),
+    );
   });
 
   it("posts the body with no bundle ID, and records the issues", () => {
@@ -343,10 +362,13 @@ describe("the bundle ID on drafts", () => {
     expect(c.bodies()).toContain("## What happens");
     expect(c.bodies()).not.toContain(id);
     expect(c.bodies()).not.toMatch(/bundle/i);
-    expect(c.record(id).issues).toEqual([101, 102]);
-    expect(c.bundleOfDraft(".factory/packets/two-changes-2.md")).toBe(id);
+    expect(c.record(id).issues).toEqual([101]);
+    const second = c.bundleOfDraft(".factory/packets/two-changes-2.md");
+    const again = c.run("post", ".factory/packets/two-changes-2.md");
+    expect(again.status, again.stderr).toBe(0);
+    expect(c.record(second).issues).toEqual([102]);
     expect(c.read(".factory/packets/two-changes-2.md").split("\n")[0]).toBe(
-      `<!-- factory-packet bundle=${id} issue=102 part=2 of=2 -->`,
+      `<!-- factory-packet bundle=${second} issue=102 -->`,
     );
   });
 

@@ -121,18 +121,14 @@ export function answerLabel(job) {
 }
 
 /**
- * The drawer's title: the job's command, capitalised, and its part ("Check
- * part 3") when the card has a part and its bundle has two or more parts (a
- * check, post or build of one part), else its bundle's title (as for every
- * draft and revise, whose card has no part of a split, or is a stand-in for
- * the bundle); the job's target when it has no card.
+ * The drawer's title: the job's command, capitalised, and its card's bundle's
+ * title ("Draft Faster builds"), or the job's target when it has no card.
  * @param {{ command: string, target?: string }} job
- * @param {{ bundle: import("./work.mjs").Bundle, part: import("./work.mjs").Part | null } | null} card
+ * @param {{ bundle: import("./work.mjs").Bundle, part?: import("./work.mjs").Part | null } | null} card
  */
 export function drawerTitle(job, card) {
   const command = job.command.charAt(0).toUpperCase() + job.command.slice(1);
   if (!card) return `${command} ${job.target ?? ""}`.trim();
-  if (card.part && card.bundle.parts.length > 1) return `${command} part ${card.part.part}`;
   return `${command} ${bundleTitle(card.bundle)}`;
 }
 
@@ -151,24 +147,6 @@ export function firstWaiting(jobs) {
     .filter((j) => j.state === "waiting")
     .sort((a, b) => since(a) - since(b) || a.startedAt - b.startedAt);
   return waiting[0] ?? null;
-}
-
-/**
- * Why the session split the draft into several packets: the reason `zymase
- * draft` printed ("the session splits #12 into 2 packets: <reason>") before
- * asking "keep the n packets?", from the job's display items (displayItems()
- * in events.mjs). The last one printed, or "" when none was or it gave no
- * reason.
- * @param {{ kind: string, text?: string }[]} items
- */
-export function splitReason(items) {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i];
-    if (item.kind !== "out") continue;
-    const match = /the session splits .+? into \d+ packets(?:: ([\s\S]*))?/.exec(item.text ?? "");
-    if (match) return (match[1] ?? "").trim();
-  }
-  return "";
 }
 
 /**

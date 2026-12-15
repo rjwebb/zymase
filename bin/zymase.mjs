@@ -14,6 +14,7 @@
  *   zymase archive <target>            mark a bundle not planned, closing its issues (lib/archive.mjs)
  *   zymase unarchive <target>          clear a bundle's archived mark; its issues stay closed
  *   zymase backfill [--dry-run]        give earlier artifacts a bundle, import past work into the log (lib/backfill.mjs)
+ *   zymase unsplit [--dry-run]         make each part of an old split its own bundle (lib/unsplit.mjs)
  *   zymase ui [--port <n>] [--watch]   serve the local web app (lib/ui-server.mjs, ui/)
  *
  * Each subcommand's user-facing behaviour (what it does, its options and
@@ -41,8 +42,8 @@ import { isBundleId } from "../lib/bundle.mjs";
 import { doctorCommand } from "../lib/doctor.mjs";
 import { initCommand } from "../lib/init.mjs";
 import { terminalIo } from "../lib/io.mjs";
-import { partList } from "../lib/packet.mjs";
 import { packetCommand } from "../lib/packet-command.mjs";
+import { unsplitCommand } from "../lib/unsplit.mjs";
 
 /**
  * Runs an idea, brainstorm, draft, revise, check or post at the terminal and ends the process
@@ -95,8 +96,9 @@ const program = new Command("zymase")
       "(.github/ISSUE_TEMPLATE/factory.yml), in one headless Claude Code session, and " +
       "`zymase idea`, `brainstorm`, `draft`, `revise`, `check` and `post` help write those packets. Ideas go " +
       "to .factory/ideas/ and drafts to .factory/packets/; nothing is posted to GitHub until `post` (or draft or revise with --post). An issue that holds several " +
-      "independent changes is split into one packet per change (part n in <key>-<n>.md), and " +
-      "`post` posts every part of a split after asking, or with --yes. `zymase ui` serves a " +
+      "separate ideas is drafted as several packets, each its own draft and bundle (<key>.md, " +
+      "then <key>-<n>.md); one waiting for a sibling not posted yet names it as #draft-<key>, " +
+      "which `post` fills in with the issue number. `zymase ui` serves a " +
       "local web app that runs the other subcommands, streams their output and takes answers " +
       "to their questions. `zymase init` writes the issue template and a starter station " +
       "config (.factory/config.json) into a repository, and `zymase doctor` checks that the " +
@@ -292,10 +294,10 @@ program
       "section, runs the Reproduction it proposes, and lists the decisions it guessed at as " +
       "questions. The draft goes to .factory/packets/<issue or slug>.md. At a terminal, each " +
       "question is asked in turn (Enter keeps the guess) and the session revises the draft with " +
-      "the answers, for up to five rounds. When the issue holds changes that can each be merged " +
-      "on its own, the session splits it into one packet per change: part 1 goes to <key>.md and " +
-      "part n to <key>-<n>.md. At a terminal you are asked whether to keep the split (Enter keeps " +
-      "it; a no merges the parts into one packet); with --no-ask the split is kept.",
+      "the answers, for up to five rounds. Every packet merges on its own and leaves main green; " +
+      "only when the idea is really several ideas does the session answer with several packets, " +
+      "each its own draft and bundle: the first goes to <key>.md and each other one to " +
+      "<key>-<n>.md.",
   )
   .argument(
     "<target>",
@@ -308,7 +310,7 @@ program
   .addOption(askOption())
   .option(
     "--post",
-    "when drafting ends, post the draft as zymase post <draft> --yes would (every part of a split)",
+    "when drafting ends, post each draft it wrote as zymase post <draft> would, in order",
   )
   .addHelpText(
     "after",
@@ -342,19 +344,20 @@ stands, so your edits to it are kept; it folds the answers into the sections and
 asks only questions they open, until none is left, you skip them all, or five
 rounds have run. Then it prints the lint (see zymase check --help).
 
-A split never leaves later work to later issues: each part has its own Scope,
-Reproduction and Validation, with part=<n> of=<total> in its marker. A part that
-waits for another names it under Blocked by as #part-<n>, blockers first; elsewhere
-a part may name any part, later ones included. For an existing issue, part 1
-replaces the issue's text and the others' Found by say they were split from it.
-The parts share the issue's images and one list of questions. At a terminal, draft
-prints each part's file and title and the reason for the split before asking. A
-split kept (with --no-ask, say) is merged later with
-zymase revise <issue or key> "make this one packet". Question rounds and revise
-send every part and write every part back, so a revise can split a draft too; when
-an answer has fewer parts, the extra part files are deleted, except one whose
-marker names an issue (it was posted): it is kept, its issue left as it is, and a
-warning names both.
+Several packets: each has its own Scope, Reproduction and Validation, and becomes
+its own draft and bundle, revised, checked, posted and built on its own. The first
+goes to <key>.md; each other one, a sibling, to <key>-<n>.md with the lowest free n
+(2 and up), with a bundle of its own, a copy of the session log and a copy of the
+images directory. A packet that waits for a sibling names it under Blocked by as
+#draft-<key> (its file name without .md), or as #<issue> once that sibling names an
+issue; post fills a #draft-<key> in when that draft is posted. For an existing
+issue, the first packet replaces the issue's text and each other one opens a new
+issue whose Found by names it. Draft prints each draft's file and title, then "the
+session drafted <n> packets, each its own bundle". Question rounds send the drafts
+it wrote and write each back; when an answer has fewer packets, the siblings this
+draft made beyond it are deleted with their bundles, except one whose marker names
+an issue (it was posted): it is kept, its issue left as it is, and a warning names
+both.
 
 Images: for an issue, draft downloads the images in its body and comments into
 .factory/packets/<issue>.images/ (GitHub-hosted only, at most 10, 10 MB each; a
@@ -371,12 +374,12 @@ is kept after drafting and posting. Any other target is an issue number or a
 description. --budget, --model and --effort work as for zymase build, with
 --budget per round.
 
-With --post, once the last question round ends, the draft is posted as
-zymase post <draft> --yes posts it (see zymase post --help): every part is
-linted, and with a required section empty nothing is posted, the draft is kept
-and draft exits 1; otherwise each part opens an issue labelled factory (part 1
-updates the draft's issue when it has one). draft then prints what post prints
-and exits with post's exit code. Without --post nothing is posted.
+With --post, once the last question round ends, each draft it wrote is posted in
+order as zymase post <draft> posts it (see zymase post --help): a draft with a
+required section empty is not posted and is kept; otherwise it opens an issue
+labelled factory (the first updates the draft's issue when it has one). draft then
+prints what post prints and exits with the highest of post's exit codes. Without
+--post nothing is posted.
 ${packageManagerHelp}`,
   )
   .action((target, opts) => runPacketCommand({ command: "draft", target, comment: "", opts }));
@@ -389,9 +392,9 @@ program
       "for a new issue can be revised too. Resumes the draft's drafting session (its log is " +
       ".factory/packets/<key>.jsonl) with the comment and the draft file as it stands, so hand " +
       "edits are kept, and writes the revised draft back. Questions the comment opens go through " +
-      "the same rounds as draft's. Every part of a split draft is sent and written back; a part " +
-      "that drops out is deleted, or kept with a warning if it was posted. A comment such as " +
-      '"make this one packet" merges a split. A draft whose session cannot be resumed is drafted ' +
+      "the same rounds as draft's. It works on the one draft named; when the comment asks for " +
+      "a split, the other packets become new drafts, each its own bundle, as draft's do. A " +
+      "draft whose session cannot be resumed is drafted " +
       "again with zymase draft --force (zymase draft <issue> --force for an issue's draft). " +
       "Like draft, it first runs git fetch origin main and warns when the checkout is behind " +
       "origin/main (update it with git pull) or when the fetch fails; it goes on either way.",
@@ -415,14 +418,14 @@ program
     "after",
     `
 A draft file must be directly in .factory/packets/ and not a .body.md (exit 1
-otherwise), and a missing draft exits 1 naming it. A later part of a split
-(<key>-<n>.md) exits 1 too: revise its first part, <key>, which carries the session
-log. The session resumed is the last one in that log. The revised parts join the
-draft's bundle. --budget, --model, --effort and --no-ask work as for draft,
-and the session has the same tools and settings as draft's (hooks and project
-MCP servers off).
-With --post, the revised draft is then posted as with draft --post: each part
-whose marker names an issue updates it, and the others open new issues.
+otherwise), and a missing draft exits 1 naming it. Any draft can be revised,
+a sibling (<key>-<n>.md) included: the session resumed is the last one in the
+draft's own log, with --fork-session, so siblings whose logs began as copies of one
+log never mix conversations. --budget, --model, --effort and --no-ask work as for
+draft, and the session has the same tools and settings as draft's (hooks and
+project MCP servers off).
+With --post, each draft revise wrote is then posted as with draft --post: one whose
+marker names an issue updates it, and the others open new issues.
 
 When the draft's images directory, .factory/packets/<key>.images/, holds images,
 revise lets the session read it and lists every image file there at the end of its
@@ -466,8 +469,13 @@ sections differ from the packet's: a section missing, extra or out of order, or
 required when it should be optional or the reverse, each named (zymase init --force
 rewrites it).
 
-Exit status: 1 when a required section is empty, else 0; warnings, the template's
-included, do not change it.
+It prints ✗ for each #draft-<key> that names no draft .factory/packets/<key>.md,
+and for each #part-<n> left in the body, which names no draft. For an issue, the
+issue body's #draft-<key> references are checked against .factory/packets/ the
+same way.
+
+Exit status: 1 when a required section is empty or a #draft-<key> or #part-<n>
+names no draft, else 0; warnings, the template's included, do not change it.
 ${packageManagerHelp}`,
   )
   .action((target, opts) => runPacketCommand({ command: "check", target, comment: "", opts }));
@@ -477,62 +485,36 @@ program
   .description(
     "Lint the draft, then write it to its issue, or open a new issue labelled factory and " +
       "write the new issue's number into the draft's marker, so posting again updates it. " +
-      "A draft with an empty required section is not posted. Given any part of a split draft, " +
-      "post lints every part and posts none if one has an empty required section; otherwise it " +
-      "lists the issue each part will update or open and asks before posting. Part 1 goes to " +
-      "the draft's issue and the others open new issues, in order, with each #part-<n> replaced " +
-      "by that part's issue number; a part that names a later part is edited again once every " +
-      "part is posted. With --parts (such as --parts 1,3) post lints and posts only those parts " +
-      "and leaves the others as drafts: a chosen part blocked by a part still a draft is posted " +
-      "with a warning and keeps its #part-<n> until that part is posted, and posting a part " +
-      "edits again every posted part that names it.",
+      "A draft with an empty required section, or one naming a draft that does not exist, is " +
+      "not posted. Post posts the one draft named, without a question. Each #draft-<key> naming " +
+      "a draft that is posted becomes #<issue>; once a draft opens an issue, every posted draft " +
+      "that names it as #draft-<key> has its issue edited to fill the number in.",
   )
   .argument("<file>", "the draft file, such as .factory/packets/123.md")
-  .option(
-    "--yes",
-    "post every part of a split without asking (required without a terminal on stdin and stdout)",
-  )
-  .addOption(
-    new Option(
-      "--parts <list>",
-      "post only these parts of a split, such as 1,3; a number outside the split, or --parts on a draft that is not split, posts nothing",
-    ).argParser((value) => {
-      if (!partList(value))
-        throw new InvalidArgumentError("Not a list of part numbers, such as 1,3.");
-      return value;
-    }),
-  )
+  .option("--yes", "accepted and does nothing: post never asks")
   .addHelpText(
     "after",
     `
 post refuses a draft with an empty required section (see zymase check --help).
 Updating an issue replaces its title and body (GitHub keeps the earlier text in the
 edit history); every issue it opens or updates is labelled factory and its body,
-each part of a split included, ends with a "Drafted with zymase" footer saying a
-Claude Code session drafted it (added once, and only to the posted body, never to
-the draft file). The draft's marker (with its bundle ID) is not posted.
+ends with a "Drafted with zymase" footer saying a Claude Code session drafted it
+(added once, and only to the posted body, never to the draft file). The draft's
+marker (with its bundle ID) is not posted.
 
-A split: post reads and lints every part first, and names each part and section
-that is empty. The question defaults to no (Enter answers no); --yes skips it and is
-required when stdin or stdout is not a terminal. Each part whose marker names an
-issue updates it, and each other opens a new issue, so posting a split again updates
-its issues rather than opening more. Every #part-<n> becomes that part's issue
-number, so zymase build's Blocked-by check sees real issues. A part whose new issue
-number post cannot read is named in a warning, its draft is left with no issue, and
-post exits 1. A draft that is not split is posted without a question.
+Placeholders: a draft names a sibling draft that is not posted yet as
+#draft-<key>, its file name in .factory/packets/ without .md. Each #draft-<key>
+whose draft's marker names an issue is posted as #<issue>. A draft blocked by one
+still a draft is posted after a "! <file> is blocked by <key>, which is not posted
+yet; #draft-<key> stays in its issue until it is" line; that is not an error. Once
+a draft opens an issue, each posted draft whose body names it as #draft-<key> is
+written again with the number and its issue edited ("filled in #draft-<key> in
+<url>"). A #draft-<key> naming no draft, or a #part-<n> left in the body, is
+refused as zymase check refuses it.
 
---parts: post still reads every part but lints, lists and posts only the chosen
-ones, so a part left as a draft may have empty required sections; the question
-becomes "post <k> issues?". A chosen part blocked by a part neither chosen nor
-posted is posted after a "! part 2 is blocked by part 1, which stays a draft" line,
-and keeps #part-1 in its issue until part 1 is posted; that does not make the exit
-status 1. Parts posted earlier fill in their #part-<n>, and posting a part edits
-again every posted part whose draft names it. The web app's post jobs take the
-same list as a parts option.
-
-Exit status: 0 when posted or when you answer no; 1 when nothing is posted for an
-empty section, a bad --parts, a split without --yes and without a terminal, or
-when an issue number could not be read.
+Exit status: 0 when posted; 1 when nothing is posted for an empty section or a
+placeholder naming no draft, or when the new issue's number could not be read (the
+draft is then left with no issue).
 ${packageManagerHelp}`,
   )
   .action((target, opts) => runPacketCommand({ command: "post", target, comment: "", opts }));
@@ -648,9 +630,8 @@ It prints "archived bundle <id>", then "closed #<n> (not planned)" for each issu
 closed; an issue already closed counts as done. A close that fails is printed on
 stderr. No file, branch or worktree is deleted or moved.
 
-A bundle is an idea with everything made from it: its packets (one, or the parts of
-a split), the issues they are posted as, their build runs and their PRs. Its ID, a
-UUID, is minted when zymase makes the bundle's first artifact, and its record is
+A bundle is an idea with everything made from it: its packet, the issue it is
+posted as, its build runs and their PRs. Its ID, a UUID, is minted when zymase makes the bundle's first artifact, and its record is
 .factory/bundles/<id>.json (local, not meant to be committed). A GitHub issue
 listed as an idea gets no ID until it is drafted, built or archived. Ideas, drafts
 and runs made before bundle IDs have no record and cannot be archived until
@@ -689,7 +670,7 @@ program
     "Give every local artifact made before bundle IDs a bundle, once. A local idea with no " +
       "bundle line gets the bundle its draft or session log names, else a new one: its line " +
       "and a record (.factory/bundles/<id>.json). A " +
-      "draft with no bundle ID in its marker takes its split's, its idea's " +
+      "draft with no bundle ID in its marker is its own key and takes its idea's " +
       "(.factory/ideas/<key>.md), the one its session log's stamp names, or its issue's " +
       "bundle, else a new one whose idea is its issue (or null for a draft with no issue); " +
       "the ID is written into its marker, and the record lists the draft, its issue and its " +
@@ -722,6 +703,42 @@ Exit status: 0, or 1 outside a git checkout.`,
   )
   .action((opts) => {
     process.exitCode = backfillCommand({ dryRun: Boolean(opts.dryRun) });
+  });
+program
+  .command("unsplit")
+  .summary("make each part of an old split draft its own bundle, once")
+  .description(
+    "Migrate the splits drafted before each packet was its own bundle: for each group of " +
+      "drafts whose markers carry part=<n> of=<total> (part 1 is <key>.md, part n " +
+      "<key>-<n>.md), part 1 keeps the bundle and each later part gets a new one (idea null, " +
+      "from the original's idea, archived copied). Its draft, issue, runs (with their branches " +
+      "and worktrees), PRs and queued builds move to its record, its runs' result.json, " +
+      "issue.json and images/.zymase-bundle name the new bundle, and it gets a copy of part " +
+      "1's session log and images directory, each stamped with its bundle. Every marker loses " +
+      "part= and of=, and every #part-<m> becomes #<issue> when part m is posted, else " +
+      "#draft-<part m's key>. Run zymase backfill first. Nothing goes to GitHub, and running it " +
+      "again finds nothing to do.",
+  )
+  .option("--dry-run", "say what it would change, and write nothing")
+  .addHelpText(
+    "after",
+    `
+A group with a part that has no bundle ID is skipped with "skipped <key>: run
+zymase backfill first". A run, PR, branch or worktree that matches no part stays in
+the original record and is printed as "left <item> in bundle <id>". Issues on
+GitHub are not edited: a #part-<m> left in one is filled in when that part is
+posted.
+
+It prints a line for each change and ends with "zymase unsplit: <n> splits made
+into <m> bundles", or "zymase unsplit: no split bundles" when there is nothing to
+do. --dry-run prints each change as "would …" (such as "would make bundle"),
+ends with "zymase unsplit: dry run, <n> changes; nothing written", and writes
+nothing. A run that is not a dry run records unsplit in the action log.
+
+Exit status: 0, or 1 outside a git checkout.`,
+  )
+  .action((opts) => {
+    process.exitCode = unsplitCommand({ dryRun: Boolean(opts.dryRun) });
   });
 program
   .command("init")
