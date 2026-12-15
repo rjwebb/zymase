@@ -284,7 +284,9 @@ export function cardPlace(card) {
 }
 
 /**
- * The card's next step, for the confirm dialog: answer its waiting job;
+ * The card's next step, for the confirm dialog (opened by a drop on the
+ * board, by the card's step button, or by the bundle view's Approve; see
+ * stepButton): answer its waiting job;
  * else unqueue a packet on the build queue (`queued`); else draft an idea,
  * post a draft in Ready to Build (one with no issue), or build a posted packet
  * in Ready to Build, or rebuild one whose run ended without a merged PR (in
@@ -430,6 +432,8 @@ const BUILD_DOES = [
  * A build of issue `issue`, refused while `blockedBy` names an open issue,
  * naming the first open issue its Blocked by names; with an Approve step
  * (`queue`) when `approvable` (its part is in Ready to Build with an issue, not queued).
+ * The confirm dialog shows it whether it opened from a drop or from a click
+ * (the card's step button or the bundle view's Approve).
  * @param {number} issue
  * @param {Part | null} part
  * @param {number[]} blockedBy
@@ -467,9 +471,12 @@ const buildPlan = (issue, part, blockedBy, jobs, approvable = false) => {
  * The confirm dialog's plan for a card's next step (nextAction): draft from
  * the idea's source, post the draft's path (it posts that draft alone), or
  * build the packet's issue (with an Approve step for a packet in Ready to
- * Build not queued yet). A queued packet's plan (its next step is Unqueue) is
- * its build now, with no Approve,
- * so a queued card dropped on Building can still be built at once. Null when
+ * Build not queued yet). The dialog opens from a drop on the board or from a
+ * click (the card's step button, or the bundle view's Approve; stepButton),
+ * with the same plan either way. A queued packet's plan (its next step is
+ * Unqueue) is its build now, with no Approve,
+ * so a queued card dropped on Building can still be built at once (a queued
+ * card has no step button). Null when
  * the next step is none or Answer, or cannot be taken from the card (no
  * source, draft or issue).
  * @param {Card} card
@@ -522,6 +529,34 @@ export function stepPlan(card, jobs) {
       card.column === "toBuild" && card.part.issue != null && !card.queued,
     );
   return null;
+}
+
+/**
+ * The button that opens a card's step dialog by a click, the keyboard path to
+ * what a drop on the board does: on the card itself, beside the card's
+ * button, and (when `approve`) in the bundle view beside its build step.
+ * "Approve…" for a packet in Ready to Build with an issue and not queued
+ * (its dialog shows Start and Approve), or "Approve, and build once #n is
+ * merged…" when it is blocked by open #n (its dialog shows the refusal and
+ * Approve); else "Draft…", "Post…" or the part's buildLabel ("Build…", or
+ * "Build again…" for a built part). Never disabled: the dialog shows any
+ * refusal. Null when the card has no next step, or its next step is Answer
+ * (the card has "Answer n questions") or Unqueue (a queued card shows Queued
+ * and why it waits; Unqueue stays in the bundle view), or when there is no
+ * plan for it (stepPlan).
+ * @param {Card} card
+ * @param {Job[]} jobs
+ * @returns {{ label: string, approve: boolean } | null}
+ */
+export function stepButton(card, jobs) {
+  const next = nextAction(card);
+  if (!next || next.action === "answer" || next.action === "unqueue") return null;
+  const plan = stepPlan(card, jobs);
+  if (!plan) return null;
+  if (plan.queue) return { label: `${plan.queue.label}…`, approve: true };
+  if (plan.command === "draft") return { label: "Draft…", approve: false };
+  if (plan.command === "post") return { label: "Post…", approve: false };
+  return { label: buildLabel(card.part), approve: false };
 }
 
 /**

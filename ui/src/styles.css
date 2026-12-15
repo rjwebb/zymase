@@ -725,8 +725,9 @@ button.waiting-tag:hover {
 .bundle-summary .job-pill {
   margin-left: 0.4rem;
 }
-/* A card that is blocked or has a running or waiting job: its "blocked by"
-   line, its pills and, for a waiting job, "Answer n questions" under it. */
+/* A card that is blocked, has a running or waiting job, or has a step button:
+   its "blocked by" line, its pills, for a waiting job "Answer n questions",
+   and its step button ("Approve…", "Post…", …) under it. */
 .card-wrap {
   display: flex;
   flex-direction: column;
@@ -743,6 +744,12 @@ button.waiting-tag:hover {
   align-self: flex-start;
   border-color: var(--wait);
   color: var(--wait);
+}
+/* A card's step button (stepButton: "Draft…", "Post…", "Approve…", "Build
+   again…"), which opens the step's confirm dialog as a drop does; laid out
+   like "Answer n questions", in the usual button colours. */
+.card-step {
+  align-self: flex-start;
 }
 
 /* The answer drawer: a waiting job's questions, fixed to the right over the board. */
