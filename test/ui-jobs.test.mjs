@@ -37,6 +37,18 @@ describe("validateJob", () => {
       spec: { target: "#12" },
     });
   });
+
+  it("accepts post on a draft and on a revise", () => {
+    expect(
+      validateJob({ command: "draft", target: "add a dark mode", opts: { post: true } }, repoRoot),
+    ).toMatchObject({ spec: { opts: { post: true } } });
+    expect(
+      validateJob(
+        { command: "revise", target: "12", comment: "shorter", opts: { post: true } },
+        repoRoot,
+      ),
+    ).toMatchObject({ spec: { opts: { post: true } } });
+  });
 });
 
 describe("validateJob for revise", () => {
@@ -226,6 +238,12 @@ describe("commandLine", () => {
     expect(commandLine(specOf({ command: "draft", target: "add a dark mode" }), repoRoot)).toBe(
       "pnpm exec zymase draft 'add a dark mode'",
     );
+    expect(
+      commandLine(
+        specOf({ command: "draft", target: "add a dark mode", opts: { post: true } }),
+        repoRoot,
+      ),
+    ).toBe("pnpm exec zymase draft 'add a dark mode' --post");
   });
 
   it("passes post's parts as --parts, and refuses a list that is not of part numbers", () => {

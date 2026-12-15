@@ -58,14 +58,24 @@ const effortField = {
 };
 
 /**
- * Each command's fields, with the CLI's defaults. Draft's and revise's "ask
- * the questions here" off sends `--no-ask`: the questions are printed instead,
- * as at the terminal.
+ * Each command's fields, with the CLI's defaults, but for draft's and
+ * revise's post, which is on here (the CLI's is off): every draft and revise
+ * the board starts posts its draft when it is done (`--post`), so a drafted
+ * packet lands in Ready to Build and its issue shows the latest revision.
+ * Draft's and revise's "ask the questions here" off sends `--no-ask`: the
+ * questions are printed instead, as at the terminal.
  * @type {Record<Command, Field[]>}
  */
 export const FIELDS = {
   draft: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
+    {
+      name: "post",
+      label:
+        "post: open an issue labelled factory from the draft (every part of a split) when it is done",
+      kind: "bool",
+      value: true,
+    },
     { name: "force", label: "overwrite an existing draft", kind: "bool", value: false },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
@@ -73,6 +83,12 @@ export const FIELDS = {
   ],
   revise: [
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
+    {
+      name: "post",
+      label: "post: update the draft's issues on GitHub (or open them) when it is done",
+      kind: "bool",
+      value: true,
+    },
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "2", more: true },
@@ -134,8 +150,11 @@ export const initialValues = (fields) => Object.fromEntries(fields.map((f) => [f
 
 /**
  * The `opts` to send for the form's values: only the fields shown here, with
- * an empty model or effort dropped (claude's default) and budget and repairs
- * left as strings for the server to check; Draft again adds force.
+ * an empty model or effort dropped (claude's default), a switch (bool) the
+ * values leave out not sent (the server's default, as the CLI's: post off for
+ * draft and revise), a text or select field left out sent with its starting
+ * value, and budget and repairs left as strings for the server to check;
+ * Draft again adds force.
  * @param {Command} command
  * @param {Record<string, string | boolean>} values
  * @param {Context} [context]
@@ -145,6 +164,8 @@ export function jobOpts(command, values, context = {}) {
   /** @type {Record<string, string | boolean>} */
   const opts = {};
   for (const f of workFields(command, context)) {
+    // A switch the values leave out is not sent, so the server's (the CLI's) default applies.
+    if (f.kind === "bool" && values[f.name] === undefined) continue;
     const value = values[f.name] ?? f.value;
     if ((f.name === "model" || f.name === "effort") && String(value).trim() === "") continue;
     opts[f.name] = value;

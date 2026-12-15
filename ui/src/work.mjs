@@ -236,10 +236,12 @@ export function brainstormTarget(bundle) {
 /**
  * The Brainstorm form's fields: draft's and revise's model, effort and budget
  * (per round), under "Options" (workFields in options.mjs). Its questions are
- * always asked in the answer drawer, so it has no "ask" field.
+ * always asked in the answer drawer, so it has no "ask" field, and it posts
+ * nothing, so it has no "post" field.
  * @returns {import("./options.mjs").Field[]}
  */
-export const brainstormFields = () => workFields("revise").filter((f) => f.name !== "ask");
+export const brainstormFields = () =>
+  workFields("revise").filter((f) => f.name !== "ask" && f.name !== "post");
 
 /**
  * The `opts` of a `brainstorm` job for the Brainstorm form's values, as
@@ -247,7 +249,7 @@ export const brainstormFields = () => workFields("revise").filter((f) => f.name 
  * @param {Record<string, string | boolean>} values
  */
 export function brainstormOpts(values) {
-  const { ask: _ask, ...opts } = jobOpts("revise", values);
+  const { ask: _ask, post: _post, ...opts } = jobOpts("revise", values);
   return opts;
 }
 

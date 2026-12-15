@@ -679,6 +679,8 @@ describe("stepPlan", () => {
       refusal: null,
     });
     expect(plan?.does.length).toBeGreaterThan(0);
+    expect(plan?.does.join(" ")).toContain("so it lands in Ready to Build");
+    expect(plan?.does).toContain("Others with access to the repository will see it.");
   });
 
   it("posts a draft from its path", () => {
