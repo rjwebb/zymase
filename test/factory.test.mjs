@@ -27,6 +27,8 @@ import {
   earlierBranches,
   earlierWorktrees,
   escalatingChanges,
+  escalatingScopePaths,
+  escalatingSummary,
   evidence,
   HOME_CREDENTIALS,
   imageFileName,
@@ -228,6 +230,68 @@ describe("station config", () => {
     expect(
       escalatingChanges([".factory/config.json", ".factory/rules.md"], { config: station }),
     ).toEqual([{ kind: "station config", files: [".factory/config.json", ".factory/rules.md"] }]);
+  });
+});
+
+describe("escalatingScopePaths", () => {
+  it("groups the Scope paths the station's rules always escalate on by kind", () => {
+    expect(
+      escalatingScopePaths([
+        ".gitignore",
+        "CLAUDE.md",
+        "tsconfig.base.json",
+        "pnpm-lock.yaml",
+        ".npmrc",
+        "lib/a.mjs",
+        "packages/x/package.json",
+      ]),
+    ).toEqual([
+      { kind: "station or agent settings", paths: ["CLAUDE.md"] },
+      {
+        kind: "lint, type or test configuration",
+        paths: [".gitignore", "tsconfig.base.json", ".npmrc"],
+      },
+      { kind: "dependencies", paths: ["pnpm-lock.yaml"] },
+      { kind: "package.json", paths: ["packages/x/package.json"] },
+    ]);
+    expect(escalatingScopePaths(["lib/a.mjs", "test/a.test.mjs"])).toEqual([]);
+  });
+
+  it("uses the repository's config and package manager", () => {
+    expect(escalatingScopePaths(["gateway/apps.json", "lib/a.mjs"], station)).toEqual([
+      { kind: "app registry", paths: ["gateway/apps.json"] },
+    ]);
+    expect(escalatingScopePaths([".factory/rules.md"], station)).toEqual([
+      { kind: "station config", paths: [".factory/rules.md"] },
+    ]);
+    const npm = { ...PACKAGE_MANAGERS.pnpm, lockfile: "package-lock.json", configFiles: [] };
+    expect(escalatingScopePaths(["package-lock.json", "pnpm-lock.yaml"], undefined, npm)).toEqual([
+      { kind: "dependencies", paths: ["package-lock.json"] },
+    ]);
+  });
+
+  it("leaves out the paths machineryScopePaths reports", () => {
+    expect(escalatingScopePaths([".github/**", "scripts/", ".claude/"], station)).toEqual([]);
+    expect(escalatingScopePaths([".github/workflows/ci.yml"])).toEqual([
+      { kind: "CI", paths: [".github/workflows/ci.yml"] },
+    ]);
+  });
+});
+
+describe("escalatingSummary", () => {
+  it("names each kind with its files, from the station's rules", () => {
+    const summary = escalatingSummary();
+    expect(summary).toContain("lint, type or test configuration (`biome.json`, `.gitignore`");
+    expect(summary).toContain("`pnpm-workspace.yaml`, `.npmrc`)");
+    expect(summary).toContain("station or agent settings (`.claude/`, `CLAUDE.md`, `.mcp.json`)");
+    expect(summary).toContain("dependencies (`pnpm-lock.yaml`)");
+    expect(summary).toContain("a `package.json` whose scripts");
+    expect(escalatingSummary(station)).toContain(
+      "app registry (`gateway/apps.json`, `apps/*/app.json`)",
+    );
+    expect(escalatingSummary(station)).toContain(
+      "station or agent settings (`scripts/`, `.claude/`, `CLAUDE.md`, `.mcp.json`)",
+    );
   });
 });
 

@@ -330,7 +330,29 @@ describe("lint", () => {
     ]);
     expect(
       lint({ ...good, Scope: "- `scripts/lib/factory.mjs`" }, [], [], station).warnings,
-    ).toEqual([]);
+    ).toEqual([
+      expect.stringMatching(
+        /`scripts\/lib\/factory\.mjs` \(station or agent settings\): a change there always escalates/,
+      ),
+    ]);
+  });
+
+  it("warns once per kind about a Scope path any escalation rule matches, naming the kind", () => {
+    const exists = (/** @type {string} */ p) => p === ".gitignore";
+    const scope =
+      "- `lib/a.mjs`\n- `.gitignore`\n- `CLAUDE.md`\n- `tsconfig.json`\n- `package.json`";
+    const { warnings } = lint({ ...good, Scope: scope }, [], [], undefined, exists);
+    expect(warnings).toEqual([
+      expect.stringMatching(
+        /`CLAUDE\.md` \(station or agent settings\): a change there always escalates/,
+      ),
+      expect.stringMatching(
+        /`\.gitignore`, `tsconfig\.json` \(lint, type or test configuration\): a change there always escalates/,
+      ),
+      expect.stringMatching(
+        /`package\.json`.*scripts, bin, dependencies, `eslintConfig` or `jest`/,
+      ),
+    ]);
   });
 });
 

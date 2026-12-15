@@ -445,6 +445,10 @@ It prints ✗ for each empty required section and ! for each warning: a Why with
 file, a Scope with no path in backticks (which the station escalates without a
 session), a Scope that names .github/, .claude/, .factory/ or a top-level directory
 the station config's escalate names whole (a change there always escalates), a
+Scope path any of the station's escalation rules matches, such as .gitignore,
+CLAUDE.md, tsconfig.json or the lockfile, named with the rule's kind (a change
+there always escalates too), a Scope that names a package.json (a change to its
+scripts, bin, dependencies, eslintConfig or jest escalates), a
 Reproduction or Validation with no command in backticks, Non-goals of "none",
 No-op rules with no condition; also a section that appears more than once and a
 Scope path that matches a file in every directory (both escalate without a
