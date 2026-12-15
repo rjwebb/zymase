@@ -26,8 +26,6 @@ const packet = (p) => ({
   path: `.factory/packets/${p.file}`,
   title: "",
   issue: null,
-  part: 1,
-  of: 1,
   missing: [],
   warnings: [],
   ...p,
@@ -132,16 +130,16 @@ describe("bundles", () => {
         issues: [],
       },
       packets: [
-        { ...packet({ file: "add-a-flag.md", part: 1, of: 2 }), images: 3 },
-        packet({ file: "add-a-flag-2.md", part: 2, of: 2 }),
+        { ...packet({ file: "add-a-flag.md" }), images: 3 },
+        packet({ file: "add-a-flag-2.md" }),
       ],
       runs: [],
     });
-    expect(items).toHaveLength(1);
-    expect(items[0].idea).toMatchObject({ kind: "local", images: 2 });
-    expect(items[0].parts.map((p) => [p.file, p.images])).toEqual([
-      ["add-a-flag.md", 3],
-      ["add-a-flag-2.md", 0],
+    expect(items).toHaveLength(2);
+    expect(find("add-a-flag", items)?.idea).toMatchObject({ kind: "local", images: 2 });
+    expect(items.map((b) => b.parts.map((p) => [p.file, p.images]))).toEqual([
+      [["add-a-flag.md", 3]],
+      [["add-a-flag-2.md", 0]],
     ]);
     const bare = bundles({
       ideas: { local: [local("x.md", "X")], issues: [] },
@@ -184,8 +182,6 @@ describe("bundles", () => {
         path: ".factory/packets/add-a-flag.md",
         title: "Add a --flag",
         issue: null,
-        part: 1,
-        of: 1,
         lint: { missing: [], warnings: ["w"] },
         run: null,
       }),
@@ -203,62 +199,66 @@ describe("bundles", () => {
     expect(items[0].parts[0]).toMatchObject({ issue: 12, run: null });
   });
 
-  it("groups a split's parts under the first part's key, in part order", () => {
+  it("makes each sibling draft a bundle of its own, keyed by its file", () => {
     const items = bundles({
       ideas: { local: [local("big.md", "Big", "posted")], issues: [] },
       packets: [
-        packet({ file: "big-2.md", title: "Second", issue: 21, part: 2, of: 2 }),
-        packet({ file: "big.md", title: "First", issue: 20, part: 1, of: 2 }),
+        packet({ file: "big-2.md", title: "Second", issue: 21 }),
+        packet({ file: "big.md", title: "First", issue: 20 }),
       ],
       runs: [],
     });
-    expect(items).toHaveLength(1);
-    expect(items[0].key).toBe("big");
-    expect(items[0].stage).toBe("posted");
-    expect(items[0].parts.map((p) => [p.file, p.issue])).toEqual([
-      ["big.md", 20],
-      ["big-2.md", 21],
+    expect(items.map((b) => b.key)).toEqual(["big-2", "big"]);
+    expect(items.every((b) => b.stage === "posted")).toBe(true);
+    expect(items.map((b) => b.parts.map((p) => [p.file, p.issue]))).toEqual([
+      [["big-2.md", 21]],
+      [["big.md", 20]],
     ]);
+    expect(find("big", items)?.idea).toMatchObject({ kind: "local", file: "big.md" });
   });
 
-  it("carries a draft's blockedBy onto its part, [] when it has none", () => {
+  it("carries a draft's blockedBy onto its packet, [] when it has none", () => {
     const items = bundles({
       ideas: noIdeas,
       packets: [
-        packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
-        packet({ file: "big-2.md", part: 2, of: 2, blockedBy: [20, 7] }),
+        packet({ file: "big.md", issue: 20 }),
+        packet({ file: "big-2.md", blockedBy: [20, 7] }),
       ],
       runs: [run(30, "PR_READY", 1)],
     });
-    expect(find("big", items)?.parts.map((p) => p.blockedBy)).toEqual([[], [20, 7]]);
+    expect(find("big", items)?.parts[0].blockedBy).toEqual([]);
+    expect(find("big-2", items)?.parts[0].blockedBy).toEqual([20, 7]);
     expect(find("30", items)?.parts[0].blockedBy).toEqual([]);
   });
 
-  it("carries a draft's scope and blockedByParts onto its part, [] when it has none", () => {
+  it("carries a draft's scope and blockedByDrafts onto its packet, [] when it has none", () => {
     const items = bundles({
       ideas: noIdeas,
       packets: [
-        packet({ file: "big.md", part: 1, of: 2, scope: ["lib/a.mjs", "lib/b.mjs"] }),
-        packet({ file: "big-2.md", part: 2, of: 2, blockedByParts: [1] }),
+        packet({ file: "big.md", scope: ["lib/a.mjs", "lib/b.mjs"] }),
+        packet({ file: "big-2.md", blockedByDrafts: ["big"] }),
       ],
       runs: [run(30, "PR_READY", 1)],
     });
-    const parts = find("big", items)?.parts;
-    expect(parts?.map((p) => p.scope)).toEqual([["lib/a.mjs", "lib/b.mjs"], []]);
-    expect(parts?.map((p) => p.blockedByParts)).toEqual([[], [1]]);
-    expect(find("30", items)?.parts[0]).toMatchObject({ scope: [], blockedByParts: [] });
+    expect(find("big", items)?.parts[0]).toMatchObject({
+      scope: ["lib/a.mjs", "lib/b.mjs"],
+      blockedByDrafts: [],
+    });
+    expect(find("big-2", items)?.parts[0]).toMatchObject({ scope: [], blockedByDrafts: ["big"] });
+    expect(find("30", items)?.parts[0]).toMatchObject({ scope: [], blockedByDrafts: [] });
+    expect(items.every((b) => b.parts.length <= 1)).toBe(true);
+    expect(items[0].parts[0]).not.toHaveProperty("part");
+    expect(items[0].parts[0]).not.toHaveProperty("of");
   });
 
-  it("is at stage draft while any part of a split has no issue", () => {
+  it("puts each sibling at its own stage", () => {
     const items = bundles({
       ideas: noIdeas,
-      packets: [
-        packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
-        packet({ file: "big-2.md", part: 2, of: 2 }),
-      ],
+      packets: [packet({ file: "big.md", issue: 20 }), packet({ file: "big-2.md" })],
       runs: [],
     });
-    expect(items[0].stage).toBe("draft");
+    expect(find("big", items)?.stage).toBe("posted");
+    expect(find("big-2", items)?.stage).toBe("draft");
   });
 
   it("gives a part the newest of its runs, and the item stage built", () => {
@@ -357,27 +357,21 @@ describe("bundles with PRs", () => {
     expect(items[0].stage).toBe("built");
   });
 
-  it("is at stage merged when every part's PR is merged, and not when only some are", () => {
+  it("puts each sibling at stage merged once its own PR is merged", () => {
     const packets = [
-      packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
-      packet({ file: "big-2.md", issue: 21, part: 2, of: 2 }),
+      packet({ file: "big.md", issue: 20 }),
+      packet({ file: "big-2.md", issue: 21 }),
     ];
     const runs = [run(21, "PR_READY", 200), run(20, "PR_READY", 100)];
-    const all = bundles({
-      ideas: noIdeas,
-      packets,
-      runs,
-      prs: [pr(31, "MERGED", "factory/21-x"), pr(30, "MERGED", "factory/20-x")],
-    });
-    expect(all[0].stage).toBe("merged");
     const some = bundles({
       ideas: noIdeas,
       packets,
       runs,
       prs: [pr(31, "OPEN", "factory/21-x"), pr(30, "MERGED", "factory/20-x")],
     });
-    expect(some[0].stage).toBe("built");
-    expect(some[0].parts.map((p) => p.pr?.state)).toEqual(["MERGED", "OPEN"]);
+    expect(find("big", some)?.stage).toBe("merged");
+    expect(find("big-2", some)?.stage).toBe("built");
+    expect(find("big-2", some)?.parts[0].pr?.state).toBe("OPEN");
   });
 
   it("is at stage merged for a run with no draft here whose PR is merged", () => {
@@ -390,13 +384,13 @@ describe("bundles with PRs", () => {
     expect(items[0]).toMatchObject({ key: "30", stage: "merged" });
   });
 
-  it("makes a split draft one bundle: its parts, their issues, runs and PRs", () => {
+  it("makes each draft of an issue a bundle of its own, with its issue, run and PR", () => {
     const items = bundles({
       ideas: noIdeas,
       packets: [
-        packet({ file: "5-3.md", title: "Third", issue: 7, part: 3, of: 3 }),
-        packet({ file: "5.md", title: "First", issue: 5, part: 1, of: 3 }),
-        packet({ file: "5-2.md", title: "Second", issue: 6, part: 2, of: 3 }),
+        packet({ file: "5-3.md", title: "Third", issue: 7 }),
+        packet({ file: "5.md", title: "First", issue: 5 }),
+        packet({ file: "5-2.md", title: "Second", issue: 6 }),
       ],
       runs: [run(7, "PR_READY", 300), run(6, "PR_READY", 200), run(5, "PR_READY", 100)],
       prs: [
@@ -405,14 +399,16 @@ describe("bundles with PRs", () => {
         pr(10, "OPEN", "factory/5-x"),
       ],
     });
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ key: "5", stage: "built", idea: { number: 5 } });
-    expect(items[0].parts.map((p) => [p.file, p.issue, p.run?.state, p.pr?.number])).toEqual([
-      ["5.md", 5, "PR_READY", 10],
-      ["5-2.md", 6, "PR_READY", 11],
-      ["5-3.md", 7, "PR_READY", 12],
+    expect(items.map((b) => b.key)).toEqual(["5-3", "5", "5-2"]);
+    expect(find("5", items)).toMatchObject({ stage: "built", idea: { number: 5 } });
+    const row = (/** @type {any} */ p) => [p.file, p.issue, p.run?.state, p.pr?.number];
+    expect(items.map((b) => b.parts.map(row))).toEqual([
+      [["5-3.md", 7, "PR_READY", 12]],
+      [["5.md", 5, "PR_READY", 10]],
+      [["5-2.md", 6, "PR_READY", 11]],
     ]);
-    for (const ref of ["5", "6", "7", "5-3.md"]) expect(findBundle(items, ref)?.key).toBe("5");
+    expect(findBundle(items, "5")?.key).toBe("5");
+    for (const ref of ["7", "5-3", "5-3.md"]) expect(findBundle(items, ref)?.key).toBe("5-3");
   });
 });
 
@@ -450,17 +446,18 @@ describe("findBundle", () => {
   const items = bundles({
     ideas: { local: [local("add-a-flag.md", "Add a flag", "posted")], issues: [] },
     packets: [
-      packet({ file: "add-a-flag.md", issue: 20, of: 2 }),
-      packet({ file: "add-a-flag-2.md", issue: 21, part: 2, of: 2 }),
+      packet({ file: "add-a-flag.md", issue: 20 }),
+      packet({ file: "add-a-flag-2.md", issue: 21 }),
       packet({ file: "30.md", issue: 30 }),
     ],
     runs: [],
   });
 
-  it("finds an item by its key, a part's draft file or a part's issue", () => {
+  it("finds an item by its key, its draft file or key, or its issue", () => {
     expect(findBundle(items, "add-a-flag")?.key).toBe("add-a-flag");
-    expect(findBundle(items, "add-a-flag-2.md")?.key).toBe("add-a-flag");
-    expect(findBundle(items, "21")?.key).toBe("add-a-flag");
+    expect(findBundle(items, "add-a-flag.md")?.key).toBe("add-a-flag");
+    expect(findBundle(items, "add-a-flag-2.md")?.key).toBe("add-a-flag-2");
+    expect(findBundle(items, "21")?.key).toBe("add-a-flag-2");
     expect(findBundle(items, "30.md")?.key).toBe("30");
     expect(findBundle(items, "30")?.key).toBe("30");
   });
@@ -528,7 +525,7 @@ describe("bundles by bundle ID", () => {
     ...r,
   });
 
-  it("groups drafts with the same ID, and a run carrying it, into one bundle with that id", () => {
+  it("puts a draft and a run carrying its ID in that bundle, and a second draft naming it in its own", () => {
     const items = bundles({
       ideas: noIdeas,
       packets: [
@@ -537,12 +534,13 @@ describe("bundles by bundle ID", () => {
       ],
       runs: [{ ...run(5, "PR_READY", 10), bundle: ID }],
     });
-    expect(items).toHaveLength(1);
-    expect(items[0].id).toBe(ID);
-    expect(items[0].key).toBe(ID);
-    expect(items[0].parts.map((p) => p.file)).toEqual(["a.md", "b.md"]);
-    expect(items[0].parts[0].run?.dir).toBe("5-10");
-    expect(items[0].stage).toBe("built");
+    expect(items).toHaveLength(2);
+    const own = items.find((b) => b.id === ID);
+    expect(own?.key).toBe(ID);
+    expect(own?.parts.map((p) => p.file)).toEqual(["a.md"]);
+    expect(own?.parts[0].run?.dir).toBe("5-10");
+    expect(own?.stage).toBe("built");
+    expect(find("b", items)).toMatchObject({ id: null, parts: [{ file: "b.md" }] });
   });
 
   it("joins a PR whose branch is in the record, or whose branch carries id8", () => {
@@ -632,7 +630,7 @@ describe("bundles by bundle ID", () => {
     const branch = `factory/44-${OTHER.slice(0, 8)}-x`;
     const items = bundles({
       ideas: noIdeas,
-      packets: [packet({ file: "a-2.md", title: "A", issue: 44, part: 2, of: 2, bundle: ID })],
+      packets: [packet({ file: "a-2.md", title: "A", issue: 44, bundle: ID })],
       runs: [{ ...run(44, "PR_READY", 10, branch), bundle: OTHER }],
       prs: [pr(49, "MERGED", branch)],
       records: [
@@ -899,10 +897,8 @@ describe("mergedBundles", () => {
     packets: [
       packet({ file: "10.md", issue: 10 }),
       packet({ file: "11.md", issue: 11 }),
-      packet({ file: "big.md", issue: 20, part: 1, of: 2 }),
-      packet({ file: "big-2.md", issue: 21, part: 2, of: 2 }),
-      packet({ file: "half.md", issue: 30, part: 1, of: 2 }),
-      packet({ file: "half-2.md", issue: 31, part: 2, of: 2 }),
+      packet({ file: "big.md", issue: 20 }),
+      packet({ file: "big-2.md", issue: 21 }),
       packet({ file: "gone.md", issue: 40, bundle: ID }),
       packet({ file: "open.md", issue: 50 }),
     ],
@@ -911,8 +907,6 @@ describe("mergedBundles", () => {
       run(11, "PR_READY", 400),
       run(20, "PR_READY", 200),
       run(21, "PR_READY", 300),
-      run(30, "PR_READY", 500),
-      run(31, "PR_READY", 600),
       { ...run(40, "PR_READY", 700), bundle: ID },
       run(50, "PR_READY", 800),
     ],
@@ -920,25 +914,23 @@ describe("mergedBundles", () => {
       pr(60, "MERGED", "factory/10-x"),
       pr(61, "MERGED", "factory/11-x"),
       pr(62, "MERGED", "factory/20-x"),
-      pr(63, "MERGED", "factory/21-x"),
-      pr(64, "MERGED", "factory/30-x"),
-      pr(65, "OPEN", "factory/31-x"),
+      pr(63, "OPEN", "factory/21-x"),
       pr(70, "MERGED", "factory/40-x"),
       pr(71, "OPEN", "factory/50-x"),
     ],
     records: [record],
   });
 
-  it("keeps only the bundles whose every part's PR is merged, newest first", () => {
+  it("keeps only the bundles whose PR is merged, newest first", () => {
     const merged = mergedBundles(items);
     expect(merged.map((b) => b.key)).toEqual(["11", "big", "10"]);
     expect(merged.every((b) => b.parts.every((p) => p.pr?.state === "MERGED"))).toBe(true);
   });
 
-  it("leaves out a split with one part merged and an archived bundle whose PRs are merged", () => {
+  it("keeps a merged sibling apart from one still open, and leaves out an archived bundle", () => {
     const merged = mergedBundles(items);
-    expect(find("half", items)?.stage).toBe("built");
-    expect(merged.map((b) => b.key)).not.toContain("half");
+    expect(find("big-2", items)?.stage).toBe("built");
+    expect(merged.map((b) => b.key)).not.toContain("big-2");
     expect(items.find((b) => b.id === ID)?.stage).toBe("archived");
     expect(merged.some((b) => b.id === ID)).toBe(false);
   });

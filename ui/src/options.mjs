@@ -12,10 +12,9 @@
  * @typedef {{ value: string, label: string }} Choice
  * @typedef {{ name: string, label: string, kind: "bool" | "text" | "select", value: string | boolean, choices?: Choice[], more?: boolean }} Field
  *   choices: a select's options, in order.
- * @typedef {{ again?: boolean, run?: boolean, of?: number }} Context
+ * @typedef {{ again?: boolean, run?: boolean }} Context
  *   again: draft over an existing draft (sends force); run: an earlier run of
- *   the part's issue left a record, worktree or branch; of: how many parts the
- *   part's split has.
+ *   the packet's issue left a record, worktree or branch.
  */
 
 /**
@@ -71,8 +70,7 @@ export const FIELDS = {
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
     {
       name: "post",
-      label:
-        "post: open an issue labelled factory from the draft (every part of a split) when it is done",
+      label: "post: open an issue labelled factory from each packet drafted when it is done",
       kind: "bool",
       value: true,
     },
@@ -85,7 +83,7 @@ export const FIELDS = {
     { name: "ask", label: "ask the questions here", kind: "bool", value: true },
     {
       name: "post",
-      label: "post: update the draft's issues on GitHub (or open them) when it is done",
+      label: "post: update the draft's issue on GitHub (or open it) when it is done",
       kind: "bool",
       value: true,
     },
@@ -94,9 +92,8 @@ export const FIELDS = {
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "10", more: true },
   ],
   check: [],
-  post: [
-    { name: "yes", label: "post every part of a split without asking", kind: "bool", value: false },
-  ],
+  // Post asks nothing, so it has no fields here.
+  post: [],
   build: [
     {
       name: "post",
@@ -125,9 +122,8 @@ export const FIELDS = {
 
 /**
  * The fields Work shows for `command` here: draft's force never (Draft again
- * sends it), build's force only on a part with a run (or a worktree or branch
- * one left), and post's yes only on a part of a split (`of` > 1; a card's
- * post of one part of a split passes `of: 1`, as it posts that part alone).
+ * sends it) and build's force only on a packet with a run (or a worktree or
+ * branch one left). Post has none, so its `opts` (jobOpts) are `{}`.
  * @param {Command} command
  * @param {Context} [context]
  * @returns {Field[]}
@@ -136,7 +132,6 @@ export function workFields(command, context = {}) {
   return FIELDS[command].filter((f) => {
     if (command === "draft" && f.name === "force") return false;
     if (command === "build" && f.name === "force") return Boolean(context.run);
-    if (command === "post" && f.name === "yes") return (context.of ?? 1) > 1;
     return true;
   });
 }

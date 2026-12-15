@@ -238,23 +238,19 @@ describe("commandLine", () => {
     ).toBe("pnpm exec zymase draft 'add a dark mode' --post");
   });
 
-  it("passes post's parts as --parts, and refuses a list that is not of part numbers", () => {
+  it("passes post's yes as --yes, and refuses the parts option post no longer has", () => {
     expect(
       commandLine(
-        specOf({
-          command: "post",
-          target: ".factory/packets/12.md",
-          opts: { yes: true, parts: "1,3" },
-        }),
+        specOf({ command: "post", target: ".factory/packets/12.md", opts: { yes: true } }),
         repoRoot,
       ),
-    ).toBe("pnpm exec zymase post .factory/packets/12.md --yes --parts 1,3");
+    ).toBe("pnpm exec zymase post .factory/packets/12.md --yes");
     expect(
       validateJob(
-        { command: "post", target: ".factory/packets/12.md", opts: { parts: "one" } },
+        { command: "post", target: ".factory/packets/12.md", opts: { parts: "1,3" } },
         "/repo",
       ),
-    ).toHaveProperty("error");
+    ).toEqual({ error: 'post has no option "parts"' });
   });
 });
 

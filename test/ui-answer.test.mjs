@@ -7,7 +7,6 @@ import {
   questionOptions,
   questionsWording,
   recentSteps,
-  splitReason,
   withOption,
 } from "../ui/src/answer.mjs";
 
@@ -119,25 +118,17 @@ describe("answerLabel", () => {
 });
 
 describe("drawerTitle", () => {
-  const bundle = (/** @type {number} */ n) => ({
+  const bundle = /** @type {any} */ ({
     key: "k",
     idea: { title: "Answer in a drawer" },
-    parts: Array.from({ length: n }, (_, i) => ({ part: i + 1 })),
+    parts: [{ file: "k.md", issue: 12 }],
   });
 
-  it("names the part of a bundle of two or more parts", () => {
-    const b = bundle(4);
-    expect(drawerTitle({ command: "revise" }, { bundle: b, part: b.parts[2] })).toBe(
-      "Revise part 3",
-    );
-  });
-
-  it("names the bundle when it has one part, or the card has none", () => {
-    const one = bundle(1);
-    expect(drawerTitle({ command: "build" }, { bundle: one, part: one.parts[0] })).toBe(
+  it("names the bundle, whether the card has its packet or none", () => {
+    expect(drawerTitle({ command: "build" }, { bundle, part: bundle.parts[0] })).toBe(
       "Build Answer in a drawer",
     );
-    expect(drawerTitle({ command: "draft" }, { bundle: bundle(3), part: null })).toBe(
+    expect(drawerTitle({ command: "draft" }, { bundle, part: null })).toBe(
       "Draft Answer in a drawer",
     );
   });
@@ -202,29 +193,5 @@ describe("recentSteps", () => {
     ]);
     expect(recentSteps(items).length).toBe(4);
     expect(recentSteps([], 10)).toEqual([]);
-  });
-});
-
-describe("splitReason", () => {
-  it("reads the reason draft printed before asking to keep the split", () => {
-    const items = [
-      { kind: "text", text: "Drafting." },
-      { kind: "out", text: "part 1 of 2: .factory/packets/x.md" },
-      { kind: "out", text: "the session splits the issue into 2 packets: each merges on its own" },
-    ];
-    expect(splitReason(items)).toBe("each merges on its own");
-  });
-
-  it("answers the last reason printed, and nothing when there is none", () => {
-    expect(
-      splitReason([
-        { kind: "out", text: "the session splits #4 into 3 packets: first" },
-        { kind: "out", text: "the session splits #4 into 2 packets: second" },
-      ]),
-    ).toBe("second");
-    expect(splitReason([{ kind: "out", text: "the session splits #4 into 2 packets" }])).toBe("");
-    expect(
-      splitReason([{ kind: "text", text: "the session splits #4 into 2 packets: prose" }]),
-    ).toBe("");
   });
 });

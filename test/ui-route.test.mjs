@@ -31,11 +31,15 @@ describe("parseRoute and routeHash", () => {
     expect(routeHash({ screen: "bundles", open: "5" })).toBe("#/bundles/5");
   });
 
-  it("reads and writes a bundle's open part", () => {
-    expect(parseRoute("#/bundles/5/part/2")).toEqual({ screen: "bundles", open: "5", part: 2 });
-    expect(parseRoute("#/bundle/5/part/2")).toEqual({ screen: "bundle", key: "5", part: 2 });
-    expect(routeHash({ screen: "bundles", open: "a/b", part: 3 })).toBe("#/bundles/a%2Fb/part/3");
-    expect(routeHash({ screen: "bundle", key: "5", part: 1 })).toBe("#/bundle/5/part/1");
+  it("reads an old bundle address's /part/<n> and ignores it, and never writes one", () => {
+    expect(parseRoute("#/bundles/5/part/2")).toEqual({ screen: "bundles", open: "5" });
+    expect(parseRoute("#/bundle/5/part/2")).toEqual({ screen: "bundle", key: "5" });
+    expect(parseRoute("#/work/5/part/2")).toEqual({ screen: "bundles", open: "5" });
+    const withPart = /** @type {any} */ ({ screen: "bundles", open: "a/b", part: 3 });
+    expect(routeHash(withPart)).toBe("#/bundles/a%2Fb");
+    expect(routeHash(/** @type {any} */ ({ screen: "bundle", key: "5", part: 1 }))).toBe(
+      "#/bundle/5",
+    );
     expect(parseRoute("#/merged/part/2")).toBeNull();
     expect(parseRoute("#/bundles/5/part/0")).toBeNull();
   });
@@ -71,8 +75,7 @@ describe("parseRoute and routeHash", () => {
     for (const view of [
       { screen: "bundles" },
       { screen: "bundles", open: "a key/with ?odd# chars" },
-      { screen: "bundles", open: "a key/part/2", part: 4 },
-      { screen: "bundle", key: "5", part: 2 },
+      { screen: "bundles", open: "a key/part/2" },
       { screen: "merged" },
       { screen: "archived" },
       { screen: "bundle", key: "5" },

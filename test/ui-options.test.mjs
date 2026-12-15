@@ -3,12 +3,16 @@ import { describe, expect, it } from "vitest";
 import { validateJob } from "../lib/ui-jobs.mjs";
 import { FIELDS, initialValues, jobOpts, workFields } from "../ui/src/options.mjs";
 
-/** The options lib/ui-jobs.mjs accepts per command (its OPTIONS is not exported). */
+/**
+ * The options lib/ui-jobs.mjs accepts per command (its OPTIONS is not
+ * exported), but for post's `yes`, which the server still takes and the UI no
+ * longer offers, as post asks nothing.
+ */
 const ACCEPTED = {
   draft: ["model", "effort", "budget", "force", "ask", "post"],
   revise: ["model", "effort", "budget", "ask", "post"],
   check: [],
-  post: ["yes"],
+  post: [],
   build: ["post", "force", "model", "effort", "budget", "repairs"],
 };
 
@@ -29,7 +33,7 @@ describe("FIELDS", () => {
       build: "12",
     };
     for (const command of Object.keys(ACCEPTED))
-      for (const context of [{}, { again: true, run: true, of: 2 }]) {
+      for (const context of [{}, { again: true, run: true }]) {
         const opts = jobOpts(command, initialValues(workFields(command, context)), context);
         const result = validateJob(
           { command, target: targets[command], comment: "x", opts },
@@ -103,10 +107,8 @@ describe("workFields", () => {
     );
   });
 
-  it("shows post's yes only on a part of a split", () => {
-    expect(names(workFields("post", {}))).toEqual([]);
-    expect(names(workFields("post", { of: 1 }))).toEqual([]);
-    expect(names(workFields("post", { of: 2 }))).toEqual(["yes"]);
+  it("shows no fields for post, which asks nothing", () => {
+    expect(workFields("post")).toEqual([]);
   });
 
   it("never shows draft's force; Draft again sends it", () => {
@@ -171,7 +173,7 @@ describe("jobOpts", () => {
     expect(opts.budget).toBe("7");
     expect(opts.repairs).toBe("2");
     expect(opts).not.toHaveProperty("force");
-    expect(jobOpts("post", { yes: true }, { of: 1 })).toEqual({});
-    expect(jobOpts("post", { yes: true }, { of: 3 })).toEqual({ yes: true });
+    expect(jobOpts("post", {})).toEqual({});
+    expect(jobOpts("post", { yes: true })).toEqual({});
   });
 });

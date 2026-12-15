@@ -482,16 +482,14 @@ describe("the zymase ui ideas routes", () => {
     ]);
   });
 
-  it("gives each draft on GET /api/packets its Scope paths and the parts its Blocked by names", async () => {
+  it("gives each draft on GET /api/packets its Scope paths and the drafts its Blocked by names", async () => {
     const { root, request } = ideasSetup(workingGh);
     mkdirSync(path.join(root, ".factory", "packets"), { recursive: true });
     writeFileSync(
       path.join(root, ".factory", "packets", "a.md"),
       renderDraft({
         title: "A",
-        sections: { Scope: "`lib/a.mjs`\n`test/a.test.mjs`", "Blocked by": "#part-1, #12" },
-        part: 2,
-        of: 2,
+        sections: { Scope: "`lib/a.mjs`\n`test/a.test.mjs`", "Blocked by": "#draft-x, #12" },
       }),
     );
     writeFileSync(
@@ -500,11 +498,16 @@ describe("the zymase ui ideas routes", () => {
     );
     const packets = await (await request("/api/packets")).json();
     expect(
-      packets.map((/** @type {any} */ p) => [p.file, p.scope, p.blockedByParts, p.blockedBy]),
+      packets.map((/** @type {any} */ p) => [p.file, p.scope, p.blockedByDrafts, p.blockedBy]),
     ).toEqual([
-      ["a.md", ["lib/a.mjs", "test/a.test.mjs"], [1], [12]],
+      ["a.md", ["lib/a.mjs", "test/a.test.mjs"], ["x"], [12]],
       ["b.md", [], [], []],
     ]);
+    for (const p of packets) {
+      expect(p).not.toHaveProperty("part");
+      expect(p).not.toHaveProperty("of");
+      expect(p).not.toHaveProperty("blockedByParts");
+    }
   });
 
   it("gives each draft and each local idea its file's modified time", async () => {
@@ -1163,10 +1166,10 @@ describe("the zymase ui ideas routes", () => {
       expect((await (await request(base)).json()).images).toEqual([]);
     });
 
-    it("uploads to a draft with no issue, its later parts sharing its images", async () => {
+    it("uploads to a draft with no issue, a sibling keeping its own images", async () => {
       const { root, request } = ideasSetup(workingGh);
-      writePacket(root, "some-idea.md", { title: "Some idea", sections: {}, part: 1, of: 2 });
-      writePacket(root, "some-idea-2.md", { title: "More", sections: {}, part: 2, of: 2 });
+      writePacket(root, "some-idea.md", { title: "Some idea", sections: {} });
+      writePacket(root, "some-idea-2.md", { title: "More", sections: {} });
       const base = "/api/packets/some-idea.md/images";
       const up = await request(base, { method: "POST", form: form(png()) });
       expect(up.status).toBe(201);
@@ -1176,13 +1179,13 @@ describe("the zymase ui ideas routes", () => {
       const file = path.join(root, ".factory", "packets", "some-idea.images", "image-1.png");
       expect(existsSync(file)).toBe(true);
       expect(await (await request("/api/packets/some-idea-2.md/images")).json()).toEqual({
-        images: [{ name: "image-1.png", url: "/api/packets/some-idea-2.md/images/image-1.png" }],
+        images: [],
       });
-      const served = await request("/api/packets/some-idea-2.md/images/image-1.png");
+      const served = await request(`${base}/image-1.png`);
       expect(served.headers.get("content-type")).toBe("image/png");
       const packets = await (await request("/api/packets")).json();
       expect(Object.fromEntries(packets.map((/** @type {any} */ p) => [p.file, p.images]))).toEqual(
-        { "some-idea.md": 1, "some-idea-2.md": 1 },
+        { "some-idea.md": 1, "some-idea-2.md": 0 },
       );
       expect((await request(`${base}/image-1.png`, { method: "DELETE" })).status).toBe(200);
       expect(existsSync(file)).toBe(false);
