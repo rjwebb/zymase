@@ -15,7 +15,7 @@ afterAll(() => {
 
 /** Stand-in probes that pass: gh signed in, claude on PATH, a sandbox that starts. */
 const passing = {
-  gh: (/** @type {string[]} */ args) =>
+  gh: async (/** @type {string[]} */ args) =>
     args[0] === "repo" ? JSON.stringify({ nameWithOwner: "owner/repo" }) : "",
   which: (/** @type {string} */ name) => `/usr/local/bin/${name}`,
   sandbox: async (/** @type {string} */ _settings) => {},

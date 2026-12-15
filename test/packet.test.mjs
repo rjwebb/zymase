@@ -50,6 +50,7 @@ import {
   withIssue,
   ZYMASE_FOOTER,
 } from "../lib/packet.mjs";
+import { ghIn } from "../lib/packet-command.mjs";
 import { loadStationConfig } from "./station-config.mjs";
 
 /** A target repository's station config (test/station-config.mjs), read from .factory/config.json. */
@@ -1322,5 +1323,30 @@ describe("check against the repository's issue template", () => {
     expect(r.status).toBe(0);
     expect(warningsIn(r.stdout)).toEqual([]);
     expect(r.stdout).toContain("✓ the packet is complete");
+  });
+});
+
+describe("gh calls", () => {
+  it("ghIn runs gh without blocking the event loop", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-gh-"));
+    writeFileSync(path.join(dir, "gh"), "#!/bin/sh\nsleep 1\necho ok\n", { mode: 0o755 });
+    const before = process.env.PATH;
+    process.env.PATH = `${dir}${path.delimiter}${before}`;
+    try {
+      let fired = false;
+      setTimeout(() => {
+        fired = true;
+      }, 10);
+      const pending = ghIn(dir)("repo", "view");
+      expect(pending).toBeInstanceOf(Promise);
+      const firedBeforeResolve = await pending.then((out) => {
+        expect(out).toBe("ok\n");
+        return fired;
+      });
+      expect(firedBeforeResolve).toBe(true);
+    } finally {
+      process.env.PATH = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -3,10 +3,28 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { build, localBundle } from "../lib/build.mjs";
+import { build, localBundle, runCommand } from "../lib/build.mjs";
 import { issueTemplate } from "../lib/factory.mjs";
 import { TEMPLATE_PATH } from "../lib/init.mjs";
 import { queryLog } from "../lib/log.mjs";
+
+describe("runCommand", () => {
+  it("runs a command without blocking the event loop and resolves to its stdout", async () => {
+    let fired = false;
+    let firedFirst = false;
+    setTimeout(() => {
+      fired = true;
+    }, 10);
+    const running = runCommand("sh", ["-c", "sleep 1; echo ok"], process.cwd());
+    expect(running).toBeInstanceOf(Promise);
+    const stdout = await running.then((out) => {
+      firedFirst = fired;
+      return out;
+    });
+    expect(stdout).toBe("ok\n");
+    expect(firedFirst).toBe(true);
+  });
+});
 
 describe("localBundle", () => {
   const id = "1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d";
@@ -82,7 +100,7 @@ describe("build's action log", () => {
       job: "7",
     };
     const passing = {
-      gh: (/** @type {string[]} */ args) =>
+      gh: async (/** @type {string[]} */ args) =>
         args[0] === "repo" ? JSON.stringify({ nameWithOwner: "o/r" }) : "",
       which: (/** @type {string} */ name) => `/usr/local/bin/${name}`,
       sandbox: async () => {},
