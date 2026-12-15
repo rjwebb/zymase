@@ -630,6 +630,32 @@ describe("lint suppressions", () => {
       added.slice(0, 6).map(({ file, line }) => `adds ${JSON.stringify(line)} to ${file}`),
     );
   });
+
+  it("finds only comments that start with the directive, not prose or strings that mention it", () => {
+    const mentions = [
+      {
+        file: "lib/build.mjs",
+        line: " *      - lint (suppressedLint()): an added `biome-ignore` or `eslint-disable`",
+      },
+      {
+        file: "lib/build.mjs",
+        line: '- Never loosen, skip or delete a test to make it pass, and never add a lint or type-check suppression: no \\`biome-ignore\\`, no \\`eslint-disable\\` in any form, and no \\`@ts-ignore\\`, \\`@ts-expect-error\\` or \\`@ts-nocheck\\`. When the fix changes behaviour a spec records, update the spec and the tests that check that behaviour, in the same commit as the code; say in "uncertainty" which spec sections you changed.',
+      },
+      { file: "src/x.ts", line: " * Never add a `@ts-ignore` comment." },
+      { file: "src/y.ts", line: 'const msg = "// eslint-disable is not allowed";' },
+    ];
+    expect(suppressedLint({ added: mentions })).toEqual([]);
+
+    const directives = [
+      { file: "src/h.js", line: "foo(); // eslint-disable-line no-console" },
+      { file: "src/i.tsx", line: "{/* biome-ignore lint/a11y/useAltText: decorative */}" },
+      { file: "src/j.ts", line: "/** @ts-expect-error */" },
+      { file: "src/k.js", line: "// biome-ignore-all lint: generated" },
+    ];
+    expect(suppressedLint({ added: [...mentions, ...directives] })).toEqual(
+      directives.map(({ file, line }) => `adds ${JSON.stringify(line)} to ${file}`),
+    );
+  });
 });
 
 describe("session tools", () => {
