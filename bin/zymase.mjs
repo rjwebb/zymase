@@ -406,10 +406,11 @@ sections differ from the packet's: a section missing, extra or out of order, or
 required when it should be optional or the reverse, each named (zymase init --force
 rewrites it).
 
-It prints ✗ for each #draft-<key> that names no draft .factory/packets/<key>.md,
-and for each #part-<n> left in the body, which names no draft. For an issue, the
-issue body's #draft-<key> references are checked against .factory/packets/ the
-same way.
+It prints ✗ for each #draft-<key> outside inline code and fenced code blocks that
+names no draft .factory/packets/<key>.md, and for each #part-<n> left in the body
+outside code, which names no draft. A placeholder inside code is text, not a
+reference, and is not checked. For an issue, the issue body's #draft-<key>
+references are checked against .factory/packets/ the same way.
 
 Then, for a packet with no empty required section, no such placeholder and a
 Scope that names a path, it type-checks the Suggested fix's removals and renames:
@@ -465,7 +466,9 @@ yet; #draft-<key> stays in its issue until it is" line; that is not an error. On
 a draft opens an issue, each posted draft whose body names it as #draft-<key> is
 written again with the number and its issue edited ("filled in #draft-<key> in
 <url>"). A #draft-<key> naming no draft, or a #part-<n> left in the body, is
-refused as zymase check refuses it.
+refused as zymase check refuses it. All of this applies only outside inline code
+and fenced code blocks: a #draft-<key> or #part-<n> inside code is text, not a
+reference, and is posted as written.
 
 Exit status: 0 when posted; 1 when nothing is posted for an empty section or a
 placeholder naming no draft, or when the new issue's number could not be read (the
