@@ -1270,6 +1270,15 @@ describe("evidence", () => {
     cost: 1.234,
   };
 
+  it("says the session was resumed once after an early claim, and only then", () => {
+    const sentence = "the station resumed it once after the agents finished";
+    const body = evidence({ ...run, forPr: false, followedUp: true });
+    expect(body).toContain(sentence);
+    expect(body.indexOf(sentence)).toBeLessThan(body.indexOf("session cost"));
+    expect(evidence({ ...run, forPr: false })).not.toContain(sentence);
+    expect(evidence({ ...run, forPr: false, followedUp: false })).not.toContain(sentence);
+  });
+
   it("opens a PR description with Closes and carries the evidence", () => {
     const body = evidence({ ...run, forPr: true });
     expect(body.startsWith("Closes #7.\n")).toBe(true);

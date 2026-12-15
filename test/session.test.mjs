@@ -176,4 +176,95 @@ describe("runSession after the result", () => {
     await expect(turn).rejects.toMatchObject({ code: 130 });
     expect(early).toBe("waiting");
   });
+
+  /**
+   * A fake `claude` on PATH that echoes the given events, one per line, and
+   * exits, as job 6 did once its subagent had reported.
+   * @param {any[]} events
+   */
+  function echoClaude(events) {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-session-"));
+    const bin = path.join(dir, "claude");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\n${events.map((e) => `echo '${JSON.stringify(e)}'`).join("\n")}\n`,
+    );
+    chmodSync(bin, 0o755);
+    process.env.PATH = `${dir}:${savedPath}`;
+    return { dir, log: path.join(dir, "session.jsonl") };
+  }
+
+  /** @param {string} type */
+  const started = (type) => ({
+    type: "system",
+    subtype: "task_started",
+    task_id: "a9345257276aa6d2c",
+    task_type: type,
+  });
+  const claimed = {
+    type: "assistant",
+    parent_tool_use_id: null,
+    message: {
+      content: [
+        {
+          type: "tool_use",
+          name: "StructuredOutput",
+          input: { state: "RETRYABLE_FAILURE", summary: "told to end", uncertainty: "-" },
+        },
+      ],
+    },
+  };
+  const notified = {
+    type: "system",
+    subtype: "task_notification",
+    task_id: "a9345257276aa6d2c",
+    status: "completed",
+  };
+  const finalResult = {
+    type: "result",
+    session_id: "s-1",
+    structured_output: { state: "RETRYABLE_FAILURE" },
+  };
+
+  it("marks a claim given while a subagent was still running", async () => {
+    const { dir, log } = echoClaude([started("local_agent"), claimed, notified, finalResult]);
+    /** @type {any[]} */
+    const events = [];
+    const result = await runSession({
+      args: [],
+      prompt: "hi",
+      cwd: dir,
+      log,
+      onEvent: (e) => events.push(e),
+      err: () => {},
+    });
+    expect(result).toMatchObject({ session_id: "s-1", claimedBeforeAgents: true });
+    // The event passed on is not changed.
+    expect(events.at(-1)).not.toHaveProperty("claimedBeforeAgents");
+  });
+
+  it("does not mark a claim given after the subagent reported", async () => {
+    const { dir, log } = echoClaude([started("local_agent"), notified, claimed, finalResult]);
+    const result = await runSession({ args: [], prompt: "hi", cwd: dir, log, err: () => {} });
+    expect(result.session_id).toBe("s-1");
+    expect(result).not.toHaveProperty("claimedBeforeAgents");
+  });
+
+  it("does not mark a claim given while only a background command ran", async () => {
+    const { dir, log } = echoClaude([started("local_bash"), claimed, notified, finalResult]);
+    const result = await runSession({ args: [], prompt: "hi", cwd: dir, log, err: () => {} });
+    expect(result.session_id).toBe("s-1");
+    expect(result).not.toHaveProperty("claimedBeforeAgents");
+  });
+
+  it("does not mark a subagent's own StructuredOutput", async () => {
+    const { dir, log } = echoClaude([
+      started("local_agent"),
+      { ...claimed, parent_tool_use_id: "toolu_1" },
+      notified,
+      finalResult,
+    ]);
+    const result = await runSession({ args: [], prompt: "hi", cwd: dir, log, err: () => {} });
+    expect(result).not.toHaveProperty("claimedBeforeAgents");
+  });
 });

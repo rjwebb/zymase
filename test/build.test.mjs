@@ -3,7 +3,14 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { build, localBundle, runCommand, TEST_RULE } from "../lib/build.mjs";
+import {
+  build,
+  FOLLOW_UP,
+  followUpEarlyClaim,
+  localBundle,
+  runCommand,
+  TEST_RULE,
+} from "../lib/build.mjs";
 import { issueTemplate } from "../lib/factory.mjs";
 import { TEMPLATE_PATH } from "../lib/init.mjs";
 import { queryLog } from "../lib/log.mjs";
@@ -12,6 +19,101 @@ describe("the build session's test rule", () => {
   it("forbids loosening a test, and says updating an expectation is not loosening", () => {
     expect(TEST_RULE).toContain("Never loosen, skip or delete a test");
     expect(TEST_RULE).toContain("is not loosening it");
+  });
+});
+
+describe("followUpEarlyClaim", () => {
+  const early = {
+    session_id: "s-1",
+    claimedBeforeAgents: true,
+    structured_output: { state: "RETRYABLE_FAILURE" },
+  };
+  const later = { session_id: "s-1", structured_output: { state: "PR_READY" } };
+
+  /** A fake session turn that records its calls and resolves with `later`. */
+  function fakeSession() {
+    /** @type {[string, string | undefined][]} */
+    const calls = [];
+    /** @param {string} text @param {string} [resumeId] */
+    const session = async (text, resumeId) => {
+      calls.push([text, resumeId]);
+      return later;
+    };
+    return { calls, session };
+  }
+
+  it("resumes the session once after an early claim and uses that turn's claim", async () => {
+    const { calls, session } = fakeSession();
+    /** @type {string[]} */
+    const errs = [];
+    const out = await followUpEarlyClaim({
+      result: early,
+      session,
+      remaining: () => 3,
+      err: (t) => errs.push(t),
+      followedUp: false,
+    });
+    expect(calls).toEqual([[FOLLOW_UP, "s-1"]]);
+    expect(FOLLOW_UP).toContain("Every background agent you started has finished");
+    expect(out).toEqual({ result: later, followedUp: true });
+    expect(out.result.structured_output.state).toBe("PR_READY");
+    expect(errs.join("\n")).toContain("resuming it once");
+  });
+
+  it("gives a flagged repair turn the follow-up when the run has not had one", async () => {
+    const { calls, session } = fakeSession();
+    const out = await followUpEarlyClaim({
+      result: { ...early, session_id: "s-2" },
+      session,
+      remaining: () => 1,
+      err: () => {},
+      followedUp: false,
+    });
+    expect(calls).toEqual([[FOLLOW_UP, "s-2"]]);
+    expect(out.followedUp).toBe(true);
+  });
+
+  it("does not resume when the budget is spent, and keeps the early claim", async () => {
+    const { calls, session } = fakeSession();
+    /** @type {string[]} */
+    const errs = [];
+    const out = await followUpEarlyClaim({
+      result: early,
+      session,
+      remaining: () => 0.04,
+      err: (t) => errs.push(t),
+      followedUp: false,
+    });
+    expect(calls).toEqual([]);
+    expect(out).toEqual({ result: early, followedUp: false });
+    expect(errs.join("\n")).toContain("no follow-up turn");
+  });
+
+  it("does not resume a claim given after the agents finished", async () => {
+    const { calls, session } = fakeSession();
+    const result = { session_id: "s-1", structured_output: { state: "RETRYABLE_FAILURE" } };
+    const out = await followUpEarlyClaim({
+      result,
+      session,
+      remaining: () => 3,
+      err: () => {},
+      followedUp: false,
+    });
+    expect(calls).toEqual([]);
+    expect(out).toEqual({ result, followedUp: false });
+  });
+
+  it("does not resume a second time in a run", async () => {
+    const { calls, session } = fakeSession();
+    const out = await followUpEarlyClaim({
+      result: early,
+      session,
+      remaining: () => 3,
+      err: () => {},
+      followedUp: true,
+    });
+    expect(calls).toEqual([]);
+    expect(out).toEqual({ result: early, followedUp: true });
   });
 });
 
