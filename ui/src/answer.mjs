@@ -160,10 +160,10 @@ export const recentSteps = (items, n = 10) =>
   items.filter((i) => i.kind === "text" || i.kind === "tool").slice(-n);
 
 /**
- * How the drawer asks a waiting job's questions, by its command. Draft's and
+ * How the log and drawer ask a waiting job's questions. Draft's and
  * revise's, the only jobs that ask, keep the draft's guess when left empty
  * and offer their choices as buttons.
- * @param {string} _command
+ * @param {string} [_command]
  * @returns {{ note: string, options: boolean }}
  */
 export function questionsWording(_command) {

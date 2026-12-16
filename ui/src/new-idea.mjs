@@ -19,19 +19,20 @@ const draftBudget = () => workFields("draft").find((f) => f.name === "budget")?.
  * The submit button's label and the line beside it, for whether a draft starts
  * as soon as the idea is added.
  * @param {boolean} draftNow
+ * @param {boolean} [saved] true when retrying images for an already saved idea
  * @returns {{ button: string, note: string }}
  */
-export function newIdeaCopy(draftNow) {
+export function newIdeaCopy(draftNow, saved = false) {
   if (draftNow)
     return {
-      button: "Add and draft",
+      button: saved ? "Retry upload and draft" : "Add and draft",
       note:
         "The card goes straight to Drafting. A draft is a Claude session that usually " +
-        `takes a few minutes, and spends up to $${draftBudget()} a round.`,
+        `takes a few minutes, and spends up to $${draftBudget()} a round. It posts each completed packet as a GitHub issue.`,
     };
   return {
-    button: "Add idea",
-    note: "The card waits in Ideas; nothing runs until you draft it.",
+    button: saved ? "Retry upload" : "Add idea",
+    note: "The card waits in Ideas and nothing runs until you draft it.",
   };
 }
 

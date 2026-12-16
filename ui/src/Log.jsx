@@ -5,11 +5,10 @@ import { detailText, logUrl, timeLabel } from "./log.mjs";
 import { routeHash } from "./route.mjs";
 
 /**
- * The Log screen (`#/log`, opened by the "Log" link in the Bundles board's
- * header, beside "Merged" and "Archived"; the top bar has none): the actions
+ * The Log screen (`#/log`, in the top bar) lists the actions
  * recorded in the checkout's action log (GET /api/log, .factory/log/
  * actions.db), newest first, at most the 500 newest the route gives with no
- * `limit`. Its heading is "Log" with the count shown, under "← Bundles".
+ * `limit`. Its heading is "Log" with the count shown.
  *
  * Two filters, Action (an action name, such as `post`) and Bundle (a bundle
  * ID), set the `action` and `bundle` query of GET /api/log (logUrl()); a blank
@@ -57,15 +56,10 @@ export function Log({ jobsVersion }) {
 
   return (
     <section className="log-screen">
-      <p>
-        <a className="small" href={routeHash({ screen: "bundles" })}>
-          ← Bundles
-        </a>
-      </p>
       <div className="heading">
         <h2>
           Log
-          {entries && <span className="muted"> · {entries.length}</span>}
+          {entries && <span className="count">{entries.length}</span>}
         </h2>
       </div>
       <div className="log-filters">
@@ -92,41 +86,43 @@ export function Log({ jobsVersion }) {
       {!entries && !error && <p className="muted">Loading…</p>}
       {entries && !entries.length && <p className="muted">No entries.</p>}
       {entries && entries.length > 0 && (
-        <table className="list log-table">
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Action</th>
-              <th>Bundle</th>
-              <th>Issue</th>
-              <th>Via</th>
-              <th>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((entry) => {
-              const time = timeLabel(entry);
-              return (
-                <tr key={entry.id}>
-                  <td className="when" title={time.title}>
-                    {time.label}
-                  </td>
-                  <td>{entry.action}</td>
-                  <td className="log-bundle">
-                    {entry.bundle && (
-                      <a href={routeHash({ screen: "bundle", key: entry.bundle })}>
-                        {entry.bundle}
-                      </a>
-                    )}
-                  </td>
-                  <td>{entry.issue ?? ""}</td>
-                  <td>{entry.via ?? ""}</td>
-                  <td className="log-details small">{detailText(entry)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="list log-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Action</th>
+                <th>Bundle</th>
+                <th>Issue</th>
+                <th>Via</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => {
+                const time = timeLabel(entry);
+                return (
+                  <tr key={entry.id}>
+                    <td className="when" title={time.title}>
+                      {time.label}
+                    </td>
+                    <td>{entry.action}</td>
+                    <td className="log-bundle">
+                      {entry.bundle && (
+                        <a href={routeHash({ screen: "bundle", key: entry.bundle })}>
+                          {entry.bundle}
+                        </a>
+                      )}
+                    </td>
+                    <td>{entry.issue ?? ""}</td>
+                    <td>{entry.via ?? ""}</td>
+                    <td className="log-details small">{detailText(entry)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
