@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { postAnswers, stopJob } from "./answer.mjs";
+import { postAnswers, questionOptions, questionsWording, stopJob, withOption } from "./answer.mjs";
 import { eventsUrl } from "./api.mjs";
 import { bundleTitle, namesPart } from "./board.mjs";
+import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { displayItems, isAtBottom, jumpLabel, steps } from "./events.mjs";
 import {
@@ -54,13 +55,8 @@ function Breadcrumb({ job, bundle, part }) {
  * `--model`, else its session's `system`/`init` event's, else "default model").
  */
 function JobMeta({ job, model }) {
-  const [now, setNow] = useState(() => Date.now());
-  const ended = job.state === "done";
-  useEffect(() => {
-    if (ended) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [ended]);
+  // App polls the job list every 1.5s, keeping relative times current even after exit.
+  const now = Date.now();
   const chip = `chip ${job.state}${failed(job) ? " failed" : ""}${job.stopped ? " stopped" : ""}`;
   return (
     <p className="job-meta">
@@ -86,8 +82,8 @@ function JobMeta({ job, model }) {
  * check, drops a question it waits on, and ends it with exit code 130, as for
  * Ctrl-C; a stopped build writes no run record and leaves its worktree and
  * branch, for `--force` to clear. Run again starts the same command with the
- * same options (and a revise's comment), staying on this page while the new
- * job appears in the Jobs list. Copy command copies the command line that
+ * same options (and a revise's comment). The new job is linked here so
+ * the user can follow it or continue reading the original log. Copy command copies the command line that
  * runs it at a terminal (`pnpm exec zymase build 12 --post`), which the page
  * shows nowhere else. "Open its bundle" opens `#/bundle/<ref>`.
  */
@@ -100,21 +96,34 @@ function JobActions({ job, onChanged, onStart }) {
       .then(onChanged)
       .catch((e) => setError(e.message))
       .finally(() => setConfirmStop(false));
-  const again = () =>
-    onStart({
-      command: job.command,
-      target: job.target,
-      ...(job.command === "revise" ? { comment: job.comment } : {}),
-      opts: job.opts,
-    }).catch((e) => setError(e.message));
-  const copy = () =>
-    navigator.clipboard
-      .writeText(job.commandLine)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      })
-      .catch((e) => setError(`could not copy: ${e.message}`));
+  const [starting, setStarting] = useState(false);
+  const [rerun, setRerun] = useState(null);
+  const again = async () => {
+    setStarting(true);
+    setError("");
+    try {
+      const next = await onStart({
+        command: job.command,
+        target: job.target,
+        ...(job.command === "revise" ? { comment: job.comment } : {}),
+        opts: job.opts,
+      });
+      setRerun(next.id);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setStarting(false);
+    }
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(job.commandLine);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setError(`Copy unavailable. Select the command here to copy it manually. ${job.commandLine}`);
+    }
+  };
   return (
     <>
       <div className="buttons">
@@ -138,8 +147,8 @@ function JobActions({ job, onChanged, onStart }) {
             </button>
           ))}
         {job.state === "done" && (
-          <button type="button" onClick={again}>
-            Run again
+          <button type="button" disabled={starting} onClick={again}>
+            {starting ? "Starting…" : "Run again"}
           </button>
         )}
         {job.commandLine && (
@@ -153,6 +162,11 @@ function JobActions({ job, onChanged, onStart }) {
           </a>
         )}
       </div>
+      {rerun && (
+        <p role="status">
+          Started another run. <a href={routeHash({ screen: "job", id: rerun })}>View new job</a>
+        </p>
+      )}
       <ErrorNote message={error} onDismiss={() => setError("")} />
     </>
   );
@@ -217,15 +231,16 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
     // The other view's list is new: start it at its end, all seen.
     setAtBottom(true);
   };
-  // Items only ever append, apart from the pending question at the end (keyed
-  // "pending"), so an item's place among the others of its kind keys it.
+  // Questions have the same kind and ordinal in both views. Use the same
+  // Item component and key so switching views keeps unsent answers intact.
+  // Tool calls can be pending in parallel and need distinct keys too.
   const counts = {};
   const keyed = items.map((item) => {
     counts[item.kind] = (counts[item.kind] ?? 0) + 1;
-    return { item, key: item.pending ? "pending" : `${item.kind}-${counts[item.kind]}` };
+    return { item, key: `${item.kind}-${counts[item.kind]}` };
   });
   const last = items.at(-1);
-  const waiting = Boolean(last?.pending);
+  const waiting = last?.pending && (last.kind === "questions" || last.kind === "confirm");
 
   // When the items change and the reader is at the bottom, stay there. Opening
   // a <details> changes height, not items, so it does not move the view.
@@ -252,7 +267,7 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
       <header>
         <Breadcrumb job={job} bundle={bundle} part={part} />
         <h2>{job ? jobName(job, bundle, part) : `job ${id}`}</h2>
-        {job && <p className="muted purpose">{jobPurpose(job.command)}</p>}
+        {job && <p className="muted purpose">{jobPurpose(job.command, job.opts)}</p>}
         {job?.comment && <p className="muted comment">Comment: "{job.comment}"</p>}
         {job && <JobMeta job={job} model={model} />}
         {job && <JobActions job={job} onChanged={onChanged} onStart={onStart} />}
@@ -283,19 +298,17 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
       <div className="log">
         <div className={`items ${view}`} ref={paneRef} onScroll={onScroll}>
           {keyed.map(({ item, key }, i) =>
-            view === "steps" ? (
-              <Step
-                key={key}
-                step={item}
-                live={live && i === keyed.length - 1}
-                id={id}
-                onAnswered={onChanged}
-              />
+            view === "steps" && item.kind !== "questions" && item.kind !== "confirm" ? (
+              <Step key={key} step={item} live={live && i === keyed.length - 1} />
             ) : (
               <Item key={key} item={item} id={id} onAnswered={onChanged} />
             ),
           )}
-          {!items.length && <p className="muted">Starting…</p>}
+          {!items.length && (!loaded || job) && (
+            <p className="muted">
+              {job?.state === "running" ? "Waiting for output…" : "Loading log…"}
+            </p>
+          )}
         </div>
         {!atBottom && (
           <button type="button" className={`jump ${waiting ? "waiting" : ""}`} onClick={jump}>
@@ -313,9 +326,7 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
  * result arrives, and a question shows as in the raw log.
  * The live step, the newest while the job runs, is marked.
  */
-function Step({ step, live, id, onAnswered }) {
-  if (step.kind === "questions" || step.kind === "confirm")
-    return <Item item={step} id={id} onAnswered={onAnswered} />;
+function Step({ step, live }) {
   const className = `step ${step.kind}${step.failed ? " failed" : ""}${
     step.kind === "exit" ? (step.code === 0 ? " ok" : " failed") : ""
   }${live ? " live" : ""}`;
@@ -415,13 +426,29 @@ function Item({ item, id, onAnswered }) {
  * output (the same form in Steps and Raw log; an answered one stays where it
  * was asked), with the first field focused. One field per question, numbered
  * `i/n`. An empty field keeps the draft's guess, as Enter does at the
- * terminal; "Keep the rest" is the terminal's Ctrl-D. The job's "ask the
+ * terminal. The answer drawer and the log share the same options and
+ * submit shortcut. "Keep the rest" in the log is the terminal's Ctrl-D.
+ * Ask before discarding any answers below a gap. The job's "ask the
  * questions here" box off (`--no-ask`) prints the questions instead, as at the
  * terminal.
  */
-function Questions({ questions, id, onAnswered }) {
+export function Questions({ questions, id, onAnswered, drawer = false, onDirty }) {
   const [answers, setAnswers] = useState(() => questions.map(() => ""));
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const wording = questionsWording();
+  const dirty = answers.some((answer) => answer.trim().length);
+  useEffect(() => {
+    const key = `answers:${id}`;
+    setDirty(key, dirty);
+    onDirty?.(dirty);
+    return () => {
+      setDirty(key, false);
+      onDirty?.(false);
+    };
+  }, [id, dirty, onDirty]);
+  const setAnswer = (index, value) =>
+    setAnswers(answers.map((answer, i) => (i === index ? value : answer)));
   const first = useRef(null);
   useEffect(() => first.current?.focus({ preventScroll: true }), []);
   // Cmd-Enter or Ctrl-Enter sends the answers from any field; Enter alone starts a new line.
@@ -432,51 +459,85 @@ function Questions({ questions, id, onAnswered }) {
     }
   };
   const send = async (given) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
     try {
       await postAnswers(id, { answers: given });
       onAnswered();
     } catch (e) {
+      setBusy(false);
       setError(e.message);
     }
   };
   // Like Ctrl-D at the terminal: the answers up to the first empty field, and guesses after it.
   const keepRest = () => {
     const first = answers.findIndex((a) => !a.trim());
+    if (
+      first >= 0 &&
+      answers.slice(first).some((a) => a.trim()) &&
+      !window.confirm(
+        "Discard the answers after the first blank field and use the draft’s guesses instead?",
+      )
+    )
+      return;
     send(first < 0 ? answers : answers.map((a, i) => (i < first ? a : "")));
   };
   return (
     <form
-      className="questions"
+      className={drawer ? "drawer-questions" : "questions"}
       onSubmit={(e) => {
         e.preventDefault();
         send(answers);
       }}
     >
-      <h3>Questions for you</h3>
-      <p className="muted">
-        An empty answer keeps the draft's guess. ⌘-Enter or Ctrl-Enter submits.
-      </p>
-      {questions.map((q, i) => (
-        <label key={q}>
-          <span>
-            {i + 1}/{questions.length} {q}
-          </span>
-          <textarea
-            rows={2}
-            ref={i === 0 ? first : undefined}
-            onKeyDown={onKeyDown}
-            value={answers[i]}
-            onChange={(e) => setAnswers(answers.map((a, j) => (j === i ? e.target.value : a)))}
-          />
-        </label>
-      ))}
+      {!drawer && <h3>Questions for you</h3>}
+      <p className="muted small drawer-note">{wording.note} ⌘-Enter or Ctrl-Enter submits.</p>
+      {questions.map((q, i) => {
+        const options = wording.options ? questionOptions(q) : [];
+        const field = `answer-${id}-${i}`;
+        return (
+          <div key={field} className="drawer-question">
+            <label htmlFor={field}>
+              {i + 1}/{questions.length} {q}
+            </label>
+            {options.length > 0 && (
+              <div className="answer-options">
+                {options.map((o) => (
+                  <button
+                    key={o.label}
+                    type="button"
+                    className="answer-option"
+                    disabled={busy}
+                    onClick={() => setAnswer(i, withOption(answers[i], o.label))}
+                  >
+                    {o.text === o.label ? o.label : `(${o.label}) ${o.text}`}
+                  </button>
+                ))}
+              </div>
+            )}
+            <textarea
+              id={field}
+              className="drawer-answer"
+              rows={2}
+              disabled={busy}
+              ref={i === 0 ? first : undefined}
+              onKeyDown={onKeyDown}
+              value={answers[i]}
+              onChange={(e) => setAnswer(i, e.target.value)}
+            />
+          </div>
+        );
+      })}
       <div className="buttons">
-        <button type="submit" className="primary">
-          Submit
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? "Sending…" : "Send answers and continue"}
         </button>
-        <button type="button" onClick={keepRest}>
-          Keep the rest
-        </button>
+        {!drawer && (
+          <button type="button" disabled={busy} onClick={keepRest}>
+            Keep the rest
+          </button>
+        )}
       </div>
       <ErrorNote message={error} onDismiss={() => setError("")} />
     </form>
@@ -490,13 +551,16 @@ function Questions({ questions, id, onAnswered }) {
  */
 export function Confirm({ item, id, onAnswered }) {
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const fallback = useRef(null);
   useEffect(() => fallback.current?.focus({ preventScroll: true }), []);
   const send = async (yes) => {
+    setBusy(true);
     try {
       await postAnswers(id, { confirm: yes });
       onAnswered();
     } catch (e) {
+      setBusy(false);
       setError(e.message);
     }
   };
@@ -508,6 +572,7 @@ export function Confirm({ item, id, onAnswered }) {
           type="button"
           ref={item.fallback ? fallback : undefined}
           className={item.fallback ? "primary" : ""}
+          disabled={busy}
           onClick={() => send(true)}
         >
           Yes{item.fallback ? " (default)" : ""}
@@ -516,6 +581,7 @@ export function Confirm({ item, id, onAnswered }) {
           type="button"
           ref={item.fallback ? undefined : fallback}
           className={item.fallback ? "" : "primary"}
+          disabled={busy}
           onClick={() => send(false)}
         >
           No{item.fallback ? "" : " (default)"}

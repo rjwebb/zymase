@@ -30,6 +30,7 @@ import {
   liveJobs,
   matchesCard,
   stepButton,
+  stepEffects,
   stepPlan,
   waitingCount,
 } from "./board.mjs";
@@ -1246,8 +1247,9 @@ function PartButtons({
  * Drafting, with its draft); the board stays open and the idea's view does
  * not open. `onAdded` is called once the idea is written (to
  * load the board again), with whether the form is done: it is not when the
- * images were refused, and then the form stays open, says why and starts no
- * draft. A draft that does not start is said through `onDraftError`, as the
+ * images were refused. In that case the saved idea stays visible and
+ * read-only. The user can retry the upload without creating another idea,
+ * or close the form without drafting. A draft that does not start is said through `onDraftError`, as the
  * idea is written. Cmd-Enter or Ctrl-Enter adds; Escape (or the dialog's own
  * cancel) and Cancel ask before discarding text or files. It opens with showModal() at
  * once, as StepDialog is, so focus moves into it, to its textarea.
@@ -1260,44 +1262,40 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const textarea = useRef(null);
-  const fileInput = useRef(null);
+  const [saved, setSaved] = useState(null);
   useEffect(() => {
     const d = dialog.current;
     if (d && !d.open) d.showModal();
     textarea.current?.focus();
   }, []);
-  const copy = newIdeaCopy(draftNow);
+  const copy = newIdeaCopy(draftNow, Boolean(saved));
   const blank = !text.trim();
   // Protect this form from watch restarts, page reloads and hash navigation too.
-  const dirty = !blank || files.length > 0;
+  const dirty = (!saved && !blank) || files.length > 0;
   useEffect(() => {
     setDirty("new-idea", dirty);
     return () => setDirty("new-idea", false);
   }, [dirty]);
   const cancel = () => {
-    if (!busy && (!dirty || window.confirm("Discard this unsaved idea?"))) onCancel();
+    if (busy) return;
+    if (saved || !dirty || window.confirm("Discard this unsaved idea?")) onCancel();
   };
   const add = async (event) => {
     event.preventDefault();
-    if (blank || busy) return;
+    if (blank || busy || (saved && !files.length)) return;
     setBusy(true);
-    let idea;
+    setError("");
+    let idea = saved;
     try {
-      idea = await api("/api/ideas", { method: "POST", body: { text } });
-    } catch (e) {
-      setError(e.message);
-      setBusy(false);
-      return;
-    }
-    setText("");
-    setFiles([]);
-    if (fileInput.current) fileInput.current.value = "";
-    try {
+      idea ??= await api("/api/ideas", { method: "POST", body: { text } });
       if (files.length) await upload(imagesPath("ideas", idea.file), files);
     } catch (e) {
-      setError(`${idea.path} is written, but its images were not added: ${e.message}`);
+      if (idea) {
+        setSaved(idea);
+        onAdded(false);
+      }
+      setError(e.message);
       setBusy(false);
-      onAdded(false);
       return;
     }
     if (draftNow) {
@@ -1336,7 +1334,13 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
           }
         }}
       >
-        <h2 id="new-idea-title">New idea</h2>
+        <h2 id="new-idea-title">{saved ? "Idea saved" : "New idea"}</h2>
+        {saved && (
+          <p role="status">
+            The image upload failed. Retry with the selected images or choose different files.
+            Closing keeps the idea in Ideas without starting a draft.
+          </p>
+        )}
         <label>
           <strong>{NEW_IDEA_PROMPT}</strong>
           <textarea
@@ -1344,15 +1348,15 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={4}
+            readOnly={Boolean(saved)}
             disabled={busy}
           />
-          <span className="muted small">{NEW_IDEA_HINT}</span>
+          {!saved && <span className="muted small">{NEW_IDEA_HINT}</span>}
         </label>
         <div className="add-images">
           <label>
-            Images{" "}
+            Images (up to 10, 10 MB each)
             <input
-              ref={fileInput}
               type="file"
               accept={IMAGE_ACCEPT}
               multiple
@@ -1371,13 +1375,17 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
           />
           Start drafting right away
         </label>
-        <p className="muted small">{copy.note}</p>
+        {(!saved || draftNow) && <p className="muted small">{copy.note}</p>}
         <div className="buttons">
-          <button type="submit" className="primary" disabled={blank || busy}>
-            {busy ? "Adding…" : copy.button}
+          <button
+            type="submit"
+            className="primary"
+            disabled={blank || busy || (saved && !files.length)}
+          >
+            {busy ? "Saving…" : copy.button}
           </button>
           <button type="button" disabled={busy} onClick={cancel}>
-            Cancel
+            {saved ? "Close" : "Cancel"}
           </button>
         </div>
         <ErrorNote message={error} onDismiss={() => setError("")} />
@@ -2083,13 +2091,14 @@ function StepBody({ plan, via = "drop", onStart, onApproved, onCancel, onInstead
       ) : (
         <>
           <ul className="step-does">
-            {plan.does.map((d) => (
+            {stepEffects(plan, values.post).map((d) => (
               <li key={d}>{d}</li>
             ))}
           </ul>
           <p className="muted">
             {estimateText(command, plan.estimate)}
-            {"budget" in values && ` Up to $${values.budget}.`}
+            {"budget" in values &&
+              ` Up to $${values.budget}${command === "draft" ? " per round" : " for this run"}.`}
           </p>
           <OptionFields
             fields={fields}

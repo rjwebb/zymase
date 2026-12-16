@@ -16,6 +16,7 @@ import {
   nextAction,
   postPart,
   stepButton,
+  stepEffects,
   stepEstimate,
   stepPlan,
   waitingCount,
@@ -642,6 +643,25 @@ describe("stepEstimate", () => {
 });
 
 describe("stepPlan", () => {
+  it("describes only the selected GitHub writes in the confirm dialog", () => {
+    const list = all({
+      ideas: { local: [local("one.md", "An idea")], issues: [] },
+      packets: [packet({ file: "two.md", issue: 7 }), packet({ file: "three.md" })],
+    });
+    const { top } = board(list, [], []);
+    for (const card of [...top.ideas.cards, ...top.toBuild.cards]) {
+      const plan = stepPlan(card, []);
+      if (!plan) throw new Error("Expected a step");
+      expect(stepEffects(plan, true)).toEqual(plan.does);
+      const summary = stepEffects(plan, false).join(" ");
+      if (plan.command === "post") expect(summary).toContain("Open a new GitHub issue");
+      else {
+        expect(summary).toContain("local");
+        expect(summary).not.toMatch(/opens a|comments on|will see/);
+      }
+    }
+  });
+
   it("drafts an idea from its source", () => {
     const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
     const plan = stepPlan(board(list, [], []).top.ideas.cards[0], []);

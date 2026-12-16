@@ -234,6 +234,15 @@ describe("jobPurpose", () => {
     expect(line).toContain("doesn't edit the issue");
   });
 
+  it("explains the actual job's posting options", () => {
+    for (const command of ["draft", "revise"]) {
+      expect(jobPurpose(command, { post: true })).toContain("GitHub issue");
+      expect(jobPurpose(command, { post: false })).toContain("doesn't edit the issue");
+    }
+    expect(jobPurpose("build", { post: true })).toContain("opens a PR or comments");
+    expect(jobPurpose("build", { post: false })).toContain("stay local");
+  });
+
   it("says what each other command does and changes", () => {
     expect(jobPurpose("draft")).toContain("writes a draft under .factory/packets/");
     expect(jobPurpose("draft")).toContain("doesn't edit the issue");

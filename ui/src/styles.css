@@ -157,6 +157,9 @@ summary {
 }
 .job-view header {
   flex: none;
+  max-height: 60%;
+  overflow: auto;
+  padding: 3px;
 }
 .log {
   flex: 1;
@@ -331,8 +334,12 @@ button.danger {
   overflow-y: auto;
   display: grid;
   align-content: start;
-  gap: 0.25rem;
-  padding-bottom: 1rem;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
 }
 .prose {
   white-space: pre-wrap;
@@ -414,6 +421,16 @@ div.step,
 .step.err .text {
   white-space: pre-wrap;
 }
+.step.tool summary::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.step.tool[open] summary::after {
+  transform: rotate(90deg);
+}
 .step.tool .text {
   font-family: ui-monospace, monospace;
   white-space: nowrap;
@@ -460,12 +477,14 @@ div.step,
   color: var(--bad);
 }
 .questions {
-  border: 2px solid var(--wait);
-  border-radius: 6px;
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--wait);
+  border-radius: 8px;
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
   display: grid;
-  gap: 0.6rem;
+  gap: 1rem;
 }
 .questions h3 {
   margin: 0;
@@ -1001,12 +1020,13 @@ button.waiting-tag {
 }
 
 /* The answer drawer: a waiting job's questions, fixed to the right over the board. */
-.answer-drawer {
+.answer-drawer[open] {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 20;
+  inset: 0 0 0 auto;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  margin: 0;
   width: min(32rem, 92vw);
   box-sizing: border-box;
   overflow-y: auto;
@@ -1048,13 +1068,10 @@ button.waiting-tag {
 }
 .answer-option {
   font-size: 0.85rem;
-  padding: 0.1rem 0.5rem;
-  border-radius: 1rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 7px;
   text-align: left;
   overflow-wrap: anywhere;
-}
-.drawer-send {
-  justify-self: start;
 }
 .step-prose {
   margin: 0.4rem 0;

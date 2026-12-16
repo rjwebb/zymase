@@ -407,11 +407,12 @@ export function stepEstimate(command, jobs) {
   };
 }
 
-/** What a build does. */
-const BUILD_DOES = [
-  "works in a separate worktree",
-  "runs the checks",
-  "opens a PR, ready for review when PR_READY and a draft otherwise (or comments on the issue when post is off)",
+/** The local steps always run, regardless of posting. */
+const BUILD_LOCAL = ["works in a separate worktree", "runs the checks"];
+const DRAFT_LOCAL = [
+  "reads the idea and the repository",
+  "writes a task packet to .factory/packets/ (or several, each a bundle of its own)",
+  "may ask you questions as it goes",
 ];
 
 /**
@@ -447,7 +448,7 @@ const buildPlan = (issue, part, blockedBy, jobs, approvable = false) => {
     command: "build",
     target: String(issue),
     part,
-    does: BUILD_DOES,
+    does: [...BUILD_LOCAL, "opens a PR (a draft unless PR_READY) or comments on the GitHub issue"],
     estimate: stepEstimate("build", jobs),
     refusal:
       n == null
@@ -493,9 +494,7 @@ export function stepPlan(card, jobs) {
       target,
       part: null,
       does: [
-        "reads the idea and the repository",
-        "writes a task packet to .factory/packets/ (or several, each a bundle of its own)",
-        "may ask you questions as it goes",
+        ...DRAFT_LOCAL,
         "opens a GitHub issue labelled factory from each packet, so it lands in Ready to Build",
         "Others with access to the repository will see it.",
       ],
@@ -529,6 +528,18 @@ export function stepPlan(card, jobs) {
       card.column === "toBuild" && card.part.issue != null && !card.queued,
     );
   return null;
+}
+
+/**
+ * A step plan starts with posting enabled. When the checkbox is cleared,
+ * the last effects (the GitHub writes) are replaced with the local outcome.
+ * @param {StepPlan} plan
+ * @param {boolean} post
+ */
+export function stepEffects(plan, post) {
+  if (post || plan.command === "post") return plan.does;
+  if (plan.command === "build") return [...BUILD_LOCAL, "keeps the build local"];
+  return [...DRAFT_LOCAL, "saves the drafts locally without posting to GitHub"];
 }
 
 /**

@@ -113,26 +113,32 @@ export function jobName(job, bundle, part) {
 }
 
 /**
- * What each command does and what it changes, shown as one muted line under
- * the job view's name; kept in step with the commander descriptions of the
- * subcommands in bin/zymase.mjs.
- */
-const PURPOSES = {
-  draft:
-    "Reads the issue or idea and the code and writes a draft under .factory/packets/; it doesn't edit the issue.",
-  revise: "Rewrites the draft from your comment; it doesn't edit the issue.",
-  check: "Lints the draft against this checkout; it changes no files and doesn't edit the issue.",
-  post: "Writes the draft to its GitHub issue, or opens new ones.",
-  build:
-    "Works the issue in its own worktree and branch, runs the station's checks, and with post opens a PR; your checkout is not touched.",
-};
-
-/**
- * One line saying what a kind of job does and what it will change.
+ * What a job does, including GitHub writes only when enabled for this job.
  * @param {string} command
+ * @param {{ post?: boolean }} [opts]
  */
-export const jobPurpose = (command) =>
-  /** @type {Record<string, string>} */ (PURPOSES)[command] ?? "";
+export function jobPurpose(command, { post = false } = {}) {
+  switch (command) {
+    case "draft":
+      return post
+        ? "Writes task packets and posts each completed packet as a GitHub issue."
+        : "Reads the idea and writes a draft under .factory/packets/. It doesn't edit the issue.";
+    case "revise":
+      return post
+        ? "Rewrites the draft from your comment and updates or opens its GitHub issue."
+        : "Rewrites the draft from your comment. It doesn't edit the issue.";
+    case "check":
+      return "Lints the draft against this checkout. It changes no files and doesn't edit the issue.";
+    case "post":
+      return "Updates the draft’s GitHub issue or opens a new one.";
+    case "build":
+      return post
+        ? "Builds in a separate worktree and runs checks, then opens a PR or comments on the issue."
+        : "Builds in its own worktree and branch. Results stay local and your checkout is not touched.";
+    default:
+      return "";
+  }
+}
 
 /**
  * The model a job uses: the one given in its options, else the one the
