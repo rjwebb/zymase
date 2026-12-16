@@ -536,7 +536,7 @@ export function stepPlan(card, jobs) {
  * what a drop on the board does: on the card itself, beside the card's
  * button, and (when `approve`) in the bundle view beside its build step.
  * "Approve…" for a packet in Ready to Build with an issue and not queued
- * (its dialog shows Start and Approve), or "Approve, and build once #n is
+ * (its dialog shows Build now and Approve), or "Approve, and build once #n is
  * merged…" when it is blocked by open #n (its dialog shows the refusal and
  * Approve); else "Draft…", "Post…" or the part's buildLabel ("Build…", or
  * "Build again…" for a built part). Never disabled: the dialog shows any
@@ -576,5 +576,26 @@ export function blockerPlan(n, cards, jobs) {
     card?.blockedBy ?? [],
     jobs,
     card?.column === "toBuild" && card.part?.issue != null && !card.queued,
+  );
+}
+
+/** A packet's own title takes precedence when several bundles share an idea.
+ * @param {Card} card */
+export const cardTitle = (card) => card.part?.title || bundleTitle(card.bundle);
+
+/**
+ * Filter displayed cards only. Keep the full board for blocker checks, the
+ * answer drawer and open dialogs even when a search hides their cards.
+ * @param {Card} card
+ * @param {string} query
+ */
+export function matchesCard(card, query) {
+  const { bundle, part, key } = card;
+  const term = query.trim().toLowerCase();
+  const issue = bundle.idea?.kind === "issue" ? bundle.idea.number : null;
+  const numbers = [issue, part?.issue, part?.pr?.number];
+  if (/^#?\d+$/.test(term)) return numbers.includes(Number(term.replace("#", "")));
+  return [bundle.id, key, bundle.idea?.title, part?.file, cardTitle(card)].some((s) =>
+    s?.toLowerCase().includes(term),
   );
 }

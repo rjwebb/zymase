@@ -11,6 +11,7 @@ import {
   dropStep,
   jobPillText,
   liveJobs,
+  matchesCard,
   namesBundle,
   nextAction,
   postPart,
@@ -95,6 +96,40 @@ const all = (sources) =>
 
 /** The keys of a cell's cards. @param {{ cards: { key: string }[] }} cell */
 const keys = (cell) => cell.cards.map((c) => c.key);
+
+describe("board search", () => {
+  it("finds ideas by title and distinguishes same-title drafts by file or ID", () => {
+    const list = all({
+      ideas: { local: [local("one.md", "Make navigation clearer")], issues: [] },
+      packets: [
+        packet({
+          file: "alpha.md",
+          title: "A shared title",
+          bundle: "abc12345-1111-2222-3333-444444444444",
+        }),
+        packet({ file: "beta.md", title: "A shared title" }),
+      ],
+    });
+    const { top } = board(list, [], []);
+    expect(matchesCard(top.ideas.cards[0], " NAVIGation ")).toBe(true);
+    const drafts = top.toBuild.cards;
+    expect(drafts.filter((card) => matchesCard(card, "shared title"))).toHaveLength(2);
+    expect(
+      drafts.filter((card) => matchesCard(card, "abc12345")).map((card) => card.part?.file),
+    ).toEqual(["alpha.md"]);
+    expect(
+      drafts.filter((card) => matchesCard(card, "beta.md")).map((card) => card.part?.file),
+    ).toEqual(["beta.md"]);
+  });
+
+  it("matches exact issue and pull request numbers with or without a hash", () => {
+    const list = all({ packets: siblings(), runs: [run(11, 100)], prs: [pr(11, "OPEN")] });
+    const [card] = board(list, [], []).top.toMerge.cards;
+    for (const term of ["11", "#11", "1011", " #1011 "]) expect(matchesCard(card, term)).toBe(true);
+    expect(matchesCard(card, "#1")).toBe(false);
+    expect(matchesCard(card, "#12")).toBe(false);
+  });
+});
 
 describe("board", () => {
   it("returns only the top cells, with no rows", () => {

@@ -10,6 +10,7 @@ describe("newIdeaCopy", () => {
     const { button, note } = newIdeaCopy(true);
     expect(button).toBe("Add and draft");
     expect(note).toContain("Drafting");
+    expect(note).toContain("GitHub issue");
     expect(note).toContain("a few minutes");
     expect(draftBudget()).toBe("10");
     expect(note).toContain(`$${draftBudget()}`);

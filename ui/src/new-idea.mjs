@@ -27,11 +27,11 @@ export function newIdeaCopy(draftNow) {
       button: "Add and draft",
       note:
         "The card goes straight to Drafting. A draft is a Claude session that usually " +
-        `takes a few minutes, and spends up to $${draftBudget()} a round.`,
+        `takes a few minutes, and spends up to $${draftBudget()} a round. It posts each completed packet as a GitHub issue.`,
     };
   return {
     button: "Add idea",
-    note: "The card waits in Ideas; nothing runs until you draft it.",
+    note: "The card waits in Ideas and nothing runs until you draft it.",
   };
 }
 
