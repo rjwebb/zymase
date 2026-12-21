@@ -194,7 +194,10 @@ describe("the zymase ui GitHub copy", () => {
     const prList = state.calls.find((c) => c[0] === "pr") ?? [];
     expect(issueList[issueList.indexOf("--json") + 1]).toContain("createdAt,updatedAt");
     expect(prList[prList.indexOf("--json") + 1]).toContain("createdAt,updatedAt");
-    expect(prList[prList.indexOf("--search") + 1]).toBe("head:factory/");
+    // the plain list, not GitHub's search, whose index lags a new PR
+    expect(prList).not.toContain("--search");
+    expect(prList[prList.indexOf("--state") + 1]).toBe("all");
+    expect(prList[prList.indexOf("--limit") + 1]).toBe("200");
 
     const later = { createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-03T00:00:00Z" };
     cache.upsertIssue({ ...ISSUE, title: "Renamed", ...later });
@@ -256,6 +259,59 @@ describe("the zymase ui GitHub copy", () => {
     unsubscribe();
     cache.upsertIssue({ ...ISSUE, number: 6 });
     expect(heard).toBe(5);
+  });
+
+  it("keeps a PR a fetch lacks, as one a delivery added before the list caught up", async () => {
+    const state = { issues: [ISSUE], prs: [PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    await cache.refresh();
+    const twelve = { ...PR, number: 12, headRefName: "factory/4-another" };
+    cache.upsertPr(twelve);
+    await cache.refresh();
+    expect(cache.prs().prs).toEqual([twelve, PR]);
+  });
+
+  it("keeps the newer of a PR's copied and fetched entries, by updatedAt", async () => {
+    const state = { issues: [], prs: [], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    await cache.refresh();
+    const merged = { ...PR, state: "MERGED", updatedAt: "2026-01-03T00:00:00Z" };
+    cache.upsertPr(merged);
+    state.prs = [{ ...PR, updatedAt: "2026-01-02T00:00:00Z" }];
+    await cache.refresh();
+    expect(cache.prs().prs).toEqual([merged]);
+
+    // an equal updatedAt: the fetched entry wins
+    const sameTime = { ...PR, state: "CLOSED", updatedAt: "2026-01-03T00:00:00Z" };
+    state.prs = [sameTime];
+    await cache.refresh();
+    expect(cache.prs().prs).toEqual([sameTime]);
+
+    // a newer one wins
+    const newer = { ...PR, state: "MERGED", updatedAt: "2026-01-04T00:00:00Z" };
+    state.prs = [newer];
+    await cache.refresh();
+    expect(cache.prs().prs).toEqual([newer]);
+
+    // either time missing: the fetched entry wins
+    state.prs = [PR];
+    await cache.refresh();
+    expect(cache.prs().prs).toEqual([PR]);
+  });
+
+  it("does not tell the listeners of a fetch that gives the PRs the copy has", async () => {
+    const thirteen = { ...PR, number: 13, headRefName: "factory/4-another" };
+    const state = { issues: [ISSUE], prs: [thirteen, PR], failing: false, calls: [] };
+    const cache = createGithubCache(stubGh(state));
+    await cache.refresh();
+    const twelve = { ...PR, number: 12, headRefName: "factory/5-more" };
+    cache.upsertPr(twelve);
+    let heard = 0;
+    cache.onChange(() => heard++);
+    state.prs = [PR, thirteen];
+    await cache.refresh();
+    expect(heard).toBe(0);
+    expect(cache.prs().prs).toEqual([twelve, thirteen, PR]);
   });
 });
 
