@@ -125,10 +125,30 @@ export function partNext(part, bundle, jobs, drafting) {
 }
 
 /**
- * The line under a bundle's title: "1 part · #164 · posted · next: Build
- * #164". The next step is answering a waiting job, else drafting an idea,
- * else the packet's step: "Post the draft" (even while it waits on an issue
- * or a sibling draft not posted yet), or, when it waits on nothing
+ * The task's status, after its title in the view's heading: "archived" for an
+ * archived bundle, its packet's status (partStatus, such as "posted",
+ * "building" or "PR open"), or, with no packet, "drafting" while a draft runs
+ * or waits, else "idea".
+ * @param {Bundle} bundle
+ * @param {Job[]} own the bundle's own jobs (those whose ref finds it)
+ * @param {Job[]} jobs every job
+ * @returns {string}
+ */
+export function bundleStatus(bundle, own, jobs) {
+  if (bundle.stage === "archived" || bundle.archived) return "archived";
+  const drafting = isDrafting(own);
+  const [part] = bundle.parts;
+  if (part) return partStatus(part, jobs, drafting).label;
+  return drafting ? "drafting" : "idea";
+}
+
+/**
+ * The line under a bundle's title: "#164 · next: Build #164". It names the
+ * packet's issue once posted, or says "not drafted yet" for a bundle with no
+ * packet (left out while it is drafted); the status is in the heading
+ * (bundleStatus). The next step is answering a waiting job, else drafting an
+ * idea, else the packet's step: "Post the draft" (even while it waits on an
+ * issue or a sibling draft not posted yet), or, when it waits on nothing
  * (partWaitsOn, with `drafts`), "Build #164", "Build #164 again" or "Review
  * PR #170"; else none. An archived bundle has no next step.
  * @param {Bundle} bundle
@@ -143,13 +163,9 @@ export function bundleSummary(bundle, own, jobs, open, drafts = []) {
   const drafting = isDrafting(own);
   const { parts } = bundle;
   const out = [];
-  if (!parts.length) out.push(drafting ? "idea · drafting" : "idea, not drafted yet");
-  else {
-    out.push(`${parts.length} ${parts.length === 1 ? "part" : "parts"}`);
-    const issues = parts.filter((p) => p.issue != null).map((p) => `#${p.issue}`);
-    if (issues.length) out.push(issues.join(", "));
-    out.push(parts.map((p) => partStatus(p, jobs, drafting).label).join(", "));
-  }
+  if (!parts.length) {
+    if (!drafting) out.push("not drafted yet");
+  } else if (parts[0].issue != null) out.push(`#${parts[0].issue}`);
   if (archived) return out;
   const allJobs = [...own, ...jobs.filter((j) => parts.some((p) => namesPart(j, p)))];
   let next = "";
