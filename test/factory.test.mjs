@@ -41,6 +41,7 @@ import {
   OPTIONAL_SECTIONS,
   operatorStepsFrom,
   packetCommands,
+  parseConfig,
   prCreateArgs,
   prTitle,
   publishCommand,
@@ -52,6 +53,7 @@ import {
   runnableTools,
   scopePaths,
   scopesOverlap,
+  screenshotsWanted,
   scriptsChanged,
   sessionAllowedTools,
   sessionDeniedTools,
@@ -204,7 +206,76 @@ describe("station config", () => {
       ".factory",
     ]);
     expect(empty.operatorSteps).toBeNull();
+    expect(empty.screenshots).toBeNull();
     expect(empty.rulesText).toBe("");
+  });
+
+  it("reads a screenshots command, with and without its mach lookups", () => {
+    const shots = { paths: ["ui/src/", "apps/*/src/**/*.tsx"], args: ["run", "screenshots"] };
+    expect(parseConfig(JSON.stringify({ screenshots: shots })).screenshots).toEqual({
+      ...shots,
+      allowMachLookup: [],
+    });
+    const withLookups = { ...shots, allowMachLookup: ["com.apple.windowserver*"] };
+    expect(parseConfig(JSON.stringify({ screenshots: withLookups })).screenshots).toEqual(
+      withLookups,
+    );
+    expect(parseConfig(JSON.stringify({ screenshots: null })).screenshots).toBeNull();
+    expect(parseConfig("{}").screenshots).toBeNull();
+  });
+
+  it("refuses a malformed screenshots field, naming it", () => {
+    const parse = (/** @type {unknown} */ screenshots) => () =>
+      parseConfig(JSON.stringify({ screenshots }));
+    const ok = { paths: ["ui/src/"], args: ["run", "screenshots"] };
+    const shape = "screenshots must be { paths, args, allowMachLookup? }";
+    expect(parse("pnpm screenshots")).toThrow(shape);
+    expect(parse([ok])).toThrow(shape);
+    expect(parse({ ...ok, extra: 1 })).toThrow(shape);
+    const paths =
+      "screenshots.paths must be a non-empty array of repository-relative paths or globs";
+    expect(parse({ ...ok, paths: [] })).toThrow(paths);
+    expect(parse({ ...ok, paths: "ui/src/" })).toThrow(paths);
+    expect(parse({ ...ok, paths: ["/abs/ui"] })).toThrow(paths);
+    expect(parse({ ...ok, paths: ["../ui"] })).toThrow(paths);
+    expect(parse({ ...ok, paths: [""] })).toThrow(paths);
+    expect(parse({ args: ok.args })).toThrow(paths);
+    const args =
+      "screenshots.args must be a non-empty array of strings, the words after the package manager's binary";
+    expect(parse({ ...ok, args: [] })).toThrow(args);
+    expect(parse({ ...ok, args: "run screenshots" })).toThrow(args);
+    expect(parse({ paths: ok.paths })).toThrow(args);
+    const lookups = "screenshots.allowMachLookup must be an array of mach service names";
+    expect(parse({ ...ok, allowMachLookup: "com.apple.x" })).toThrow(lookups);
+    expect(parse({ ...ok, allowMachLookup: [""] })).toThrow(lookups);
+    expect(parse({ ...ok, allowMachLookup: [3] })).toThrow(lookups);
+  });
+
+  it("refuses a configured check named screenshots", () => {
+    expect(() =>
+      parseConfig(JSON.stringify({ checks: [{ name: "screenshots", args: ["run", "x"] }] })),
+    ).toThrow(`checks[0].name "screenshots" is one of the station's own checks`);
+  });
+
+  it("gives the checks' sandbox no mach lookups, even with a screenshots command", () => {
+    const config = parseConfig(
+      JSON.stringify({
+        screenshots: {
+          paths: ["ui/src/"],
+          args: ["run", "screenshots"],
+          allowMachLookup: ["com.apple.windowserver*"],
+        },
+      }),
+    );
+    const settings = JSON.parse(
+      checkSandboxSettings({ home: "/h", repoRoot: "/r", scratch: "/s", config }),
+    );
+    expect(settings.network).toEqual({
+      allowedDomains: [],
+      deniedDomains: [],
+      allowLocalBinding: true,
+    });
+    expect(JSON.stringify(settings)).not.toContain("allowMachLookup");
   });
 
   it("reads a repository's config: its checks, skipped commands, operator steps and rules", () => {
@@ -229,6 +300,32 @@ describe("station config", () => {
     expect(
       escalatingChanges([".factory/config.json", ".factory/rules.md"], { config: station }),
     ).toEqual([{ kind: "station config", files: [".factory/config.json", ".factory/rules.md"] }]);
+  });
+});
+
+describe("screenshotsWanted", () => {
+  const config = parseConfig(
+    JSON.stringify({
+      screenshots: { paths: ["ui/src/", "apps/*/src/**/*.tsx"], args: ["run", "screenshots"] },
+    }),
+  );
+
+  it("is false without a screenshots command", () => {
+    expect(screenshotsWanted(["ui/src/App.tsx"], parseConfig("{}"))).toBe(false);
+  });
+
+  it("is true when a changed file is under one of its paths", () => {
+    expect(screenshotsWanted(["lib/build.mjs", "ui/src/App.tsx"], config)).toBe(true);
+  });
+
+  it("is false when no changed file matches", () => {
+    expect(screenshotsWanted(["lib/build.mjs", "ui/index.html"], config)).toBe(false);
+    expect(screenshotsWanted([], config)).toBe(false);
+  });
+
+  it("matches a glob path", () => {
+    expect(screenshotsWanted(["apps/shop/src/pages/Cart.tsx"], config)).toBe(true);
+    expect(screenshotsWanted(["apps/shop/src/pages/cart.ts"], config)).toBe(false);
   });
 });
 
@@ -1335,6 +1432,29 @@ describe("evidence", () => {
   it("leaves Closes out of an issue comment", () => {
     expect(evidence({ ...run, forPr: false }).startsWith("**Factory run")).toBe(true);
   });
+
+  it("lists the screenshots after the checks, and has no such section without them", () => {
+    const config = parseConfig(
+      JSON.stringify({ screenshots: { paths: ["ui/src/"], args: ["run", "screenshots"] } }),
+    );
+    const body = evidence({ ...run, forPr: true, config, screenshots: ["board.png", "card.jpg"] });
+    const section = [
+      "### Screenshots",
+      "",
+      "The station took these with `pnpm run screenshots` after the change. They are attached to the PR.",
+      "",
+      "- `board.png`",
+      "- `card.jpg`",
+      "",
+    ].join("\n");
+    expect(body).toContain(section);
+    expect(body.indexOf("### Screenshots")).toBeGreaterThan(body.indexOf("</details>"));
+    expect(body.indexOf("### Screenshots")).toBeLessThan(body.indexOf("### Other checks"));
+    expect(evidence({ ...run, forPr: true, config })).not.toContain("Screenshots");
+    expect(evidence({ ...run, forPr: true, config, screenshots: [] })).toBe(
+      evidence({ ...run, forPr: true }),
+    );
+  });
 });
 
 describe("publish command", () => {
@@ -1483,6 +1603,21 @@ describe("prCreateArgs", () => {
       "--body-file",
       "/r/e.md",
     ]);
+  });
+
+  it("attaches each file after --body-file", () => {
+    const args = prCreateArgs({ ...run, draft: false, attach: ["/r/a.png", "/r/b.png"] });
+    expect(args.slice(-6)).toEqual([
+      "--body-file",
+      "/r/e.md",
+      "--attach",
+      "/r/a.png",
+      "--attach",
+      "/r/b.png",
+    ]);
+    expect(prCreateArgs({ ...run, draft: false, attach: [] })).toEqual(
+      prCreateArgs({ ...run, draft: false }),
+    );
   });
 });
 
