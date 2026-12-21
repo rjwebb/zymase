@@ -36,11 +36,11 @@ import {
 } from "./board.mjs";
 import {
   bundleJobs,
+  bundleStatus,
   bundleSummary,
   isDrafting,
   isPosting,
   partJobs,
-  partStatus,
   partStep,
   partWaitsOn,
   shortId,
@@ -736,19 +736,18 @@ function EditDialog({ open, title, text, setText, dirty, onSave, onRevert, onClo
 
 /**
  * The bundle's packet, in a box that is always shown. Its head: the title,
- * and under it its issue's number, its status (partStatus: draft, posted,
- * building, PR open…), what it waits on (partWaitsOn, from the open issues
- * and `drafts`, the sibling drafts it names that are not posted yet: "waits
- * on #164, draft Faster builds") and lint. Then its step (PartStep:
+ * and under it its issue's number, what it waits on (partWaitsOn, from the
+ * open issues and `drafts`, the sibling drafts it names that are not posted
+ * yet: "waits on #164, draft Faster builds") and lint; its status is in the
+ * view's heading (bundleStatus), not here. Then its step (PartStep:
  * what to decide or do now, such as "PR #166 is ready: review it and merge it
- * on GitHub.", with its buttons), then its packet, the only part that folds,
- * headed by its file path and when the draft was last modified: its issue
+ * on GitHub.", with its buttons), then its packet, always shown, not folded,
+ * headed by a line ("Packet", or "Details" with no step) with its file path
+ * and when the draft was last modified: its issue
  * with when it was opened and updated, its run (state, reasons, cost,
  * finished time) and PR with theirs, its tools (PartButtons), its images,
  * then its draft rendered as Markdown (Markdown.jsx, which makes no raw HTML)
- * across the view's width. The packet is open at first on a draft not posted
- * yet (the draft is what to look at then) and with no step; folded once
- * posted. Check, Revise and Post act on the file, so
+ * across the view's width. Check, Revise and Post act on the file, so
  * they save unsaved edits first ("Save and check"). After each job waits or
  * ends (`version`) the draft is read again: an unedited editor takes the new
  * text, and an edited one says the file changed and offers to load it.
@@ -853,15 +852,10 @@ function PartPanel({
   const toggle = (name) => setAction(action === name ? null : name);
 
   const lintProblems = part.lint && (part.lint.missing.length > 0 || part.lint.warnings.length > 0);
-  const status = partStatus(part, jobs, drafting);
   const waitsOn = partWaitsOn(part, openIssues, drafts);
   const step = partStep(part, bundle, jobs, drafting, waitsOn);
   const pills = partJobs(part, jobs).map((job) => <JobPill key={job.id} job={job} />);
   const posting = isPosting(part, jobs);
-  // The packet (its file, history, tools and text) is open on a draft not
-  // posted yet, where the draft is what to look at; folded once it is
-  // posted, under the step.
-  const [packetOpen, setPacketOpen] = useState(part.issue == null || !step);
 
   return (
     <section className="editor part-panel">
@@ -872,7 +866,6 @@ function PartPanel({
           </span>
           <span className="part-facts small">
             {part.issue != null && <Issue part={part} brief />}
-            <span className={`badge status-${status.label.split(" ")[0]}`}>{status.label}</span>
             {waitsOn.length > 0 && (
               <span className="blocked-note">waits on {waitsOn.join(", ")}</span>
             )}
@@ -908,15 +901,8 @@ function PartPanel({
           onApprove={() => card && onStep?.(card.key)}
         />
       )}
-      <details
-        className="part-packet"
-        open={packetOpen}
-        onToggle={(e) => {
-          // The browser fires toggle when the packet opens or closes, by a click or from code.
-          setPacketOpen(e.currentTarget.open);
-        }}
-      >
-        <summary className="part-packet-head small">
+      <div className="part-packet">
+        <p className="part-packet-head small">
           {step ? "Packet" : "Details"}
           {part.path && (
             <span className="muted">
@@ -925,7 +911,7 @@ function PartPanel({
               {part.modifiedAt != null && ` · modified ${dateTime(part.modifiedAt)}`}
             </span>
           )}
-        </summary>
+        </p>
         {(part.issue != null || part.run || part.pr) && (
           <p className="small part-github">
             {part.issue != null && (
@@ -978,7 +964,7 @@ function PartPanel({
             posting={posting}
           />
         )}
-        {packetOpen && part.file && (
+        {part.file && (
           <Images
             path={imagesPath("packets", part.file)}
             readOnly={archived || fromIssue !== null}
@@ -993,7 +979,7 @@ function PartPanel({
           />
         )}
         {part.file && text !== null && <Markdown text={text} className="draft" />}
-      </details>
+      </div>
       {part.file && text !== null && !archived && (
         <EditDialog
           open={editing}
@@ -2375,16 +2361,18 @@ function StageStrip({ stages }) {
  * A bundle's view (see BundleView) from `data`, what useSources gives, and
  * `jobs`, the job list. From the top:
  *
- * - its title and stage, with "⋯" (MoreMenu: Refresh from GitHub, Draft
+ * - its title and status (bundleStatus: its packet's status, such as
+ *   "posted", "building" or "PR open", else "idea", "drafting" or
+ *   "archived"), with "⋯" (MoreMenu: Refresh from GitHub, Draft
  *   again… when it has a draft and an idea to draft from, and Archive (not
  *   planned)… when it can be archived) and, given `onClose` (in BundleModal),
  *   Close; on its own page a link back to Bundles above;
  * - one small line: `created <date time>`, `updated <date time>` (each left
  *   out when not known) and its bundle ID shortened, which copies the ID;
- * - its summary (bundleSummary): its packet, its issue, its status and the
- *   next step, such as "1 part · #164 · posted · next: Build #164" (no next
- *   step while it waits on an open issue or a sibling draft not posted yet),
- *   then a pill (JobPill, "draft · running") for each running or waiting job
+ * - its summary (bundleSummary): its issue, or "not drafted yet" for an idea
+ *   not being drafted, and the next step, such as "#164 · next: Build #164"
+ *   (no next step while it waits on an open issue or a sibling draft not
+ *   posted yet), then a pill (JobPill, "draft · running") for each running or waiting job
  *   of the bundle that does not name its packet (bundleJobs: a draft or
  *   revise), linking to the job's view; the packet's own jobs have their
  *   pills on the packet (PartPanel);
@@ -2470,6 +2458,8 @@ function BundleBody({
   const packet = current?.parts[0] ?? null;
   const drafts = draftBlockers(packet, all);
   const local = current?.idea?.kind === "local" ? current.idea : null;
+  const summary = current ? bundleSummary(current, own, jobs, open, drafts) : [];
+  const summaryJobs = current ? bundleJobs(own, current.parts) : [];
 
   return (
     <section className="bundle-view">
@@ -2477,7 +2467,7 @@ function BundleBody({
       <div className="heading">
         <h2>
           {title}
-          {current && <span className="muted"> · {current.stage}</span>}
+          {current && <span className="muted"> · {bundleStatus(current, own, jobs)}</span>}
         </h2>
         <div className="buttons">
           <MoreMenu items={menu} />
@@ -2499,10 +2489,10 @@ function BundleBody({
           )}
         </p>
       )}
-      {current && (
+      {(summary.length > 0 || summaryJobs.length > 0) && (
         <p className="bundle-summary">
-          {bundleSummary(current, own, jobs, open, drafts).join(" · ")}
-          {bundleJobs(own, current.parts).map((job) => (
+          {summary.join(" · ")}
+          {summaryJobs.map((job) => (
             <JobPill key={job.id} job={job} />
           ))}
         </p>

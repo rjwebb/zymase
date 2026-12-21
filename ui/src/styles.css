@@ -1160,7 +1160,7 @@ button.waiting-tag {
   display: grid;
   gap: 0.15rem;
 }
-/* Under a part's title: part n of m, issue, status, what it waits on, lint. */
+/* Under a part's title: its issue, what it waits on, lint (its status is in the heading). */
 .part-facts {
   display: flex;
   flex-wrap: wrap;
@@ -1173,25 +1173,6 @@ button.waiting-tag {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1rem;
-}
-/* A part's status on its line (bundle-view.mjs partStatus). */
-.badge[class*="status-"] {
-  font-size: 0.85em;
-  color: var(--muted);
-}
-.badge.status-posted,
-.badge.status-PR {
-  color: var(--ok);
-}
-.badge.status-building,
-.badge.status-drafting {
-  color: var(--wait);
-}
-.badge.status-merged {
-  color: var(--accent);
-}
-.badge.status-run {
-  color: var(--bad);
 }
 .part-panel > .part-head {
   margin-bottom: 0.25rem;
@@ -1511,12 +1492,12 @@ dialog.bundle-dialog .markdown {
 .part-step-buttons {
   margin-top: 0.7rem;
 }
-/* An open part's packet: its file, history, tools and text, folded once posted. */
-details.part-packet {
+/* An open part's packet: its file, history, tools and text, always shown. */
+.part-packet {
   margin-top: 0.4rem;
 }
+/* The packet's head line ("Packet <path> · modified …"), not a toggle. */
 .part-packet-head {
-  cursor: pointer;
   color: var(--muted);
 }
 .part-step.step-wait {

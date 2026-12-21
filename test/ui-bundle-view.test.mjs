@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bundleJobs,
+  bundleStatus,
   bundleSummary,
   isPosting,
   partJobs,
@@ -128,15 +129,11 @@ describe("bundleSummary", () => {
   it("lists the issue and says the next step", () => {
     const p = part({ issue: 164 });
     expect(bundleSummary(bundle([p]), [], [], new Set([164]))).toEqual([
-      "1 part",
       "#164",
-      "posted",
       "next: Build #164",
     ]);
     expect(bundleSummary(bundle([part({ issue: 164, run })]), [], [], new Set([164]))).toEqual([
-      "1 part",
       "#164",
-      "run ESCALATE",
       "next: Build #164 again",
     ]);
   });
@@ -145,33 +142,50 @@ describe("bundleSummary", () => {
     const draft = part({ blockedByDrafts: ["x-1"] });
     const drafts = [{ key: "x-1", title: "T" }];
     expect(bundleSummary(bundle([draft]), [], [], new Set(), drafts)).toEqual([
-      "1 part",
-      "draft",
       "next: Post the draft",
     ]);
   });
 
   it("has no next step while a posted packet waits on an issue or a draft", () => {
     const waits = part({ issue: 165, blockedBy: [164] });
-    expect(bundleSummary(bundle([waits]), [], [], new Set([164, 165])).at(-1)).toBe("posted");
+    expect(bundleSummary(bundle([waits]), [], [], new Set([164, 165]))).toEqual(["#165"]);
     const onDraft = part({ issue: 165, blockedByDrafts: ["x-1"] });
     const drafts = [{ key: "x-1", title: "T" }];
-    expect(bundleSummary(bundle([onDraft]), [], [], new Set([165]), drafts).at(-1)).toBe("posted");
+    expect(bundleSummary(bundle([onDraft]), [], [], new Set([165]), drafts)).toEqual(["#165"]);
   });
 
   it("says an idea's and a waiting job's next step, and none when archived", () => {
     expect(bundleSummary(bundle([]), [], [], new Set())).toEqual([
-      "idea, not drafted yet",
+      "not drafted yet",
       "next: Draft",
     ]);
     const waiting = job({ command: "draft", state: "waiting" });
     expect(bundleSummary(bundle([]), [waiting], [waiting], new Set())).toEqual([
-      "idea · drafting",
       "next: answer its questions",
     ]);
     expect(
       bundleSummary(bundle([part({ issue: 5 })], { stage: "archived" }), [], [], new Set()),
-    ).toEqual(["1 part", "#5", "posted"]);
+    ).toEqual(["#5"]);
+  });
+});
+
+describe("bundleStatus", () => {
+  it("is the packet's status", () => {
+    const posted = part({ issue: 5 });
+    const build = job({ command: "build", target: "5" });
+    expect(bundleStatus(bundle([posted]), [], [build])).toBe("building");
+    expect(bundleStatus(bundle([posted]), [], [])).toBe("posted");
+    const pr = { number: 9, url: "u", state: "OPEN", createdAt: null, updatedAt: null };
+    expect(bundleStatus(bundle([part({ issue: 5, run, pr })]), [], [])).toBe("PR open");
+  });
+
+  it("is idea or drafting with no packet, and archived when archived", () => {
+    expect(bundleStatus(bundle([]), [], [])).toBe("idea");
+    const drafting = job({ command: "draft" });
+    expect(bundleStatus(bundle([]), [drafting], [drafting])).toBe("drafting");
+    expect(bundleStatus(bundle([part({ issue: 5 })], { stage: "archived" }), [], [])).toBe(
+      "archived",
+    );
   });
 });
 
