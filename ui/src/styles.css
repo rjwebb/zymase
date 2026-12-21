@@ -1,71 +1,150 @@
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  font-size: 14px;
-  --border: #8884;
-  --muted: #888;
-  --accent: #5319e7;
-  --wait: #d97706;
-  --ok: #0e8a16;
-  --bad: #d93f0b;
+  font:
+    14px / 1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  --page: light-dark(#f8f9fc, #14151c);
+  --lane: light-dark(#eef0f5, #1d1f28);
+  --surface: light-dark(#fff, #252833);
+  --border: light-dark(#dee1ea, #3a3e4c);
+  --ink: light-dark(#202335, #eeeff7);
+  --muted: light-dark(#646b80, #adb4ca);
+  --accent: light-dark(#5940cc, #b7a7ff);
+  --action: #6042dc;
+  --tint: light-dark(#f1eeff, #393253);
+  --wait: light-dark(#a35a0b, #ffc16c);
+  --ok: light-dark(#107554, #62dbb0);
+  --bad: light-dark(#bf333b, #ff9298);
+  --shadow: 0 1px 2px #171e380a, 0 2px 5px #171e3805;
+  --gutter: clamp(1rem, 2.2vw, 3rem);
+  color: var(--ink);
+  background: var(--page);
+  accent-color: var(--action);
 }
-body {
+body,
+h1,
+h2,
+h3 {
   margin: 0;
+}
+h2 {
+  font-size: 1.65rem;
+  letter-spacing: -0.035em;
+  line-height: 1.3;
+}
+svg {
+  flex-shrink: 0;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+summary {
+  cursor: pointer;
+}
+:focus-visible,
+.add-image:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  height: 100vh;
+  height: 100dvh;
 }
-/* The bar across the top: zymase, Bundles, the Jobs dropdown and the notify
-   button, with the update notice and errors on lines under them. */
 .topbar {
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 0.5rem 1.5rem;
+  padding: 0 var(--gutter);
   position: relative;
   z-index: 10;
 }
-.topbar-row {
+.topbar-row,
+.topbar h1,
+.repo,
+.nav,
+.nav a {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+}
+.topbar-row {
+  min-height: 4.5rem;
+  gap: 1.3rem;
 }
 .topbar h1 {
-  margin: 0;
-  font-size: 1.3rem;
+  font-size: 1.45rem;
+  letter-spacing: -0.045em;
+  gap: 0.6rem;
+}
+.repo {
+  border-left: 1px solid var(--border);
+  padding-left: 1.3rem;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-weight: 500;
+  min-width: 0;
+}
+.repo span,
+.identifier {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.nav {
+  align-self: stretch;
+  gap: clamp(1rem, 2vw, 2.5rem);
+  margin-inline: auto;
+}
+.nav a {
+  align-self: stretch;
+  gap: 0.5rem;
+  text-decoration: none;
+  font-weight: 550;
+  color: var(--muted);
+  border-block: 2px solid transparent;
+}
+.nav a[aria-current],
+.nav a:hover {
+  color: var(--accent);
+}
+.nav a[aria-current] {
+  border-bottom-color: currentColor;
 }
 .jobs-menu {
   position: relative;
+  flex-shrink: 0;
 }
-.jobs-trigger {
-  font-weight: 600;
-}
-.jobs-trigger.waiting {
+.jobs-trigger.waiting,
+.job.waiting {
   border-color: var(--wait);
-  background: #d9770622;
+  background: #d9770615;
 }
 .jobs-popover {
   position: absolute;
-  top: calc(100% + 0.25rem);
-  left: 0;
-  width: 24rem;
-  max-width: calc(100vw - 2rem);
-  max-height: calc(100vh - 5rem);
-  overflow-y: auto;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: min(27rem, 100vw - 2 * var(--gutter));
+  max-height: calc(100dvh - 5rem);
+  overflow: auto;
   box-sizing: border-box;
-  padding: 0.5rem;
-  background: Canvas;
+  padding: 0.75rem;
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  box-shadow: 0 2px 8px #0004;
+  border-radius: 12px;
+  box-shadow: 0 8px 32px #15163422;
+}
+.notify {
+  margin-top: 0.75rem;
+  width: 100%;
 }
 .main {
-  padding: 1rem 1.5rem;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  padding: 1.6rem var(--gutter);
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 .main:has(> .job-view) {
   padding-bottom: 0;
@@ -78,6 +157,9 @@ body {
 }
 .job-view header {
   flex: none;
+  max-height: 60%;
+  overflow: auto;
+  padding: 3px;
 }
 .log {
   flex: 1;
@@ -91,7 +173,7 @@ body {
   bottom: 0.75rem;
   left: 50%;
   transform: translateX(-50%);
-  background: Canvas;
+  background: var(--surface);
   box-shadow: 0 1px 4px #0004;
 }
 .jump.waiting {
@@ -103,58 +185,76 @@ body {
   max-width: 40rem;
   margin: 3rem auto;
 }
-button {
+button,
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
   font: inherit;
+  font-size: 0.95rem;
+  font-weight: 550;
+  line-height: 1.4;
   cursor: pointer;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  background: transparent;
+  border-radius: 8px;
+  background: var(--surface);
   color: inherit;
-  padding: 0.3rem 0.7rem;
+  padding: 0.55rem 0.9rem;
+  text-decoration: none;
+  box-shadow: var(--shadow);
 }
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+button:not(:disabled):hover,
+a.button:hover {
+  border-color: color-mix(in srgb, var(--muted) 50%, var(--border));
+  background: var(--lane);
+}
+button.primary,
+a.button.primary {
+  background: var(--action);
+  border-color: var(--action);
   color: white;
 }
-button.link {
+button.primary:not(:disabled):hover,
+a.button.primary:hover {
+  background: #5133c5;
+}
+button.link,
+button.dismiss {
+  background: transparent;
+  box-shadow: none;
   border: none;
   padding: 0;
   color: var(--accent);
+}
+button.link:hover {
   text-decoration: underline;
 }
 button:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: default;
 }
-button.small {
-  font-size: 0.85em;
-}
-button.active {
+button.active,
+a.button.active {
   border-color: var(--accent);
 }
 button.danger {
   border-color: var(--bad);
   color: var(--bad);
 }
-.warnings summary {
-  cursor: pointer;
-}
-.nav,
-.heading {
+.heading,
+.buttons,
+.board-tools {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
-.buttons {
-  display: flex;
-  gap: 0.4rem;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 0.6rem;
 }
-.nav button.active {
-  border-color: var(--accent);
-  font-weight: 600;
+.heading {
+  justify-content: space-between;
+}
+:where(.main > section) > .heading {
+  margin-bottom: 1.5rem;
 }
 .jobs {
   list-style: none;
@@ -172,10 +272,7 @@ button.danger {
 .job.active {
   border-color: var(--accent);
 }
-.job.waiting {
-  border-color: var(--wait);
-  background: #d9770622;
-}
+
 .job .cmd {
   font-family: ui-monospace, monospace;
   overflow: hidden;
@@ -213,7 +310,7 @@ button.danger {
   color: var(--ok);
 }
 .badge.pr-MERGED {
-  color: #8250df;
+  color: var(--accent);
 }
 .badge.pr-CLOSED {
   color: var(--bad);
@@ -237,8 +334,12 @@ button.danger {
   overflow-y: auto;
   display: grid;
   align-content: start;
-  gap: 0.25rem;
-  padding-bottom: 1rem;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
 }
 .prose {
   white-space: pre-wrap;
@@ -320,6 +421,16 @@ div.step,
 .step.err .text {
   white-space: pre-wrap;
 }
+.step.tool summary::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.step.tool[open] summary::after {
+  transform: rotate(90deg);
+}
 .step.tool .text {
   font-family: ui-monospace, monospace;
   white-space: nowrap;
@@ -366,12 +477,14 @@ div.step,
   color: var(--bad);
 }
 .questions {
-  border: 2px solid var(--wait);
-  border-radius: 6px;
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--wait);
+  border-radius: 8px;
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
   display: grid;
-  gap: 0.6rem;
+  gap: 1rem;
 }
 .questions h3 {
   margin: 0;
@@ -411,13 +524,47 @@ div.step,
   border-color: var(--accent);
 }
 input,
-textarea {
+textarea,
+select {
   font: inherit;
-  padding: 0.3rem;
+  padding: 0.5rem 0.7rem;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  background: transparent;
+  border-radius: 7px;
+  background: var(--surface);
   color: inherit;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+textarea {
+  resize: vertical;
+}
+input::placeholder {
+  color: var(--muted);
+}
+.table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.table-wrap table {
+  overflow-wrap: normal;
+}
+.table-wrap th {
+  font-size: 0.88rem;
+  color: var(--muted);
+  background: var(--lane);
+}
+.table-wrap tbody tr:hover {
+  background: var(--page);
+}
+.table-wrap a {
+  text-decoration: none;
+}
+.table-wrap a:hover {
+  text-decoration: underline;
 }
 .answered {
   color: var(--muted);
@@ -429,9 +576,12 @@ table.list {
 table.list th,
 table.list td {
   text-align: left;
-  padding: 0.3rem 0.5rem;
+  padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
+}
+.table-wrap tbody tr:last-child td {
+  border: 0;
 }
 table.list tr.active {
   background: #5319e711;
@@ -468,24 +618,7 @@ table.list tr.active {
   width: 100%;
   box-sizing: border-box;
 }
-/* A link that looks like a button: the top bar's Bundles, the Jobs dropdown's jobs, "Open in Work". */
-a.button {
-  display: inline-block;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.3rem 0.7rem;
-  color: inherit;
-  text-decoration: none;
-}
-a.button.active {
-  border-color: var(--accent);
-  font-weight: 600;
-}
-a.button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: white;
-}
+
 /* The Merged and Archived screens: a table.list with a row per bundle. */
 .merged-table .cost {
   text-align: right;
@@ -504,6 +637,9 @@ a.button.primary {
   gap: 1rem;
   margin-bottom: 0.75rem;
 }
+.log-table {
+  min-width: 56rem;
+}
 .log-table .when {
   white-space: nowrap;
 }
@@ -518,11 +654,10 @@ a.button.primary {
   display: inline-flex;
   gap: 0.5rem;
 }
-.nav a.button {
-  flex: 1;
-  text-align: center;
-}
-a.job {
+
+a.button.job {
+  display: grid;
+  justify-content: stretch;
   box-sizing: border-box;
   /* lets a long command line shrink and end in an ellipsis rather than widen the Jobs dropdown */
   grid-template-columns: minmax(0, 1fr);
@@ -530,7 +665,7 @@ a.job {
 .job.failed {
   border-left: 3px solid var(--bad);
 }
-.job-view header .buttons {
+.job-view .buttons {
   margin-bottom: 0.5rem;
 }
 /* The job view's header: Bundles › bundle › part, the job's name, its purpose,
@@ -607,74 +742,226 @@ button.dismiss {
   font-weight: normal;
   vertical-align: middle;
 }
-.board-layout {
-  margin-top: 0.75rem;
-}
-.board {
-  overflow-x: auto;
-}
-.board-row {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(9rem, 1fr));
-  gap: 0.5rem;
-}
-.board-columns {
-  position: sticky;
-  top: 0;
-  font-weight: 600;
-  padding-bottom: 0.3rem;
-  border-bottom: 1px solid var(--border);
-}
-.board > .board-row:not(.board-columns) {
-  border-bottom: 1px solid var(--border);
-  padding: 0.5rem 0;
-}
-button.waiting-tag {
-  background: none;
-  cursor: pointer;
-  font-family: inherit;
-}
-button.waiting-tag:hover {
-  background: color-mix(in srgb, var(--wait) 12%, transparent);
-}
-.board-cell {
+/* The board scrolls on both axes. Stage headings stay with their cards. */
+.board-screen {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  height: 100%;
+}
+.search {
+  display: flex;
+  align-items: center;
+  position: relative;
+  color: var(--muted);
+}
+.search svg {
+  position: absolute;
+  left: 0.75rem;
+}
+.search input {
+  padding-left: 2.45rem;
+  width: 16rem;
+  font-size: 0.95rem;
+  box-shadow: var(--shadow);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.count {
+  display: inline-block;
+  min-width: 1.1em;
+  text-align: center;
+  padding: 0.1rem 0.4rem;
+  background: color-mix(in srgb, var(--muted) 11%, transparent);
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  border-radius: 6px;
+  letter-spacing: normal;
+  vertical-align: middle;
+}
+h2 .count {
+  margin-left: 0.7rem;
+  font-size: 1rem;
+}
+.board {
+  flex: 1 0 12rem;
+  overflow: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-top: 4rem;
+}
+.board-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(15rem, 1fr));
+  gap: 1rem;
+  min-height: 100%;
+  width: max(100%, 79rem);
+}
+.board-cell {
+  background: var(--lane);
+  padding: 0 0.7rem 0.7rem;
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
   min-width: 0;
+  scroll-snap-align: start;
+}
+.ideas {
+  --stage: light-dark(#ad6700, #ffc251);
+}
+.drafting {
+  --stage: light-dark(#3667cd, #86aeff);
+}
+.toBuild {
+  --stage: var(--accent);
+}
+.building {
+  --stage: light-dark(#c45320, #ff9466);
+}
+.toMerge {
+  --stage: var(--ok);
+}
+.board-cell h3 {
+  display: flex;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  gap: 0.55rem;
+  padding: 1rem 0.35rem 0.75rem;
+  margin-bottom: -0.55rem;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  background: var(--lane);
+}
+.empty-column svg {
+  opacity: 0.6;
+}
+.identifier svg {
+  vertical-align: -2px;
+  margin-right: 0.3rem;
+}
+.board-cell h3 svg {
+  color: var(--stage);
+  stroke-width: 2;
+}
+.board-cell h3 .count {
+  margin-left: auto;
+}
+.empty-column {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 2rem 0.3rem;
+  border: 1px dashed color-mix(in srgb, var(--muted) 32%, transparent);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 .board-cell.drop-target {
   outline: 2px dashed var(--accent);
-  outline-offset: 2px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  outline-offset: -2px;
+  background: var(--tint);
 }
 .card {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 0.4rem 0.5rem;
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
   overflow-wrap: anywhere;
 }
+.card:hover,
 .card.selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  box-shadow: 0 2px 8px #24175c10;
 }
 .card.waiting {
-  border: 2px solid var(--wait);
+  border-color: var(--wait);
 }
 .card.blocked {
   border-style: dashed;
-  opacity: 0.55;
 }
+.card-open,
+.card-open:not(:disabled):hover {
+  display: block;
+  text-align: left;
+  width: 100%;
+  font-size: 1rem;
+  font-weight: 520;
+  line-height: 1.45;
+  padding: 0.95rem 0.95rem 0.7rem;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+.card-open:hover .card-title {
+  color: var(--accent);
+}
+.identifier {
+  display: block;
+  font:
+    0.83rem / 1.4 ui-monospace,
+    monospace;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+.refresh:disabled svg {
+  animation: spin 1s linear infinite;
+}
+.card-footer,
+.card-time,
+.card-pr {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+.card-footer:empty {
+  display: none;
+}
+.card-footer {
+  padding: 0 0.85rem 0.8rem;
+  flex-wrap: wrap;
+}
+.card-time,
 .blocked-note {
   color: var(--muted);
+}
+.card-pr {
+  color: var(--ok);
+  font-weight: 600;
+  text-decoration: none;
+  width: fit-content;
+}
+.card-pr:hover {
+  text-decoration: underline;
+}
+.card-answer,
+.card-step {
+  margin-left: auto;
+  color: var(--accent);
+  background: var(--tint);
+  box-shadow: none;
+  border: none;
+  padding: 0.35rem 0.55rem;
+  gap: 0.25rem;
+  border-radius: 6px;
+}
+.card-step:not(:disabled):hover {
+  color: white;
+  background: var(--action);
+}
+.card-answer,
+button.waiting-tag {
+  background: color-mix(in srgb, var(--wait) 10%, var(--surface));
+  color: var(--wait);
 }
 /* A packet whose build is approved on the build queue: its card's Queued mark,
    and the line under its head in the bundle modal, with Unqueue. */
@@ -701,6 +988,12 @@ button.waiting-tag:hover {
   flex-wrap: wrap;
   gap: 0.25rem;
 }
+.card .job-pills,
+.card-pr,
+.card-blocked-by {
+  margin: 0 0.95rem 0.75rem;
+}
+
 .job-pill {
   display: inline-block;
   padding: 0 0.4em;
@@ -725,40 +1018,15 @@ button.waiting-tag:hover {
 .bundle-summary .job-pill {
   margin-left: 0.4rem;
 }
-/* A card that is blocked, has a running or waiting job, or has a step button:
-   its "blocked by" line, its pills, for a waiting job "Answer n questions",
-   and its step button ("Approve…", "Post…", …) under it. */
-.card-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-/* A card's "blocked by" line: the open issues and the drafts not posted yet
-   its packet names, each draft linking to its bundle. */
-.card-blocked-by {
-  margin: 0;
-  padding: 0 0.5rem;
-  overflow-wrap: anywhere;
-}
-.card-answer {
-  align-self: flex-start;
-  border-color: var(--wait);
-  color: var(--wait);
-}
-/* A card's step button (stepButton: "Draft…", "Post…", "Approve…", "Build
-   again…"), which opens the step's confirm dialog as a drop does; laid out
-   like "Answer n questions", in the usual button colours. */
-.card-step {
-  align-self: flex-start;
-}
 
 /* The answer drawer: a waiting job's questions, fixed to the right over the board. */
-.answer-drawer {
+.answer-drawer[open] {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 20;
+  inset: 0 0 0 auto;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  margin: 0;
   width: min(32rem, 92vw);
   box-sizing: border-box;
   overflow-y: auto;
@@ -766,7 +1034,7 @@ button.waiting-tag:hover {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  background: Canvas;
+  background: var(--surface);
   border-left: 2px solid var(--wait);
   box-shadow: -0.5rem 0 1.5rem #0003;
 }
@@ -800,13 +1068,10 @@ button.waiting-tag:hover {
 }
 .answer-option {
   font-size: 0.85rem;
-  padding: 0.1rem 0.5rem;
-  border-radius: 1rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 7px;
   text-align: left;
   overflow-wrap: anywhere;
-}
-.drawer-send {
-  justify-self: start;
 }
 .step-prose {
   margin: 0.4rem 0;
@@ -877,7 +1142,7 @@ button.waiting-tag:hover {
   font-size: 0.9em;
 }
 .topbar .update {
-  margin: 0.5rem 0 0;
+  margin: 0 0 0.5rem;
 }
 .jobs-popover .heading {
   justify-content: flex-end;
@@ -923,7 +1188,7 @@ button.waiting-tag:hover {
   color: var(--wait);
 }
 .badge.status-merged {
-  color: #8250df;
+  color: var(--accent);
 }
 .badge.status-run {
   color: var(--bad);
@@ -986,15 +1251,23 @@ button.waiting-tag:hover {
   padding-left: 0.75rem;
   color: var(--muted);
 }
-dialog.edit-dialog {
-  width: min(60rem, 90vw);
-  height: 85vh;
-  padding: 1rem;
+dialog {
+  color: var(--ink);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 16px;
+  padding: 1.6rem;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  box-shadow: 0 20px 70px #10142a33;
 }
-dialog.edit-dialog::backdrop {
-  background: #0006;
+dialog::backdrop {
+  background: #11162d66;
+  backdrop-filter: blur(3px);
+}
+dialog.edit-dialog {
+  width: min(60rem, 94vw);
+  height: 85dvh;
 }
 dialog.edit-dialog form {
   display: flex;
@@ -1016,17 +1289,15 @@ dialog.edit-dialog textarea {
 /* A board card's step confirm dialog: what the step does, its estimate and options. */
 dialog.step-dialog,
 dialog.new-idea-dialog {
-  width: min(34rem, 90vw);
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-dialog.step-dialog::backdrop,
-dialog.new-idea-dialog::backdrop {
-  background: #0006;
+  width: min(37rem, 94vw);
 }
 dialog.step-dialog form {
-  margin: 0;
+  padding: 0;
+  border: none;
+  gap: 0.9rem;
+}
+dialog.step-dialog h3 {
+  font-size: 1.2rem;
 }
 dialog.step-dialog h3 {
   margin: 0 0 0.5rem;
@@ -1040,27 +1311,43 @@ dialog.step-dialog .step-does {
 /* A bundle's view, a modal over the board at #/bundles/<id>. The dialog's
    own padding is 0 so a click on its edge is not taken for the backdrop. */
 dialog.bundle-dialog {
-  width: min(64rem, 92vw);
-  height: 88vh;
+  width: min(64rem, 94vw);
+  height: 88dvh;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-dialog.bundle-dialog::backdrop {
-  background: #0006;
 }
 dialog.bundle-dialog > .bundle-view {
-  padding: 1rem 1.25rem;
+  padding: 1.6rem;
+  min-height: 100%;
+  box-sizing: border-box;
 }
-dialog.bundle-dialog .heading h2 {
-  margin-top: 0;
+.bundle-view .heading h2 {
+  flex: 1 1 18rem;
+  font-size: 1.4rem;
+}
+.bundle-view .heading {
+  align-items: start;
+  margin-bottom: 0.8rem;
 }
 
 /* The "+ New idea" form, a modal over the board. */
 dialog.new-idea-dialog form {
   margin: 0;
   display: grid;
-  gap: 0.5rem;
+  gap: 1rem;
+}
+.new-idea-dialog .buttons,
+.step-dialog .buttons {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.new-idea-dialog .add-images {
+  padding: 0.8rem;
+  background: var(--page);
+  border-radius: 8px;
+}
+input[type="file"] {
+  font-size: 0.88rem;
+  width: 100%;
 }
 dialog.new-idea-dialog textarea {
   width: 100%;
@@ -1103,7 +1390,11 @@ dialog.new-idea-dialog textarea {
   font-size: 0.85em;
 }
 .add-image-input {
-  display: none;
+  position: absolute;
+  clip-path: inset(50%);
+  height: 1px;
+  max-width: 1px;
+  padding: 0;
 }
 
 /* A bundle's view: the "⋯" menu, the line of times and ID, the summary,
@@ -1120,7 +1411,7 @@ dialog.new-idea-dialog textarea {
   margin: 0;
   padding: 0.25rem;
   min-width: 13rem;
-  background: Canvas;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
   box-shadow: 0 4px 12px #0003;
@@ -1179,7 +1470,7 @@ button.link.copy-id {
   margin-left: 0.3rem;
   padding: 0 0.35rem;
   border-radius: 0.6rem;
-  background: var(--accent);
+  background: var(--action);
   color: white;
   font-size: 0.85em;
 }
@@ -1230,4 +1521,104 @@ details.part-packet {
 }
 .part-step.step-wait {
   border-left-color: var(--wait);
+}
+
+@media (max-width: 900px) {
+  .topbar-row {
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+    padding-top: 0.7rem;
+  }
+  .repo {
+    flex: 1;
+    padding-left: 1rem;
+  }
+  .jobs-menu {
+    margin-left: auto;
+  }
+  .nav {
+    order: 1;
+    width: 100%;
+    height: 3rem;
+    overflow: auto;
+    gap: 1.5rem;
+  }
+  .board-tools {
+    flex: 1 1 100%;
+  }
+  .search {
+    flex: 1;
+    min-width: 0;
+  }
+  .search input {
+    width: 100%;
+  }
+  .main {
+    padding-block: 1rem;
+  }
+  :where(.main > section) > .heading {
+    margin-bottom: 1rem;
+  }
+  .board-row {
+    grid-template-columns: repeat(5, min(75vw, 21rem));
+    width: max-content;
+  }
+  .stage-strip {
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+  .stage-strip .stage {
+    flex-basis: 25%;
+  }
+}
+@media (max-width: 540px) {
+  .repo,
+  .refresh span,
+  .nav svg {
+    display: none;
+  }
+  .refresh {
+    padding-inline: 0.7rem;
+  }
+  .nav {
+    gap: 1rem;
+    justify-content: space-between;
+    font-size: 0.92rem;
+  }
+  .jobs-trigger {
+    font-size: 0.86rem;
+    padding-inline: 0.6rem;
+  }
+  .jobs-popover {
+    position: fixed;
+    inset: 4rem var(--gutter) auto;
+  }
+  .board-tools {
+    gap: 0.4rem;
+  }
+  .board-row {
+    gap: 0.7rem;
+  }
+  .bundle-view .heading .buttons {
+    margin-left: auto;
+  }
+  dialog,
+  dialog.bundle-dialog > .bundle-view {
+    padding: 1rem;
+  }
+  .job-view header {
+    max-height: 55%;
+    overflow: auto;
+  }
+  input,
+  textarea,
+  select,
+  .search input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refresh:disabled svg {
+    animation: none;
+  }
 }

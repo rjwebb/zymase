@@ -4,10 +4,12 @@ import { api, watchServer } from "./api.mjs";
 import { anyDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { sortJobs } from "./events.mjs";
+import { Icon } from "./Icon.jsx";
 import { JobView } from "./JobView.jsx";
 import { failed, jobChanges, jobStatus, jobsHeading, notice, withJob } from "./jobs.mjs";
 import { Log } from "./Log.jsx";
 import { Merged } from "./Merged.jsx";
+import mark from "./mark.svg";
 import { parseRoute, routeHash } from "./route.mjs";
 import { pageTitle } from "./title.mjs";
 import { BundleView, Work } from "./Work.jsx";
@@ -16,7 +18,7 @@ import { BundleView, Work } from "./Work.jsx";
 export const jobLabel = (job) =>
   `${job.command} ${job.target.split("/").pop()}${job.comment ? ` "${job.comment}"` : ""}`;
 
-const LEAVE = "A draft has edits you have not saved. Leave without saving them?";
+const LEAVE = "You have unsaved changes. Leave without saving them?";
 
 const notifications = () => (typeof Notification === "undefined" ? null : Notification);
 
@@ -42,12 +44,9 @@ function notify(changes) {
 }
 
 /**
- * The app: a bar across the top, with `zymase`, the Bundles link, the Jobs
- * dropdown and, while the browser has not been asked, "Notify me when a job
- * waits or ends"; the `--watch` update notice and any error on lines under
- * it. There is no side column: the one screen under the bar takes the page's
- * full width. The screen is the address bar's hash (route.mjs), so reloads,
- * Back and links keep it.
+ * The repository and navigation stay visible on every screen. The Jobs
+ * dropdown includes notification preferences. The hash keeps each screen
+ * addressable through reloads, Back and links (route.mjs).
  */
 export function App() {
   /** null until the first load */
@@ -75,7 +74,10 @@ export function App() {
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e) => {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        menuRef.current?.querySelector("button")?.focus();
+      }
     };
     const onPointer = (e) => {
       if (!menuRef.current?.contains(e.target)) setMenuOpen(false);
@@ -123,6 +125,7 @@ export function App() {
         window.history.pushState(null, "", shown.current);
         return;
       }
+      setMenuOpen(false);
       shown.current = window.location.hash;
       setView(parseRoute(window.location.hash) ?? { screen: "bundles" });
     };
@@ -223,20 +226,31 @@ export function App() {
     <div className="layout">
       <header className="topbar">
         <div className="topbar-row">
-          <h1>zymase</h1>
-          {/* The only link: Bundles, active on the board, a bundle's view, Merged,
-              Archived and Log (those three are linked from the board's header, not here). */}
-          <nav className="nav">
-            <a
-              className={`button ${
-                view && ["bundles", "bundle", "merged", "archived", "log"].includes(view.screen)
-                  ? "active"
-                  : ""
-              }`}
-              href={routeHash({ screen: "bundles" })}
-            >
-              Bundles
-            </a>
+          <h1>
+            <img src={mark} width="30" height="30" alt="" />
+            zymase
+          </h1>
+          {repo && (
+            <span className="repo" title={repo}>
+              <Icon name="repo" />
+              <span>{repo}</span>
+            </span>
+          )}
+          <nav className="nav" aria-label="Workspace">
+            {["bundles", "merged", "archived", "log"].map((screen) => (
+              <a
+                key={screen}
+                href={routeHash({ screen })}
+                aria-current={
+                  (view?.screen === "bundle" ? "bundles" : view?.screen) === screen
+                    ? "page"
+                    : undefined
+                }
+              >
+                <Icon name={screen} />
+                {screen[0].toUpperCase() + screen.slice(1)}
+              </a>
+            ))}
           </nav>
           {/* The Jobs button (jobsHeading: "Jobs (2 waiting) · $1.50"), amber while any
               job waits. Its list: waiting jobs first and highlighted, then running, then
@@ -253,7 +267,8 @@ export function App() {
               aria-controls="jobs-popover"
               onClick={() => setMenuOpen((open) => !open)}
             >
-              {jobsHeading(list)} <span aria-hidden="true">▾</span>
+              <Icon name="jobs" size={18} />
+              {jobsHeading(list)} <Icon name="down" size={14} />
             </button>
             {menuOpen && (
               <div className="jobs-popover" id="jobs-popover">
@@ -287,14 +302,14 @@ export function App() {
                   ))}
                   {jobs && !list.length && <li className="muted">No jobs yet.</li>}
                 </ul>
+                {permission === "default" && (
+                  <button type="button" className="notify small" onClick={askPermission}>
+                    Notify me when a job waits or ends
+                  </button>
+                )}
               </div>
             )}
           </div>
-          {permission === "default" && (
-            <button type="button" className="link small" onClick={askPermission}>
-              Notify me when a job waits or ends
-            </button>
-          )}
         </div>
         {restarted ? (
           <p className="update">
@@ -302,7 +317,7 @@ export function App() {
             <button type="button" className="link small" onClick={() => window.location.reload()}>
               Reload
             </button>{" "}
-            once your draft is saved.
+            after saving your changes.
           </p>
         ) : (
           update && (
@@ -314,7 +329,7 @@ export function App() {
         )}
         <ErrorNote message={error} onDismiss={() => setError("")} />
       </header>
-      <main className="main">
+      <main className="main" key={view?.screen}>
         {!view && <p className="muted">Loading…</p>}
         {view?.screen === "job" && (
           <JobView

@@ -22,12 +22,15 @@ import {
   COLUMN_TITLES,
   COLUMNS,
   cardPlace,
+  cardTitle,
   draftBlockers,
   draftSource,
   dropStep,
   jobPillText,
   liveJobs,
+  matchesCard,
   stepButton,
+  stepEffects,
   stepPlan,
   waitingCount,
 } from "./board.mjs";
@@ -45,6 +48,7 @@ import {
 } from "./bundle-view.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
+import { Icon } from "./Icon.jsx";
 import { Markdown } from "./Markdown.jsx";
 import { NEW_IDEA_HINT, NEW_IDEA_PROMPT, newIdeaCopy, newIdeaKey } from "./new-idea.mjs";
 import { initialValues, jobOpts, workFields } from "./options.mjs";
@@ -1243,10 +1247,11 @@ function PartButtons({
  * Drafting, with its draft); the board stays open and the idea's view does
  * not open. `onAdded` is called once the idea is written (to
  * load the board again), with whether the form is done: it is not when the
- * images were refused, and then the form stays open, says why and starts no
- * draft. A draft that does not start is said through `onDraftError`, as the
+ * images were refused. In that case the saved idea stays visible and
+ * read-only. The user can retry the upload without creating another idea,
+ * or close the form without drafting. A draft that does not start is said through `onDraftError`, as the
  * idea is written. Cmd-Enter or Ctrl-Enter adds; Escape (or the dialog's own
- * cancel) and Cancel cancel (`onCancel`). It is opened with showModal() at
+ * cancel) and Cancel ask before discarding text or files. It opens with showModal() at
  * once, as StepDialog is, so focus moves into it, to its textarea.
  */
 function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
@@ -1257,35 +1262,40 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const textarea = useRef(null);
-  const fileInput = useRef(null);
+  const [saved, setSaved] = useState(null);
   useEffect(() => {
     const d = dialog.current;
     if (d && !d.open) d.showModal();
     textarea.current?.focus();
   }, []);
-  const copy = newIdeaCopy(draftNow);
+  const copy = newIdeaCopy(draftNow, Boolean(saved));
   const blank = !text.trim();
+  // Protect this form from watch restarts, page reloads and hash navigation too.
+  const dirty = (!saved && !blank) || files.length > 0;
+  useEffect(() => {
+    setDirty("new-idea", dirty);
+    return () => setDirty("new-idea", false);
+  }, [dirty]);
+  const cancel = () => {
+    if (busy) return;
+    if (saved || !dirty || window.confirm("Discard this unsaved idea?")) onCancel();
+  };
   const add = async (event) => {
     event.preventDefault();
-    if (blank || busy) return;
+    if (blank || busy || (saved && !files.length)) return;
     setBusy(true);
-    let idea;
+    setError("");
+    let idea = saved;
     try {
-      idea = await api("/api/ideas", { method: "POST", body: { text } });
-    } catch (e) {
-      setError(e.message);
-      setBusy(false);
-      return;
-    }
-    setText("");
-    setFiles([]);
-    if (fileInput.current) fileInput.current.value = "";
-    try {
+      idea ??= await api("/api/ideas", { method: "POST", body: { text } });
       if (files.length) await upload(imagesPath("ideas", idea.file), files);
     } catch (e) {
-      setError(`${idea.path} is written, but its images were not added: ${e.message}`);
+      if (idea) {
+        setSaved(idea);
+        onAdded(false);
+      }
+      setError(e.message);
       setBusy(false);
-      onAdded(false);
       return;
     }
     if (draftNow) {
@@ -1302,7 +1312,15 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
     onAdded(true);
   };
   return (
-    <dialog ref={dialog} className="new-idea-dialog" onClose={onCancel}>
+    <dialog
+      ref={dialog}
+      className="new-idea-dialog"
+      aria-labelledby="new-idea-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        cancel();
+      }}
+    >
       <form
         onSubmit={add}
         onKeyDown={(e) => {
@@ -1312,10 +1330,17 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
             if (!blank && !busy) e.currentTarget.requestSubmit();
           } else if (key === "cancel") {
             e.preventDefault();
-            onCancel();
+            cancel();
           }
         }}
       >
+        <h2 id="new-idea-title">{saved ? "Idea saved" : "New idea"}</h2>
+        {saved && (
+          <p role="status">
+            The image upload failed. Retry with the selected images or choose different files.
+            Closing keeps the idea in Ideas without starting a draft.
+          </p>
+        )}
         <label>
           <strong>{NEW_IDEA_PROMPT}</strong>
           <textarea
@@ -1323,15 +1348,15 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={4}
+            readOnly={Boolean(saved)}
             disabled={busy}
           />
-          <span className="muted small">{NEW_IDEA_HINT}</span>
+          {!saved && <span className="muted small">{NEW_IDEA_HINT}</span>}
         </label>
         <div className="add-images">
           <label>
-            Images{" "}
+            Images (up to 10, 10 MB each)
             <input
-              ref={fileInput}
               type="file"
               accept={IMAGE_ACCEPT}
               multiple
@@ -1350,13 +1375,17 @@ function NewIdeaDialog({ onStart, onAdded, onDraftError, onCancel }) {
           />
           Start drafting right away
         </label>
-        <p className="muted small">{copy.note}</p>
+        {(!saved || draftNow) && <p className="muted small">{copy.note}</p>}
         <div className="buttons">
-          <button type="submit" className="primary" disabled={blank || busy}>
-            {copy.button}
+          <button
+            type="submit"
+            className="primary"
+            disabled={blank || busy || (saved && !files.length)}
+          >
+            {busy ? "Saving…" : copy.button}
           </button>
-          <button type="button" onClick={onCancel}>
-            Cancel
+          <button type="button" disabled={busy} onClick={cancel}>
+            {saved ? "Close" : "Cancel"}
           </button>
         </div>
         <ErrorNote message={error} onDismiss={() => setError("")} />
@@ -1405,12 +1434,37 @@ export function useSources(jobsVersion) {
   // The issues and PRs come from the server's copy, which says when it changes.
   useEffect(() => watchGithub(load), [load]);
 
-  const refresh = () =>
-    refreshGithub()
-      .then(load)
-      .catch((e) => setError(e.message));
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshGithub();
+      load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
-  return { sources, error, setError, load, refresh };
+  return { sources, error, setError, load, refresh, refreshing };
+}
+
+/** A manual sync with feedback while GitHub is being queried. */
+export function RefreshButton({ refresh, refreshing }) {
+  return (
+    <button
+      type="button"
+      className="refresh"
+      disabled={refreshing}
+      onClick={refresh}
+      title="Refresh from GitHub"
+      aria-label={refreshing ? "Refreshing from GitHub" : "Refresh from GitHub"}
+    >
+      <Icon name="refresh" size={17} />
+      <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
+    </button>
+  );
 }
 
 /**
@@ -1478,13 +1532,16 @@ export function SourceErrors({ sources, error, setError }) {
  * A waiting job's "Answer n questions" (on its card), and the header's "n waiting on you" (the job that has waited longest),
  * open the answer drawer over the board; `onJobsChanged` refreshes the job
  * list once it has answered or stopped a job. The header has "Bundles", "n
- * waiting on you" (when any job waits), "+ New idea", "Refresh from GitHub",
- * and links to the Merged, Archived and Log screens.
+ * waiting on you" (when any job waits), a filter, refresh and "+ New idea".
+ * Counts reflect the filter. Adding an idea clears it and returns to the first
+ * column so the new card can be found.
  */
 export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, onBundleTitle }) {
   const data = useSources(jobsVersion);
   const { sources, error, setError, load, refresh } = data;
   const { queue, load: loadQueue } = useQueue(sources);
+  const [query, setQuery] = useState("");
+  const boardRef = useRef(null);
   // Whether the "+ New idea" form is open, and why a new idea's draft did not start.
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
@@ -1500,6 +1557,22 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
   const { top } = board(all, jobs ?? [], open, queue);
   const waiting = waitingCount(jobs ?? []);
   const cards = COLUMNS.flatMap((c) => top[c].cards);
+  const filtering = Boolean(query.trim());
+  const cells = Object.fromEntries(
+    COLUMNS.map((c) => [
+      c,
+      filtering ? top[c].cards.filter((card) => matchesCard(card, query)) : top[c].cards,
+    ]),
+  );
+  const visible = COLUMNS.flatMap((c) => cells[c]);
+  // On narrow screens the first match can be several columns offscreen.
+  // Keep empty columns in place as drop targets during a search.
+  const firstResult = filtering ? visible[0]?.column : null;
+  useEffect(() => {
+    const board = boardRef.current;
+    const column = firstResult && board.querySelector(`.${firstResult}`);
+    board.scrollTo(column?.offsetLeft ?? 0, 0);
+  }, [firstResult]);
   // The open bundle's key, whatever names it in the address (ID, key or issue).
   const selected = openBundle ? (findBundle(all, openBundle)?.key ?? null) : null;
   const steppingCard = cards.find((c) => c.key === stepping?.key) ?? null;
@@ -1529,6 +1602,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
       <div className="heading">
         <h2>
           Bundles
+          {sources && <span className="count">{visible.length}</span>}
           {waiting > 0 && longest && (
             <button
               type="button"
@@ -1540,7 +1614,21 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
             </button>
           )}
         </h2>
-        <div className="buttons">
+        <div className="board-tools">
+          <label className="search">
+            <Icon name="search" size={17} />
+            <input
+              type="search"
+              placeholder="Search bundles"
+              aria-label="Search bundles"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                boardRef.current.scrollTop = 0;
+              }}
+            />
+          </label>
+          <RefreshButton refresh={refresh} refreshing={data.refreshing} />
           <button
             type="button"
             className="primary"
@@ -1550,47 +1638,35 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
               setAdding(true);
             }}
           >
-            + New idea
+            <Icon name="plus" size={17} /> New idea
           </button>
-          <button type="button" onClick={refresh}>
-            Refresh from GitHub
-          </button>
-          <a className="button" href={routeHash({ screen: "merged" })}>
-            Merged
-          </a>
-          <a className="button" href={routeHash({ screen: "archived" })}>
-            Archived
-          </a>
-          <a className="button" href={routeHash({ screen: "log" })}>
-            Log
-          </a>
         </div>
       </div>
       <SourceErrors sources={sources} error={error} setError={setError} />
       <ErrorNote message={addError} onDismiss={() => setAddError("")} />
       {!sources && !error && <p className="muted">Loading…</p>}
-      {sources && !cards.length && <p className="muted">No ideas, drafts or runs.</p>}
-      <div className="board-layout">
-        <div className="board">
-          <div className="board-row board-columns">
-            {COLUMNS.map((c) => (
-              <div key={c} className="board-column-title">
-                {COLUMN_TITLES[c]}
-              </div>
-            ))}
-          </div>
-          {cards.length > 0 && (
-            <BoardCells
-              cells={top}
-              selected={selected}
-              onSelect={select}
-              onAnswer={setAnswering}
-              onStep={onStep}
-              jobs={jobs ?? []}
-              {...drag}
-            />
-          )}
-        </div>
+      {sources && !cards.length && <p className="muted">Add an idea to start your first bundle.</p>}
+      {cards.length > 0 && !visible.length && (
+        <p role="status">
+          No matching bundles.{" "}
+          <button type="button" className="link" onClick={() => setQuery("")}>
+            Clear search
+          </button>
+        </p>
+      )}
+      <div className="board" ref={boardRef}>
+        {sources && (!filtering || visible.length > 0) && (
+          <BoardCells
+            cells={cells}
+            filtering={filtering}
+            selected={selected}
+            onSelect={select}
+            onAnswer={setAnswering}
+            onStep={onStep}
+            jobs={jobs ?? []}
+            {...drag}
+          />
+        )}
       </div>
       {openBundle && (
         <BundleModal
@@ -1625,6 +1701,8 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
           onStart={onStart}
           onAdded={(done) => {
             if (done) setAdding(false);
+            setQuery("");
+            boardRef.current?.scrollTo(0, 0);
             load();
           }}
           onDraftError={setAddError}
@@ -1664,6 +1742,7 @@ export function Work({ jobsVersion, jobs, onStart, onJobsChanged, openBundle, on
  */
 function BoardCells({
   cells,
+  filtering,
   selected,
   onSelect,
   onAnswer,
@@ -1677,7 +1756,7 @@ function BoardCells({
   const moving =
     dragged == null
       ? null
-      : (COLUMNS.flatMap((c) => cells[c].cards).find((card) => card.key === dragged) ?? null);
+      : (COLUMNS.flatMap((c) => cells[c]).find((card) => card.key === dragged) ?? null);
   const allowed = (c) => moving != null && dropStep(moving, c) != null;
   return (
     <div className="board-row">
@@ -1685,7 +1764,7 @@ function BoardCells({
         <section
           key={c}
           aria-label={COLUMN_TITLES[c]}
-          className={`board-cell ${over === c && allowed(c) ? "drop-target" : ""}`}
+          className={`board-cell ${c} ${over === c && allowed(c) ? "drop-target" : ""}`}
           onDragOver={(e) => {
             if (!allowed(c)) return;
             e.preventDefault();
@@ -1703,7 +1782,18 @@ function BoardCells({
             onDrop(moving.key);
           }}
         >
-          {cells[c].cards.map((card) => (
+          <h3>
+            <Icon name={c} size={18} />
+            {COLUMN_TITLES[c]}
+            <span className="count">{cells[c].length}</span>
+          </h3>
+          {!cells[c].length && (
+            <div className="empty-column">
+              <Icon name={c} size={25} />
+              {filtering ? "No matches" : EMPTY_COLUMN[c]}
+            </div>
+          )}
+          {cells[c].map((card) => (
             <BoardCard
               key={card.key}
               card={card}
@@ -1721,11 +1811,13 @@ function BoardCells({
   );
 }
 
-/**
- * A card's title: its packet's draft title, so sibling drafts of one idea
- * are told apart, else its bundle's (bundleTitle).
- */
-const cardTitle = (card) => card.part?.title || bundleTitle(card.bundle);
+const EMPTY_COLUMN = {
+  ideas: "No ideas yet",
+  drafting: "No drafts in progress",
+  toBuild: "Nothing ready to build",
+  building: "No builds in progress",
+  toMerge: "Nothing ready to merge",
+};
 
 /**
  * A card's "blocked by" line: "#n" for each open issue its packet's Blocked
@@ -1786,16 +1878,19 @@ function JobPill({ job }) {
   );
 }
 
+const cardDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
 /**
  * A card: its title (cardTitle) and #n once posted; an amber border while a
- * job waits, and a dashed border, greyed, while blocked by an open issue;
- * "Queued" and why it waits (queuedText) while its build is approved on the
+ * job waits, and a dashed border when blocked. Draft IDs distinguish similar
+ * titles. The footer shows the last update and the next action.
+ * Shows "Queued" and why it waits (queuedText) while approved on the
  * build queue. Under it, the "blocked by" line (BlockedBy): the open issues
  * and the sibling drafts not posted yet that its packet names, each draft
  * linked to its bundle. Draggable: `onDrag` gets its key when a drag starts and
  * null when it ends. A card with a running or waiting job (liveJobs) has a
- * pill for each (JobPill) beside it, not inside: the card is a button, so a
- * pill's click opens the job's view and neither selects nor drags the card.
+ * link for each (JobPill). The title opens the bundle. The PR and job links
+ * are separate so they neither select nor drag the card.
  * A card with a waiting job also has "Answer n questions" beside it, which
  * calls `onAnswer` with the job's id, opening the answer drawer rather than
  * selecting the card. A card with a next step to confirm (stepButton, from
@@ -1810,37 +1905,54 @@ function BoardCard({ card, selected, onSelect, onAnswer, onStep, jobs, onDrag })
   const step = stepButton(card, jobs);
   const live = liveJobs(card.jobs);
   const blocked = card.blockedBy.length > 0 || card.blockedByDrafts.length > 0;
+  const { part, bundle } = card;
+  const issue = part ? part.issue : bundle.idea?.kind === "issue" ? bundle.idea.number : null;
+  const identifier =
+    issue != null ? `#${issue}` : part ? shortId(bundle.id ?? part.file ?? card.key) : "";
   const classes = [
     "card",
     card.waiting && "waiting",
-    card.blockedBy.length > 0 && "blocked",
+    blocked && "blocked",
     card.queued && "queued",
     selected && "selected",
   ].filter(Boolean);
-  const button = (
-    <button
-      type="button"
-      className={classes.join(" ")}
-      aria-pressed={selected}
-      onClick={onSelect}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/plain", card.key);
-        e.dataTransfer.effectAllowed = "move";
-        onDrag(card.key);
-      }}
-      onDragEnd={() => onDrag(null)}
-    >
-      <span className="card-title">{cardTitle(card)}</span>
-      {card.part?.issue != null && <span className="muted small"> #{card.part.issue}</span>}
-      {card.queued && <span className="small queued-note">{queuedText(card.queued)}</span>}
-    </button>
-  );
-  if (!waiting && live.length === 0 && !blocked && !step) return button;
   return (
-    <div className="card-wrap">
-      {button}
+    <article className={classes.join(" ")}>
+      <button
+        type="button"
+        className="card-open"
+        aria-haspopup="dialog"
+        onClick={onSelect}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData("text/plain", card.key);
+          e.dataTransfer.effectAllowed = "move";
+          onDrag(card.key);
+        }}
+        onDragEnd={() => onDrag(null)}
+      >
+        {identifier && (
+          <span className="identifier">
+            {issue == null && (
+              <>
+                <Icon name="file" size={13} />
+                Draft{" "}
+              </>
+            )}
+            {identifier}
+          </span>
+        )}
+        <span className="card-title">{cardTitle(card)}</span>
+        {card.queued && <span className="small queued-note">{queuedText(card.queued)}</span>}
+      </button>
       <BlockedBy card={card} />
+      {part?.pr?.state === "OPEN" && (
+        <a className="card-pr" href={part.pr.url} target="_blank" rel="noreferrer">
+          <Icon name="toMerge" size={14} />
+          PR #{part.pr.number}
+          <Icon name="external" size={13} />
+        </a>
+      )}
       {live.length > 0 && (
         <div className="job-pills">
           {live.map((job) => (
@@ -1848,22 +1960,32 @@ function BoardCard({ card, selected, onSelect, onAnswer, onStep, jobs, onDrag })
           ))}
         </div>
       )}
-      {waiting && (
-        <button type="button" className="card-answer small" onClick={() => onAnswer(waiting.id)}>
-          {answerLabel(waiting)}
-        </button>
-      )}
-      {step && (
-        <button
-          type="button"
-          className="card-step small"
-          draggable={false}
-          onClick={() => onStep(card.key)}
-        >
-          {step.label}
-        </button>
-      )}
-    </div>
+      <div className="card-footer">
+        {bundle.updated != null && (
+          <span title={`Updated ${dateTime(bundle.updated)}`} className="card-time">
+            <Icon name="clock" size={13} />
+            {cardDate.format(bundle.updated)}
+          </span>
+        )}
+        {waiting && (
+          <button type="button" className="card-answer small" onClick={() => onAnswer(waiting.id)}>
+            {answerLabel(waiting)}
+          </button>
+        )}
+        {step && (
+          <button
+            type="button"
+            className="card-step small"
+            aria-haspopup="dialog"
+            aria-label={`${step.label} ${identifier} ${cardTitle(card)}`}
+            onClick={() => onStep(card.key)}
+          >
+            {step.label.replace(/…$/, "")}
+            <Icon name="arrow" size={14} />
+          </button>
+        )}
+      </div>
+    </article>
   );
 }
 
@@ -1902,13 +2024,13 @@ function estimateText(command, estimate) {
  * is, or "No earlier <command> runs to go by"), "Up to $<budget>" where the
  * step has a budget, and its options as the bundle view's forms offer them
  * (build's force only after an earlier run or when one left a worktree or
- * branch; post has none), with Start and a cancel button: "Cancel, put it
+ * branch; post has none), with a submit button and a cancel button: "Cancel, put it
  * back" when the dialog opened from a drop (`via` "drop"), "Cancel" when it
  * opened from a click (`via` "click": the card's step button or the bundle
  * view's Approve). A
- * refused build says why and offers "Build #n instead" in place of Start.
+ * refused build says why and offers "Build #n instead" in place of Build now.
  * A build with an Approve step (the plan's `queue`: a packet in Ready to Build
- * with an issue, blocked or not) has Approve beside Start ("Approve, and build once #n is
+ * with an issue, blocked or not) has Approve beside Build now ("Approve, and build once #n is
  * merged" beside "Build #n instead" when refused), which puts the build, with
  * the options the form holds, on the build queue (POST /api/queue), calls
  * `onApproved` and closes; zymase starts it once nothing blocks or conflicts
@@ -1961,7 +2083,7 @@ function StepBody({ plan, via = "drop", onStart, onApproved, onCancel, onInstead
   };
   return (
     <form method="dialog" className="inline-form" onSubmit={submit}>
-      <h3>{title}</h3>
+      <h3 id="step-title">{title}</h3>
       {refusal ? (
         <p className="error" role="alert">
           Issue #{plan.target} is {refusal.text}.
@@ -1969,13 +2091,14 @@ function StepBody({ plan, via = "drop", onStart, onApproved, onCancel, onInstead
       ) : (
         <>
           <ul className="step-does">
-            {plan.does.map((d) => (
+            {stepEffects(plan, values.post).map((d) => (
               <li key={d}>{d}</li>
             ))}
           </ul>
           <p className="muted">
             {estimateText(command, plan.estimate)}
-            {"budget" in values && ` Up to $${values.budget}.`}
+            {"budget" in values &&
+              ` Up to $${values.budget}${command === "draft" ? " per round" : " for this run"}.`}
           </p>
           <OptionFields
             fields={fields}
@@ -1985,10 +2108,22 @@ function StepBody({ plan, via = "drop", onStart, onApproved, onCancel, onInstead
           />
         </>
       )}
+      {plan.queue && (
+        <p className="muted small">
+          Approve adds this build to the queue. It starts as soon as there are no blockers or
+          conflicts while Zymase is running.
+        </p>
+      )}
       <ErrorNote message={error} onDismiss={() => setError("")} />
       <div className="buttons">
         <button type="submit" className="primary" disabled={busy}>
-          {refusal ? refusal.offer : "Start"}
+          {refusal
+            ? refusal.offer
+            : plan.queue
+              ? "Build now"
+              : command === "post"
+                ? "Post to GitHub"
+                : "Start"}
         </button>
         {plan.queue && (
           <button
@@ -2011,7 +2146,7 @@ function StepBody({ plan, via = "drop", onStart, onApproved, onCancel, onInstead
 /**
  * The confirm dialog for a card's next step (Draft, Post or Build), a modal
  * opened at once: focus moves into it, and Escape or the cancel button
- * closes it as Cancel. Start starts the job and closes it; a failed start
+ * closes it as Cancel. Submitting starts the job and closes it. A failed start
  * shows its error and keeps it open. A build blocked by an open issue is
  * refused, with "Build #n instead", which shows the build of #n: through its
  * card among `cards` when one is on the board, so it is refused in turn when
@@ -2035,7 +2170,12 @@ function StepDialog({ card, jobs, cards = [], via = "drop", onStart, onApproved,
   const plan = instead == null ? stepPlan(card, jobs) : blockerPlan(instead, cards, jobs);
   const close = () => dialog.current?.close();
   return (
-    <dialog ref={dialog} className="step-dialog" onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className="step-dialog"
+      aria-labelledby={plan ? "step-title" : undefined}
+      onClose={onClose}
+    >
       {plan ? (
         <StepBody
           key={`${plan.command}:${plan.target}`}

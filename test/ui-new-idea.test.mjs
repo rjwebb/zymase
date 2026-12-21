@@ -10,9 +10,16 @@ describe("newIdeaCopy", () => {
     const { button, note } = newIdeaCopy(true);
     expect(button).toBe("Add and draft");
     expect(note).toContain("Drafting");
+    expect(note).toContain("GitHub issue");
     expect(note).toContain("a few minutes");
     expect(draftBudget()).toBe("10");
     expect(note).toContain(`$${draftBudget()}`);
+  });
+
+  it("offers an upload retry when the idea was already saved", () => {
+    expect(newIdeaCopy(false, true).button).toBe("Retry upload");
+    expect(newIdeaCopy(true, true).button).toBe("Retry upload and draft");
+    expect(newIdeaCopy(true, true).note).toContain("GitHub issue");
   });
 
   it("only adds the idea otherwise, and says it waits in Ideas", () => {

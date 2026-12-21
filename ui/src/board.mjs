@@ -407,11 +407,12 @@ export function stepEstimate(command, jobs) {
   };
 }
 
-/** What a build does. */
-const BUILD_DOES = [
-  "works in a separate worktree",
-  "runs the checks",
-  "opens a PR, ready for review when PR_READY and a draft otherwise (or comments on the issue when post is off)",
+/** The local steps always run, regardless of posting. */
+const BUILD_LOCAL = ["works in a separate worktree", "runs the checks"];
+const DRAFT_LOCAL = [
+  "reads the idea and the repository",
+  "writes a task packet to .factory/packets/ (or several, each a bundle of its own)",
+  "may ask you questions as it goes",
 ];
 
 /**
@@ -447,7 +448,7 @@ const buildPlan = (issue, part, blockedBy, jobs, approvable = false) => {
     command: "build",
     target: String(issue),
     part,
-    does: BUILD_DOES,
+    does: [...BUILD_LOCAL, "opens a PR (a draft unless PR_READY) or comments on the GitHub issue"],
     estimate: stepEstimate("build", jobs),
     refusal:
       n == null
@@ -493,9 +494,7 @@ export function stepPlan(card, jobs) {
       target,
       part: null,
       does: [
-        "reads the idea and the repository",
-        "writes a task packet to .factory/packets/ (or several, each a bundle of its own)",
-        "may ask you questions as it goes",
+        ...DRAFT_LOCAL,
         "opens a GitHub issue labelled factory from each packet, so it lands in Ready to Build",
         "Others with access to the repository will see it.",
       ],
@@ -532,11 +531,23 @@ export function stepPlan(card, jobs) {
 }
 
 /**
+ * A step plan starts with posting enabled. When the checkbox is cleared,
+ * the last effects (the GitHub writes) are replaced with the local outcome.
+ * @param {StepPlan} plan
+ * @param {boolean} post
+ */
+export function stepEffects(plan, post) {
+  if (post || plan.command === "post") return plan.does;
+  if (plan.command === "build") return [...BUILD_LOCAL, "keeps the build local"];
+  return [...DRAFT_LOCAL, "saves the drafts locally without posting to GitHub"];
+}
+
+/**
  * The button that opens a card's step dialog by a click, the keyboard path to
  * what a drop on the board does: on the card itself, beside the card's
  * button, and (when `approve`) in the bundle view beside its build step.
  * "Approve…" for a packet in Ready to Build with an issue and not queued
- * (its dialog shows Start and Approve), or "Approve, and build once #n is
+ * (its dialog shows Build now and Approve), or "Approve, and build once #n is
  * merged…" when it is blocked by open #n (its dialog shows the refusal and
  * Approve); else "Draft…", "Post…" or the part's buildLabel ("Build…", or
  * "Build again…" for a built part). Never disabled: the dialog shows any
@@ -576,5 +587,26 @@ export function blockerPlan(n, cards, jobs) {
     card?.blockedBy ?? [],
     jobs,
     card?.column === "toBuild" && card.part?.issue != null && !card.queued,
+  );
+}
+
+/** A packet's own title takes precedence when several bundles share an idea.
+ * @param {Card} card */
+export const cardTitle = (card) => card.part?.title || bundleTitle(card.bundle);
+
+/**
+ * Filter displayed cards only. Keep the full board for blocker checks, the
+ * answer drawer and open dialogs even when a search hides their cards.
+ * @param {Card} card
+ * @param {string} query
+ */
+export function matchesCard(card, query) {
+  const { bundle, part, key } = card;
+  const term = query.trim().toLowerCase();
+  const issue = bundle.idea?.kind === "issue" ? bundle.idea.number : null;
+  const numbers = [issue, part?.issue, part?.pr?.number];
+  if (/^#?\d+$/.test(term)) return numbers.includes(Number(term.replace("#", "")));
+  return [bundle.id, key, bundle.idea?.title, part?.file, cardTitle(card)].some((s) =>
+    s?.toLowerCase().includes(term),
   );
 }

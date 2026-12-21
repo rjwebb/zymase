@@ -1,17 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  postAnswers,
-  questionOptions,
-  questionsWording,
-  recentSteps,
-  stopJob,
-  withOption,
-} from "./answer.mjs";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { recentSteps, stopJob } from "./answer.mjs";
 import { eventsUrl } from "./api.mjs";
 import { bundleTitle } from "./board.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
 import { displayItems } from "./events.mjs";
-import { Confirm } from "./JobView.jsx";
+import { Confirm, Questions } from "./JobView.jsx";
 import { duration } from "./jobs.mjs";
 
 /** How many of the job's prose and tool items "What Claude has done so far" shows. */
@@ -44,86 +37,6 @@ function useItems(id) {
   return useMemo(() => displayItems(events.filter(Boolean)), [events]);
 }
 
-/**
- * A waiting job's questions: a text box each. For draft and revise, a button
- * per choice the question offers (questionOptions) puts its label at the
- * start of the box and keeps any comment after it, so the box stays free
- * text, and an empty box keeps the draft's guess (questionsWording).
- * Cmd-Enter or Ctrl-Enter sends.
- */
-function DrawerQuestions({ id, command, questions, onAnswered, setError }) {
-  const [answers, setAnswers] = useState(() => questions.map(() => ""));
-  const [busy, setBusy] = useState(false);
-  const first = useRef(null);
-  const wording = questionsWording(command);
-  useEffect(() => first.current?.focus({ preventScroll: true }), []);
-  const set = (i, value) => setAnswers(answers.map((a, j) => (j === i ? value : a)));
-  const send = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await postAnswers(id, { answers });
-      onAnswered();
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
-  };
-  const submit = (e) => {
-    e.preventDefault();
-    send();
-  };
-  // Cmd-Enter or Ctrl-Enter sends the answers from any field, as on the job screen.
-  const onKeyDown = (e) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      e.currentTarget.form?.requestSubmit();
-    }
-  };
-  return (
-    <form className="drawer-questions" onSubmit={submit}>
-      <p className="muted small drawer-note">{wording.note}</p>
-      {questions.map((q, i) => {
-        const options = wording.options ? questionOptions(q) : [];
-        return (
-          <div key={q} className="drawer-question">
-            <label htmlFor={`answer-${i}`}>
-              {i + 1}/{questions.length} {q}
-            </label>
-            {options.length > 0 && (
-              <div className="answer-options">
-                {options.map((o) => (
-                  <button
-                    key={o.label}
-                    type="button"
-                    className="answer-option"
-                    title={o.text}
-                    onClick={() => set(i, withOption(answers[i], o.label))}
-                  >
-                    {o.text === o.label ? o.label : `(${o.label}) ${o.text}`}
-                  </button>
-                ))}
-              </div>
-            )}
-            <textarea
-              id={`answer-${i}`}
-              className="drawer-answer"
-              rows={2}
-              ref={i === 0 ? first : undefined}
-              value={answers[i]}
-              onKeyDown={onKeyDown}
-              onChange={(e) => set(i, e.target.value)}
-            />
-          </div>
-        );
-      })}
-      <button type="submit" className="primary drawer-send" disabled={busy}>
-        Send answers and continue
-      </button>
-    </form>
-  );
-}
-
 /** One of the job's recent steps: its prose, or a tool call's line. */
 function Step({ item }) {
   if (item.kind === "text") return <p className="prose step-prose">{item.text}</p>;
@@ -144,16 +57,26 @@ function Step({ item }) {
  * the bundle, how long it has waited (`waitingSince`) and its cost so far. A
  * yes-or-no question has Yes and No (Confirm). "What Claude
  * has done so far", collapsed at first, lists the job's last RECENT prose and
- * tool steps. Send answers and continue (DrawerQuestions), a confirm's Yes
+ * tool steps. Send answers and continue (Questions), a confirm's Yes
  * or No, and Stop job
  * (after a second click: "Stop it", or "Stop it (the worktree stays)" for a
  * build, / "Keep it running") post, then call `onChanged` (refreshing the job
  * list, so the card's amber border goes at once) and close; Later and Escape
- * close and post nothing, and the job keeps waiting. An error shows in the
+ * ask before discarding typed answers and leave the job waiting. An error shows in the
  * drawer, which stays open.
  */
 export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }) {
   const items = useItems(id);
+  const dialog = useRef(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element.open) element.showModal();
+  }, []);
+  const [dirty, setDirty] = useState(false);
+  const close = () => {
+    if (!dirty || window.confirm("Discard your unsent answers? The job will keep waiting."))
+      onClose();
+  };
   const [error, setError] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
   const steps = recentSteps(items, RECENT);
@@ -170,18 +93,19 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
       });
   const pending = job?.state === "waiting" ? job.pending : null;
   return (
-    <aside
+    <dialog
+      ref={dialog}
       className="answer-drawer"
-      role="dialog"
       aria-label={title}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
       }}
     >
       <header>
         <div className="heading">
           <h3>{title}</h3>
-          <button type="button" className="link small" onClick={onClose}>
+          <button type="button" className="link small" onClick={close}>
             Close
           </button>
         </div>
@@ -198,13 +122,13 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
       </header>
       {!pending && <p className="muted">This job is no longer waiting for you.</p>}
       {pending?.kind === "questions" && (
-        <DrawerQuestions
+        <Questions
+          drawer
           key={pending.questions.join("\n")}
           id={id}
-          command={job.command}
           questions={pending.questions}
           onAnswered={done}
-          setError={setError}
+          onDirty={setDirty}
         />
       )}
       {pending?.kind === "confirm" && (
@@ -226,7 +150,7 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
         )}
       </details>
       <div className="buttons">
-        <button type="button" onClick={onClose}>
+        <button type="button" onClick={close}>
           Later
         </button>
         {job &&
@@ -246,6 +170,6 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
             </button>
           ))}
       </div>
-    </aside>
+    </dialog>
   );
 }

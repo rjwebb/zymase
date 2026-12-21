@@ -11,10 +11,12 @@ import {
   dropStep,
   jobPillText,
   liveJobs,
+  matchesCard,
   namesBundle,
   nextAction,
   postPart,
   stepButton,
+  stepEffects,
   stepEstimate,
   stepPlan,
   waitingCount,
@@ -95,6 +97,40 @@ const all = (sources) =>
 
 /** The keys of a cell's cards. @param {{ cards: { key: string }[] }} cell */
 const keys = (cell) => cell.cards.map((c) => c.key);
+
+describe("board search", () => {
+  it("finds ideas by title and distinguishes same-title drafts by file or ID", () => {
+    const list = all({
+      ideas: { local: [local("one.md", "Make navigation clearer")], issues: [] },
+      packets: [
+        packet({
+          file: "alpha.md",
+          title: "A shared title",
+          bundle: "abc12345-1111-2222-3333-444444444444",
+        }),
+        packet({ file: "beta.md", title: "A shared title" }),
+      ],
+    });
+    const { top } = board(list, [], []);
+    expect(matchesCard(top.ideas.cards[0], " NAVIGation ")).toBe(true);
+    const drafts = top.toBuild.cards;
+    expect(drafts.filter((card) => matchesCard(card, "shared title"))).toHaveLength(2);
+    expect(
+      drafts.filter((card) => matchesCard(card, "abc12345")).map((card) => card.part?.file),
+    ).toEqual(["alpha.md"]);
+    expect(
+      drafts.filter((card) => matchesCard(card, "beta.md")).map((card) => card.part?.file),
+    ).toEqual(["beta.md"]);
+  });
+
+  it("matches exact issue and pull request numbers with or without a hash", () => {
+    const list = all({ packets: siblings(), runs: [run(11, 100)], prs: [pr(11, "OPEN")] });
+    const [card] = board(list, [], []).top.toMerge.cards;
+    for (const term of ["11", "#11", "1011", " #1011 "]) expect(matchesCard(card, term)).toBe(true);
+    expect(matchesCard(card, "#1")).toBe(false);
+    expect(matchesCard(card, "#12")).toBe(false);
+  });
+});
 
 describe("board", () => {
   it("returns only the top cells, with no rows", () => {
@@ -607,6 +643,25 @@ describe("stepEstimate", () => {
 });
 
 describe("stepPlan", () => {
+  it("describes only the selected GitHub writes in the confirm dialog", () => {
+    const list = all({
+      ideas: { local: [local("one.md", "An idea")], issues: [] },
+      packets: [packet({ file: "two.md", issue: 7 }), packet({ file: "three.md" })],
+    });
+    const { top } = board(list, [], []);
+    for (const card of [...top.ideas.cards, ...top.toBuild.cards]) {
+      const plan = stepPlan(card, []);
+      if (!plan) throw new Error("Expected a step");
+      expect(stepEffects(plan, true)).toEqual(plan.does);
+      const summary = stepEffects(plan, false).join(" ");
+      if (plan.command === "post") expect(summary).toContain("Open a new GitHub issue");
+      else {
+        expect(summary).toContain("local");
+        expect(summary).not.toMatch(/opens a|comments on|will see/);
+      }
+    }
+  });
+
   it("drafts an idea from its source", () => {
     const list = all({ ideas: { local: [local("an-idea.md", "An idea")], issues: [] } });
     const plan = stepPlan(board(list, [], []).top.ideas.cards[0], []);
