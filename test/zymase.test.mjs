@@ -509,6 +509,7 @@ describe("zymase init", () => {
       checks: [],
       skipCommands: [],
       operatorSteps: null,
+      screenshots: null,
       rules: null,
     });
     expect(r.stdout).toBe(

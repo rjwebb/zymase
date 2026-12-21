@@ -491,7 +491,7 @@ program
   .addArgument(new Argument("<issue>", "the issue number").argParser(parseIssueNumber))
   .option(
     "--post",
-    "push and open the PR (ready for review when PR_READY, a draft when ESCALATE), or comment on the issue, after the run",
+    "push and open the PR (ready for review when PR_READY, a draft when ESCALATE) with the run's screenshots attached, or comment on the issue, after the run",
   )
   .option(
     "--force",
@@ -524,6 +524,12 @@ remote branches, the line does what --post does with --force, in the same order,
 joined by &&: gh pr close for each earlier PR, git push --force-with-lease, gh pr
 create, and git push origin --delete for each earlier remote branch with another
 name. How a run goes, step by step, is in the comments on build() in lib/build.mjs.
+
+When the station config's screenshots paths match the branch's changed files, the
+station runs its screenshots command as a check, lists the screenshots in the PR
+description, and with --post attaches them to the PR (gh pr create --attach).
+The printed publish line does not attach them; the run prints their directory
+after it.
 
 --budget caps the run's spend across the session and its repair rounds: each turn
 gets what is left, and no repair round starts once it is spent. --effort is one of
