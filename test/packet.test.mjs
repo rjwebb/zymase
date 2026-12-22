@@ -32,6 +32,7 @@ import {
   draftRefs,
   ideaStage,
   imagesDirFor,
+  lastRunner,
   lastSessionId,
   lint,
   listIdeas,
@@ -559,6 +560,26 @@ describe("session id from a draft's log", () => {
   });
 });
 
+describe("the runner of a draft's last session", () => {
+  const claude = JSON.stringify({ type: "result", subtype: "success", session_id: "a" });
+  const codex = JSON.stringify({ type: "result", runner: "codex", session_id: "t1" });
+
+  it("is the last result event's runner, and claude when it names none", () => {
+    expect(lastRunner(`${claude}\n${codex}\n`)).toBe("codex");
+    expect(lastRunner(`${codex}\n${claude}\n{"type":"res`)).toBe("claude");
+  });
+
+  it("skips a result event with no session ID", () => {
+    const noId = JSON.stringify({ type: "result", runner: "codex" });
+    expect(lastRunner(`${claude}\n${noId}`)).toBe("claude");
+  });
+
+  it("is null when the log has no session", () => {
+    expect(lastRunner("")).toBeNull();
+    expect(lastRunner(sessionLogStamp("0b9f3c2e-5a1d-4e8f-9c7b-2d4a6e8f0a1b"))).toBeNull();
+  });
+});
+
 describe("a session's total from a draft's log", () => {
   it("takes the latest total_cost_usd of the session's result events", () => {
     const log = [
@@ -694,6 +715,7 @@ describe("packet's arguments", () => {
       "draft",
       [
         "--no-ask",
+        "--runner",
         "--budget",
         "--effort",
         "--post",
@@ -702,7 +724,7 @@ describe("packet's arguments", () => {
         "origin/main",
       ],
     ],
-    ["revise", ["--no-ask", "--budget", "--post", "images", "packageManager"]],
+    ["revise", ["--no-ask", "--runner", "--budget", "--post", "images", "packageManager"]],
     ["check", ["Exit status", "ISSUE_TEMPLATE"]],
     ["post", ["--yes", "Drafted with zymase", "Exit status"]],
     ["build", ["--model", "--effort", "--force-with-lease", "lib/build.mjs"]],
