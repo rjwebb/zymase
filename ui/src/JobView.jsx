@@ -4,7 +4,7 @@ import { eventsUrl } from "./api.mjs";
 import { bundleTitle, namesPart } from "./board.mjs";
 import { setDirty } from "./dirty.mjs";
 import { ErrorNote } from "./ErrorNote.jsx";
-import { displayItems, isAtBottom, jumpLabel, steps } from "./events.mjs";
+import { displayItems, isAtBottom, jumpLabel, latestDraft, steps } from "./events.mjs";
 import {
   duration,
   failed,
@@ -15,6 +15,7 @@ import {
   partName,
   startedLabel,
 } from "./jobs.mjs";
+import { Markdown } from "./Markdown.jsx";
 import { routeHash } from "./route.mjs";
 import { useSources } from "./Work.jsx";
 import { bundles, findBundle } from "./work.mjs";
@@ -184,6 +185,12 @@ function JobActions({ job, onChanged, onStart }) {
  * new output; scrolled up, it holds still and "Jump to latest" counts the
  * items since then (jumpLabel(), which also says when a question is waiting)
  * and takes you back down, following again.
+ *
+ * A draft or revise job gets a third view, Draft, once its session has begun
+ * to write its answer: the newest draft so far (latestDraft()) as Markdown,
+ * each packet's after the other, with a note while the job runs that it is
+ * still being written. It is chosen from the toggle and never opened by
+ * itself, and it stays where the reader scrolled it as the draft fills in.
  */
 export function JobView({ id, job, loaded, onChanged, onStart }) {
   const [events, setEvents] = useState([]);
@@ -223,8 +230,16 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
   const startedAt = job?.startedAt ?? events.find(Boolean)?.at ?? 0;
   const items = useMemo(() => {
     const known = events.filter(Boolean);
-    return view === "steps" ? steps(known, { startedAt }) : displayItems(known);
+    return view === "raw" ? displayItems(known) : steps(known, { startedAt });
   }, [events, view, startedAt]);
+  const drafting = job?.command === "draft" || job?.command === "revise";
+  // Keyed by the packet's place in the answer, which it keeps; its title changes as it is written.
+  const drafts = useMemo(() => {
+    const latest = drafting ? latestDraft(events) : null;
+    return latest?.map(({ text }, i) => ({ text, key: `draft-${i + 1}` }));
+  }, [drafting, events]);
+  // The Draft view, unless its job has left the list, which leaves Steps.
+  const showDraft = view === "draft" && Boolean(drafts);
   const live = job?.state === "running";
   const show = (next) => {
     setView(next);
@@ -279,8 +294,8 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
         <div className="view-toggle">
           <button
             type="button"
-            className={view === "steps" ? "active" : ""}
-            aria-pressed={view === "steps"}
+            className={view !== "raw" && !showDraft ? "active" : ""}
+            aria-pressed={view !== "raw" && !showDraft}
             onClick={() => show("steps")}
           >
             Steps
@@ -293,12 +308,41 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
           >
             Raw log
           </button>
+          {drafts && (
+            <button
+              type="button"
+              className={showDraft ? "active" : ""}
+              aria-pressed={showDraft}
+              onClick={() => show("draft")}
+            >
+              Draft
+            </button>
+          )}
         </div>
       </header>
       <div className="log">
-        <div className={`items ${view}`} ref={paneRef} onScroll={onScroll}>
+        {showDraft && (
+          <div className="items">
+            {live && (
+              <p className="muted">
+                Being written: this is the session's answer so far; the draft file is written when
+                it is done.
+              </p>
+            )}
+            {drafts.map(({ text, key }) => (
+              <Markdown key={key} text={text} className="draft-part" />
+            ))}
+          </div>
+        )}
+        {/* Hidden, not removed, under the Draft view, so unsent answers stay. */}
+        <div
+          className={`items ${view === "raw" ? "raw" : "steps"}`}
+          hidden={showDraft}
+          ref={paneRef}
+          onScroll={onScroll}
+        >
           {keyed.map(({ item, key }, i) =>
-            view === "steps" && item.kind !== "questions" && item.kind !== "confirm" ? (
+            view !== "raw" && item.kind !== "questions" && item.kind !== "confirm" ? (
               <Step key={key} step={item} live={live && i === keyed.length - 1} />
             ) : (
               <Item key={key} item={item} id={id} onAnswered={onChanged} />
@@ -310,7 +354,7 @@ export function JobView({ id, job, loaded, onChanged, onStart }) {
             </p>
           )}
         </div>
-        {!atBottom && (
+        {!atBottom && !showDraft && (
           <button type="button" className={`jump ${waiting ? "waiting" : ""}`} onClick={jump}>
             {jumpLabel(items.length - seen, waiting)}
           </button>

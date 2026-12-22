@@ -326,6 +326,25 @@ describe("createJobs stop and clear", () => {
     expect(job.events[0]).toEqual({ type: "out", text: "one" });
   });
 
+  it("records the draft so far as a draft event, and leaves it out of the job list", async () => {
+    const drafts = [{ title: "One", text: "# One\n" }];
+    const jobs = createJobs({
+      runner: async (_job, io) => {
+        io.onDraft?.(drafts);
+        return 0;
+      },
+    });
+    const started = jobs.start(specOf({ command: "draft", target: "12" }));
+    if (!("job" in started)) throw new Error("clash");
+    const { job } = started;
+    await vi.waitFor(() => expect(job.state).toBe("done"));
+    expect(job.events).toEqual([
+      { type: "draft", drafts },
+      { type: "exit", code: 0 },
+    ]);
+    expect(JSON.stringify(jobView(job))).not.toContain("# One");
+  });
+
   it("says since when a job has waited for answers, until they come", async () => {
     const jobs = createJobs({
       runner: async (_job, io) => {

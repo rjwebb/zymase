@@ -26,6 +26,10 @@
  * prose, printed lines, turn costs and the exit, each with its time since the
  * job started, from the `at` each streamed event carries.
  *
+ * A `draft` event (the draft so far, while a draft or revise session writes
+ * its answer) is in neither list: latestDraft() gives the newest one's
+ * drafts, which the job view's Draft view shows.
+ *
  * The job view's log scrolls like a terminal: isAtBottom() says whether its
  * pane is scrolled to (near) the end, so it follows new output, and
  * jumpLabel() is the text of the button that takes you back there, counting
@@ -285,6 +289,16 @@ export function steps(events, { startedAt }) {
   }
   if (open) return [...out.filter((s) => s !== open), open];
   return out;
+}
+
+/**
+ * The draft so far: the drafts of the last `draft` event, one for each packet
+ * begun, or null when there is none yet.
+ * @param {any[]} events
+ * @returns {{ title: string, text: string }[] | null}
+ */
+export function latestDraft(events) {
+  return events.findLast((e) => e?.type === "draft")?.drafts ?? null;
 }
 
 /**

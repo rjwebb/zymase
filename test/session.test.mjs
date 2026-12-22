@@ -62,6 +62,75 @@ describe("sessionEnv", () => {
   });
 });
 
+describe("runSession with onPartial", () => {
+  const savedPath = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = savedPath;
+  });
+  const partial = {
+    type: "stream_event",
+    event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hi" } },
+    parent_tool_use_id: null,
+  };
+  const assistant = {
+    type: "assistant",
+    message: { content: [{ type: "tool_use", name: "Read", input: { file_path: "a.md" } }] },
+  };
+  const result = { type: "result", subtype: "success", total_cost_usd: 0.25 };
+
+  /**
+   * Runs a turn of a fake `claude` that prints a stream event, an assistant event and a result.
+   * @param {{ onPartial?: (event: any) => void }} [extra]
+   */
+  async function turn(extra = {}) {
+    const dir = mkdtempSync(path.join(tmpdir(), "zymase-session-"));
+    const output = path.join(dir, "output.jsonl");
+    writeFileSync(
+      output,
+      [partial, assistant, result].map((e) => `${JSON.stringify(e)}\n`).join(""),
+    );
+    writeFileSync(path.join(dir, "claude"), `#!/bin/sh\ncat "${output}"\n`);
+    chmodSync(path.join(dir, "claude"), 0o755);
+    process.env.PATH = `${dir}:${savedPath}`;
+    const log = path.join(dir, "session.jsonl");
+    /** @type {any[]} */
+    const events = [];
+    /** @type {string[]} */
+    const err = [];
+    const got = await runSession({
+      args: [],
+      prompt: "hi",
+      cwd: dir,
+      log,
+      onEvent: (e) => events.push(e),
+      err: (t) => err.push(t),
+      ...extra,
+    });
+    const logged = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    return { got, events, err, logged };
+  }
+
+  it("gives stream events to onPartial only, not to the log or onEvent", async () => {
+    /** @type {any[]} */
+    const partials = [];
+    const { got, events, err, logged } = await turn({ onPartial: (e) => partials.push(e) });
+    expect(partials).toEqual([partial]);
+    expect(events).toEqual([assistant, result]);
+    expect(logged).toEqual([assistant, result]);
+    expect(err).toEqual(["  Read a.md"]);
+    expect(got).toEqual(result);
+  });
+
+  it("logs and passes on every event without onPartial", async () => {
+    const { events, logged } = await turn();
+    expect(events).toEqual([partial, assistant, result]);
+    expect(logged).toEqual([partial, assistant, result]);
+  });
+});
+
 describe("runSession with a signal", () => {
   const savedPath = process.env.PATH;
   afterEach(() => {
