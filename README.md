@@ -5,7 +5,8 @@ issue, written as a task packet, through one headless Claude Code session to
 exactly one terminal state: `PR_READY`, `NO_OP`, `ESCALATE` or
 `RETRYABLE_FAILURE`. `zymase idea`, `draft`, `revise`, `check` and `post` note,
 draft, revise, check and post those packets, and `zymase ui` runs them all from
-a local web app.
+a local web app. `draft` and `revise` can run their session with OpenAI's Codex
+CLI instead (`--runner codex`).
 
 ## Installing
 
@@ -42,7 +43,7 @@ and `factory` is `zymase build`.
 ### Requirements
 
 `zymase doctor` checks each of these but Node's version, whether `claude` is
-signed in and whether pnpm itself is installed.
+signed in, whether pnpm itself is installed, and `codex`.
 
 - Node 24 or later.
 - pnpm, named by the root `package.json`'s `packageManager` field, a root
@@ -51,6 +52,8 @@ signed in and whether pnpm itself is installed.
 - The factory issue template at `.github/ISSUE_TEMPLATE/factory.yml`, which
   `zymase init` writes.
 - `claude` (Claude Code), signed in with `/login`, and `gh`, signed in.
+- Only for `zymase draft` and `revise` with `--runner codex`: `codex` 0.179.0 or
+  later (it needs permission profiles), signed in with `codex login`.
 - To run the checks sandboxed: `sandbox-exec` on macOS (built in), or
   `bubblewrap`, `socat` and `ripgrep` on Linux.
 

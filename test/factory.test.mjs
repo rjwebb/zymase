@@ -899,7 +899,13 @@ describe("session tools", () => {
       expect(readDenials(station)).toContain(`Read(~/${p}/**)`);
     }
     expect(HOME_CREDENTIALS).toEqual(
-      expect.arrayContaining([".ssh", ".config/gh", "Library/Preferences/.wrangler", ".claude"]),
+      expect.arrayContaining([
+        ".ssh",
+        ".config/gh",
+        "Library/Preferences/.wrangler",
+        ".claude",
+        ".codex",
+      ]),
     );
   });
 

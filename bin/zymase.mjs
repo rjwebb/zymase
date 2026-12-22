@@ -40,6 +40,7 @@ import { archiveCommand } from "../lib/archive.mjs";
 import { backfillCommand } from "../lib/backfill.mjs";
 import { build } from "../lib/build.mjs";
 import { isBundleId } from "../lib/bundle.mjs";
+import { MIN_CODEX_VERSION } from "../lib/codex.mjs";
 import { doctorCommand } from "../lib/doctor.mjs";
 import { initCommand } from "../lib/init.mjs";
 import { terminalIo } from "../lib/io.mjs";
@@ -150,10 +151,23 @@ when there is more than one lockfile, when there is neither, when the manager ha
 no entry in PACKAGE_MANAGERS (lib/package-manager.mjs), or when the root
 package.json is not valid JSON. It works on the checkout it runs in and reads the
 same .factory/config.json as zymase build.`;
-const modelOption = () => new Option("--model <name>", "the model to pass through to claude");
-/** The claude CLI's --effort levels; commander refuses any other with exit 2. */
-const effortOption = () =>
-  new Option("--effort <level>", "the effort level to pass through to claude").choices([
+/**
+ * What runs draft's and revise's sessions. It has no commander default, since
+ * revise's depends on the draft's log (lib/packet-command.mjs).
+ * @param {string} fallback the default, for the help
+ */
+const runnerOption = (fallback) =>
+  new Option("--runner <name>", `what runs the session (default: ${fallback})`).choices([
+    "claude",
+    "codex",
+  ]);
+const modelOption = () => new Option("--model <name>", "the model to pass through to the runner");
+/**
+ * The claude CLI's --effort levels; commander refuses any other with exit 2.
+ * @param {string} [to] what the level is passed to, for the help
+ */
+const effortOption = (to = "claude") =>
+  new Option("--effort <level>", `the effort level to pass through to ${to}`).choices([
     "low",
     "medium",
     "high",
@@ -226,7 +240,7 @@ program
     "Draft a packet: the step after an idea (zymase idea) " +
       "and before zymase post. It drafts from an issue number (123 or #123), from an idea file " +
       "(.factory/ideas/<slug>.md, written by zymase idea; the draft is filed under the same " +
-      "slug), or for a new issue from a description in quotes. One headless Claude Code session reads the code, specs and history, fills every " +
+      "slug), or for a new issue from a description in quotes. One headless Claude Code session (Codex's with --runner codex) reads the code, specs and history, fills every " +
       "section, runs the Reproduction it proposes, and lists the decisions it guessed at as " +
       "questions. The draft goes to .factory/packets/<issue or slug>.md. At a terminal, each " +
       "question is asked in turn (Enter keeps the guess) and the session revises the draft with " +
@@ -239,8 +253,9 @@ program
     "<target>",
     'an issue number (123 or #123), an idea file, or a "description" of a new issue',
   )
+  .addOption(runnerOption("claude"))
   .addOption(modelOption())
-  .addOption(effortOption())
+  .addOption(effortOption("the runner"))
   .addOption(budgetOption())
   .option("--force", "overwrite an existing draft")
   .addOption(askOption())
@@ -264,6 +279,18 @@ stay readable). It starts with the same reduced environment as zymase build's
 and, as in zymase build, runs with your Claude Code hooks (from
 ~/.claude/settings.json and the project's settings) turned off and with no
 project MCP servers.
+
+--runner codex runs the session with codex exec instead. It needs codex on PATH,
+signed in with codex login, at ${MIN_CODEX_VERSION} or later; an older one, or one whose version
+cannot be read, exits 1 with no session. Its commands run in a read-only sandbox
+with no network, under a Codex permission profile (a beta feature) that blocks
+reads of the credentials under your home directory, the checkout's .env files, the
+station config's denyRead paths and .factory/log/; a Reproduction that needs to
+write or open a port is reported as not run. Your ~/.codex/config.toml is ignored.
+Codex has no spending cap and reports no price: --budget is not applied (a line on
+stderr says so), the cost line reads "session cost: not reported by codex", and the
+bundle's draft cost adds 0. --model and --effort go to codex, which refuses a level
+its model lacks. Question rounds resume the codex session.
 
 The draft fills every section, with Why pointing at the code and the spec section;
 its Suggested fix and Scope name the e2e tests that check the behaviour the change
@@ -342,8 +369,9 @@ program
     ).argParser(parseReviseTarget),
   )
   .addArgument(new Argument("<comment>", "the comment, in quotes").argParser(parseComment))
+  .addOption(runnerOption("the runner of the draft's last session"))
   .addOption(modelOption())
-  .addOption(effortOption())
+  .addOption(effortOption("the runner"))
   .addOption(budgetOption())
   .addOption(askOption())
   .option(
@@ -360,6 +388,15 @@ draft's own log, with --fork-session, so siblings whose logs began as copies of 
 log never mix conversations. --budget, --model, --effort and --no-ask work as for
 draft, and the session has the same tools and settings as draft's (hooks and
 project MCP servers off).
+
+--runner defaults to the runner of the last session in the draft's log. The session
+is resumed only when that runner is claude and claude runs the revise. With codex
+(which cannot fork a session), or when the runner changes, revise starts a new
+session with your comment and the whole draft, and counts its cost from nothing.
+A codex session has the same limits as draft --runner codex's: it cannot read your
+credentials or the checkout's secrets, its sandbox is read-only, --budget is not
+applied and no cost is reported (see zymase draft --help).
+
 With --post, each draft revise wrote is then posted as with draft --post: one whose
 marker names an issue updates it, and the others open new issues.
 
@@ -454,9 +491,10 @@ program
 post refuses a draft with an empty required section (see zymase check --help).
 Updating an issue replaces its title and body (GitHub keeps the earlier text in the
 edit history); every issue it opens or updates is labelled factory and its body,
-ends with a "Drafted with zymase" footer saying a Claude Code session drafted it
-(added once, and only to the posted body, never to the draft file). The draft's
-marker (with its bundle ID) is not posted.
+ends with a "Drafted with zymase" footer saying a Claude Code session, or a Codex
+one (from the last session in the draft's log), drafted it (added once, and only to
+the posted body, never to the draft file). The draft's marker (with its bundle ID)
+is not posted.
 
 Placeholders: a draft names a sibling draft that is not posted yet as
 #draft-<key>, its file name in .factory/packets/ without .md. Each #draft-<key>
