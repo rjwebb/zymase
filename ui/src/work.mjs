@@ -44,10 +44,10 @@ import { reviseTarget } from "./targets.mjs";
 
 /**
  * A draft as GET /api/packets returns it, with its bundle ID (or null), its
- * file's modified time (ms), the issues its Blocked by names and the drafts
- * it names as `#draft-<key>`.
+ * file's modified time (ms), the issues its Blocked by names, the drafts
+ * it names as `#draft-<key>` and the runner of its last session (or null).
  * @typedef {import("./targets.mjs").Packet & { bundle?: string | null, images?: number, modifiedAt?: number,
- *   blockedBy?: number[] }} DraftPacket
+ *   blockedBy?: number[], runner?: "claude" | "codex" | null }} DraftPacket
  */
 
 /**
@@ -108,6 +108,8 @@ import { reviseTarget } from "./targets.mjs";
  * or not ([] with no draft or none named), `blockedByDrafts` the keys of the
  * drafts it names as `#draft-<key>` (sibling drafts not posted when it was
  * written) and `scope` the paths its Scope names (each [] with no draft).
+ * `runner` is what ran the last session on its draft, or null when there is
+ * no draft or its log has no session.
  * @typedef {{
  *   file: string | null,
  *   path: string | null,
@@ -125,6 +127,7 @@ import { reviseTarget } from "./targets.mjs";
  *   blockedBy: number[],
  *   blockedByDrafts: string[],
  *   scope: string[],
+ *   runner?: "claude" | "codex" | null,
  * }} Part
  */
 
@@ -438,6 +441,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       blockedBy: p.blockedBy ?? [],
       blockedByDrafts: p.blockedByDrafts ?? [],
       scope: p.scope ?? [],
+      runner: p.runner ?? null,
     };
     runOf.set(part, run);
     const bundle = bundleAt(id ?? key, id);
@@ -508,6 +512,7 @@ export function bundles({ ideas, packets, runs, prs = [], records = [] }) {
       blockedBy: [],
       blockedByDrafts: [],
       scope: [],
+      runner: null,
     };
     runOf.set(part, run);
     return part;

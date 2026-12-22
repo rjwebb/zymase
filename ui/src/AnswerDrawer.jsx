@@ -7,7 +7,7 @@ import { displayItems } from "./events.mjs";
 import { Confirm, Questions } from "./JobView.jsx";
 import { duration } from "./jobs.mjs";
 
-/** How many of the job's prose and tool items "What Claude has done so far" shows. */
+/** How many of the job's prose and tool items "What the session has done so far" shows. */
 const RECENT = 10;
 
 /**
@@ -55,7 +55,7 @@ function Step({ item }) {
  * its card, or a stand-in with its bundle and no part, or null), and `place`
  * is the card's cardPlace() ("draft", "posted as #12"); the header also has
  * the bundle, how long it has waited (`waitingSince`) and its cost so far. A
- * yes-or-no question has Yes and No (Confirm). "What Claude
+ * yes-or-no question has Yes and No (Confirm). "What the session
  * has done so far", collapsed at first, lists the job's last RECENT prose and
  * tool steps. Send answers and continue (Questions), a confirm's Yes
  * or No, and Stop job
@@ -141,7 +141,7 @@ export function AnswerDrawer({ job, id, title, card, place, onClose, onChanged }
       )}
       <ErrorNote message={error} onDismiss={() => setError("")} />
       <details className="recent-steps">
-        <summary>What Claude has done so far</summary>
+        <summary>What the session has done so far</summary>
         {steps.length ? (
           // Items only append, so an item's place among them keys it.
           steps.map((item) => <Step key={items.indexOf(item)} item={item} />)

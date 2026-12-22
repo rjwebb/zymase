@@ -18,7 +18,18 @@
  */
 
 /**
- * The model field's choices: the claude CLI's model aliases, and "" for the
+ * The runner field's choices: which CLI runs the session, as `--runner` and
+ * the server take it.
+ * @type {Choice[]}
+ */
+export const RUNNERS = [
+  { value: "claude", label: "Claude Code" },
+  { value: "codex", label: "Codex" },
+];
+
+/**
+ * The model field's choices for Claude Code (shownFields puts CODEX_MODELS in
+ * their place for Codex): the claude CLI's model aliases, and "" for the
  * CLI's default model (jobOpts sends no model for it). `--model` at the
  * terminal still takes a full model name, and the server accepts any.
  * @type {Choice[]}
@@ -32,9 +43,17 @@ export const MODELS = [
 ];
 
 /**
- * The effort field's choices: the claude CLI's effort levels, which `--effort`
- * and the server take and no others, and "" for claude's default effort
- * (jobOpts sends no effort for it).
+ * The model field's choices for Codex: only "", for Codex's default model
+ * (jobOpts sends no model for it). `--model` at the terminal takes any Codex
+ * model name; names can be added to this list later.
+ * @type {Choice[]}
+ */
+export const CODEX_MODELS = [{ value: "", label: "default model" }];
+
+/**
+ * The effort field's choices, the same for both runners: the claude CLI's
+ * effort levels, which `--effort` and the server take and no others, and ""
+ * for the runner's default effort (jobOpts sends no effort for it).
  * @type {Choice[]}
  */
 export const EFFORTS = [
@@ -45,6 +64,16 @@ export const EFFORTS = [
   { value: "xhigh", label: "xhigh" },
   { value: "max", label: "max" },
 ];
+
+/** @type {Field} */
+const runnerField = {
+  name: "runner",
+  label: "runner",
+  kind: "select",
+  value: "claude",
+  choices: RUNNERS,
+  more: true,
+};
 
 /** @type {Field} */
 const effortField = {
@@ -62,7 +91,10 @@ const effortField = {
  * the board starts posts its draft when it is done (`--post`), so a drafted
  * packet lands in Ready to Build and its issue shows the latest revision.
  * Draft's and revise's "ask the questions here" off sends `--no-ask`: the
- * questions are printed instead, as at the terminal.
+ * questions are printed instead, as at the terminal. The runner starts on
+ * Claude Code, but the revise form starts it on the draft's own (ReviseForm
+ * in Work.jsx). The model choices and the budget here are Claude Code's:
+ * shownFields gives the fields for the runner chosen.
  * @type {Record<Command, Field[]>}
  */
 export const FIELDS = {
@@ -75,6 +107,7 @@ export const FIELDS = {
       value: true,
     },
     { name: "force", label: "overwrite an existing draft", kind: "bool", value: false },
+    runnerField,
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "10", more: true },
@@ -87,6 +120,7 @@ export const FIELDS = {
       kind: "bool",
       value: true,
     },
+    runnerField,
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
     { name: "budget", label: "budget (USD, per round)", kind: "text", value: "10", more: true },
@@ -107,6 +141,7 @@ export const FIELDS = {
       kind: "bool",
       value: false,
     },
+    runnerField,
     { name: "model", label: "model", kind: "select", value: "", choices: MODELS, more: true },
     effortField,
     { name: "budget", label: "budget (USD, across the run)", kind: "text", value: "5", more: true },
@@ -144,12 +179,43 @@ export function workFields(command, context = {}) {
 export const initialValues = (fields) => Object.fromEntries(fields.map((f) => [f.name, f.value]));
 
 /**
- * The `opts` to send for the form's values: only the fields shown here, with
- * an empty model or effort dropped (claude's default), a switch (bool) the
- * values leave out not sent (the server's default, as the CLI's: post off for
- * draft and revise), a text or select field left out sent with its starting
- * value, and budget and repairs left as strings for the server to check;
- * Draft again adds force.
+ * `fields` as a form shows them for its values: for Codex, the model field
+ * offers CODEX_MODELS and the budget field is left out, since Codex has no
+ * spending cap; otherwise unchanged.
+ * @param {Field[]} fields
+ * @param {Record<string, string | boolean>} values
+ * @returns {Field[]}
+ */
+export function shownFields(fields, values) {
+  if (values.runner !== "codex") return fields;
+  return fields
+    .filter((f) => f.name !== "budget")
+    .map((f) => (f.name === "model" ? { ...f, choices: CODEX_MODELS } : f));
+}
+
+/**
+ * The form's values with `name` set to `value`. A change of runner resets the
+ * model to the default, so a Claude alias is never sent to Codex.
+ * @param {Record<string, string | boolean>} values
+ * @param {string} name
+ * @param {string | boolean} value
+ * @returns {Record<string, string | boolean>}
+ */
+export function withValue(values, name, value) {
+  const next = { ...values, [name]: value };
+  if (name === "runner" && value !== values.runner) next.model = "";
+  return next;
+}
+
+/**
+ * The `opts` to send for the form's values: only the fields shown here (so no
+ * budget for Codex), with an empty model or effort dropped (the runner's
+ * default), a switch (bool) the values leave out not sent (the server's
+ * default, as the CLI's: post off for draft and revise), a text or select
+ * field left out sent with its starting value, and budget and repairs left as
+ * strings for the server to check; Draft again adds force. The runner is sent
+ * only when the values hold it, and for draft and build only when it is not
+ * claude, their default; revise's default depends on the draft.
  * @param {Command} command
  * @param {Record<string, string | boolean>} values
  * @param {Context} [context]
@@ -158,7 +224,13 @@ export const initialValues = (fields) => Object.fromEntries(fields.map((f) => [f
 export function jobOpts(command, values, context = {}) {
   /** @type {Record<string, string | boolean>} */
   const opts = {};
-  for (const f of workFields(command, context)) {
+  for (const f of shownFields(workFields(command, context), values)) {
+    if (f.name === "runner") {
+      const { runner } = values;
+      if (runner !== undefined && (command === "revise" || runner !== "claude"))
+        opts.runner = runner;
+      continue;
+    }
     // A switch the values leave out is not sent, so the server's (the CLI's) default applies.
     if (f.kind === "bool" && values[f.name] === undefined) continue;
     const value = values[f.name] ?? f.value;

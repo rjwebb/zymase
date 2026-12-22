@@ -9,11 +9,11 @@ import { FIELDS, initialValues, jobOpts, workFields } from "../ui/src/options.mj
  * longer offers, as post asks nothing.
  */
 const ACCEPTED = {
-  draft: ["model", "effort", "budget", "force", "ask", "post"],
-  revise: ["model", "effort", "budget", "ask", "post"],
+  draft: ["runner", "model", "effort", "budget", "force", "ask", "post"],
+  revise: ["runner", "model", "effort", "budget", "ask", "post"],
   check: [],
   post: [],
-  build: ["post", "force", "model", "effort", "budget", "repairs"],
+  build: ["post", "force", "runner", "model", "effort", "budget", "repairs"],
 };
 
 const names = (fields) => fields.map((f) => f.name);
@@ -123,6 +123,7 @@ describe("workFields", () => {
     expect(initialValues(workFields("draft"))).toEqual({
       ask: true,
       post: true,
+      runner: "claude",
       model: "",
       effort: "",
       budget: "10",
@@ -130,6 +131,7 @@ describe("workFields", () => {
     expect(initialValues(workFields("revise"))).toEqual({
       ask: true,
       post: true,
+      runner: "claude",
       model: "",
       effort: "",
       budget: "10",
@@ -139,6 +141,7 @@ describe("workFields", () => {
     expect(initialValues(workFields("build", { run: true }))).toEqual({
       post: true,
       force: false,
+      runner: "claude",
       model: "",
       effort: "",
       budget: "5",
