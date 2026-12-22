@@ -95,7 +95,7 @@ const parseComment = (value) => {
 const program = new Command("zymase")
   .description(
     "A factory station. `zymase build` works one GitHub issue, written as a task packet " +
-      "(.github/ISSUE_TEMPLATE/factory.yml), in one headless Claude Code session, and " +
+      "(.github/ISSUE_TEMPLATE/factory.yml), in one headless Claude Code (or Codex) session, and " +
       "`zymase idea`, `draft`, `revise`, `check` and `post` help write those packets. Ideas go " +
       "to .factory/ideas/ and drafts to .factory/packets/; nothing is posted to GitHub until `post` (or draft or revise with --post). An issue that holds several " +
       "separate ideas is drafted as several separate packets, each its own draft and bundle (<key>.md, " +
@@ -152,8 +152,9 @@ no entry in PACKAGE_MANAGERS (lib/package-manager.mjs), or when the root
 package.json is not valid JSON. It works on the checkout it runs in and reads the
 same .factory/config.json as zymase build.`;
 /**
- * What runs draft's and revise's sessions. It has no commander default, since
- * revise's depends on the draft's log (lib/packet-command.mjs).
+ * What runs draft's, revise's and build's sessions, and what doctor looks for.
+ * It has no commander default, since revise's depends on the draft's log
+ * (lib/packet-command.mjs); the others' code applies claude.
  * @param {string} fallback the default, for the help
  */
 const runnerOption = (fallback) =>
@@ -164,10 +165,9 @@ const runnerOption = (fallback) =>
 const modelOption = () => new Option("--model <name>", "the model to pass through to the runner");
 /**
  * The claude CLI's --effort levels; commander refuses any other with exit 2.
- * @param {string} [to] what the level is passed to, for the help
  */
-const effortOption = (to = "claude") =>
-  new Option("--effort <level>", `the effort level to pass through to ${to}`).choices([
+const effortOption = () =>
+  new Option("--effort <level>", "the effort level to pass through to the runner").choices([
     "low",
     "medium",
     "high",
@@ -255,7 +255,7 @@ program
   )
   .addOption(runnerOption("claude"))
   .addOption(modelOption())
-  .addOption(effortOption("the runner"))
+  .addOption(effortOption())
   .addOption(budgetOption())
   .option("--force", "overwrite an existing draft")
   .addOption(askOption())
@@ -371,7 +371,7 @@ program
   .addArgument(new Argument("<comment>", "the comment, in quotes").argParser(parseComment))
   .addOption(runnerOption("the runner of the draft's last session"))
   .addOption(modelOption())
-  .addOption(effortOption("the runner"))
+  .addOption(effortOption())
   .addOption(budgetOption())
   .addOption(askOption())
   .option(
@@ -519,7 +519,7 @@ program
   .summary("work one GitHub issue's task packet to a terminal state")
   .description(
     "The factory station: one GitHub issue in, one terminal state out. Reads the issue's task " +
-      "packet, runs one headless Claude Code session in a worktree " +
+      "packet, runs one headless Claude Code session (Codex's with --runner codex) in a worktree " +
       "(.claude/worktrees/factory-<issue>-<id8>), runs lint, typecheck, test and the packet's " +
       "Reproduction and Validation commands itself in a sandbox, checks the changed files " +
       "against the packet's Scope, and decides " +
@@ -535,7 +535,8 @@ program
     "--force",
     "remove this issue's earlier worktree and branch, and with --post close its earlier PR, before running",
   )
-  .option("--model <m>", "the model to pass through to claude")
+  .addOption(runnerOption("claude"))
+  .addOption(modelOption())
   .addOption(effortOption())
   .addOption(
     new Option("--budget <usd>", "the run's spending cap in USD, across every session turn")
@@ -572,11 +573,26 @@ after it.
 --budget caps the run's spend across the session and its repair rounds: each turn
 gets what is left, and no repair round starts once it is spent. --effort is one of
 low, medium, high, xhigh or max; anything else is refused (exit 2), and without it
-claude's own default applies.
+the runner's own default applies.
+
+--runner codex works the issue with codex exec instead of claude, which is then not
+needed. It needs codex on PATH, signed in with codex login, at ${MIN_CODEX_VERSION} or later; with
+an older one the run exits 1 when the session would start. zymase doctor --runner
+codex checks for it. The station's own checks, Scope check, terminal states and PR
+are the same. The session's commands write only the worktree and the temporary
+directory, have no network at all, and run under a Codex permission profile (a beta
+feature) that blocks reads of the credentials under your home directory, .env files,
+the station config's denyRead paths and .factory/log/. So the session cannot commit,
+and the station commits what it leaves in the worktree, with the session's message,
+when it claims PR_READY or ESCALATE; and it cannot add a dependency, so a packet that
+needs one ends ESCALATE. Codex has no spending cap and reports no price: --budget is
+not applied (a line on stderr says so), and --repairs and a limit of two hours per
+turn bound the run. --model and --effort go to codex, which refuses a level its model
+lacks.
 
 The worktree stays for inspection: git worktree remove
 .claude/worktrees/factory-<n>-<id8> when done, or rerun the issue with --force
-after revising its packet. Uses your Claude Code and gh logins.
+after revising its packet. Uses your Claude Code (or Codex) and gh logins.
 
 A run whose packet's Blocked by names an open issue ends NO_OP before any
 worktree, so an issue builds from main only once every issue it is blocked by
@@ -593,7 +609,8 @@ Examples:
   zymase build 123                  run, and report locally only
   zymase build 123 --post           run, then push and open the PR (a draft unless PR_READY) or comment
   zymase build 123 --force --post   rerun over the earlier run's worktree, branch and PR
-  zymase build 123 --budget 10      raise the run's spending cap to $10`,
+  zymase build 123 --budget 10      raise the run's spending cap to $10
+  zymase build 123 --runner codex   work the issue with Codex`,
   )
   // build ends the process as it always has, which also stops the sandbox it started.
   .action(async (issue, opts) => process.exit(await build(issue, opts)));
@@ -789,11 +806,12 @@ program
     "Check, before a zymase build run finds out partway through, that the checkout this " +
       "runs in has root lint, typecheck and test scripts, a package manager the station " +
       "supports, a valid .factory/config.json (or none), and the factory issue template with " +
-      "the packet's sections; that gh is signed in and names the repository; that claude is " +
-      "on PATH; and that srt can start the sandbox the checks run in. Prints one line per " +
+      "the packet's sections; that gh is signed in and names the repository; that claude (codex " +
+      "with --runner codex) is on PATH; and that srt can start the sandbox the checks run in. Prints one line per " +
       "check, ✓ <name> or ✗ <name>: <detail> followed by what to do, and exits 1 when any " +
       "check fails (or outside a git checkout), 0 otherwise.",
   )
+  .addOption(runnerOption("claude"))
   .addHelpText(
     "after",
     `
@@ -805,7 +823,10 @@ Checks, in order:
   issue template         .github/ISSUE_TEMPLATE/factory.yml exists, with the packet's
                          sections in order and their required flags
   gh                     gh auth status passes and gh repo view names the repository
-  claude                 claude is on PATH (looked up, not run)
+  claude                 claude is on PATH (looked up, not run); with --runner codex
+                         this check is codex, for builds with zymase build --runner
+                         codex, and claude is not looked for. The version codex
+                         needs, ${MIN_CODEX_VERSION} or later, is checked when a session starts
   sandbox                srt can start the sandbox the station's checks run in
 
 Output, on stdout, one line per check:
@@ -813,9 +834,9 @@ Output, on stdout, one line per check:
   ✗ <name>: <what is wrong>
     <what to do>`,
   )
-  .action(async () => {
+  .action(async (opts) => {
     // The sandbox check leaves srt's handles behind, so end the process here.
-    process.exit(await doctorCommand());
+    process.exit(await doctorCommand({}, opts.runner));
   });
 program
   .command("ui")

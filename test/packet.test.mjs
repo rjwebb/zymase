@@ -727,7 +727,7 @@ describe("packet's arguments", () => {
     ["revise", ["--no-ask", "--runner", "--budget", "--post", "images", "packageManager"]],
     ["check", ["Exit status", "ISSUE_TEMPLATE"]],
     ["post", ["--yes", "Drafted with zymase", "Exit status"]],
-    ["build", ["--model", "--effort", "--force-with-lease", "lib/build.mjs"]],
+    ["build", ["--runner", "--model", "--effort", "--force-with-lease", "lib/build.mjs"]],
     ["archive", ["closed #<n> (not planned)", "Exit status"]],
     ["unarchive", ["unarchived bundle <id>"]],
     ["backfill", ["--dry-run", "nothing written"]],
