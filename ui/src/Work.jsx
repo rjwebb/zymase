@@ -51,7 +51,7 @@ import { ErrorNote } from "./ErrorNote.jsx";
 import { Icon } from "./Icon.jsx";
 import { Markdown } from "./Markdown.jsx";
 import { NEW_IDEA_HINT, NEW_IDEA_PROMPT, newIdeaCopy, newIdeaKey } from "./new-idea.mjs";
-import { initialValues, jobOpts, workFields } from "./options.mjs";
+import { initialValues, jobOpts, shownFields, withValue, workFields } from "./options.mjs";
 import { routeHash } from "./route.mjs";
 import { reviseTarget } from "./targets.mjs";
 import { createdUpdated, dateTime } from "./time.mjs";
@@ -312,13 +312,16 @@ function IdeaCell({ idea, href }) {
 
 /**
  * A form's option fields (ui/src/options.mjs), the options `zymase
- * <subcommand>` takes with the CLI's defaults: ticks first, then model and
- * effort (dropdowns of the claude CLI's aliases and effort levels), budget and
- * repairs under an "Options" that opens. `extra` adds to a tick's label;
+ * <subcommand>` takes with the CLI's defaults: ticks first, then runner
+ * (Claude Code or Codex), model and effort (dropdowns), budget and repairs
+ * under an "Options" that opens. The runner chosen sets the models offered and
+ * whether there is a budget (shownFields), and changing it resets the model
+ * (withValue). `extra` adds to a tick's label;
  * a tick named in `locked` shows that value, ticked or not, and is disabled.
  */
 function OptionFields({ fields, values, setValues, extra = {}, locked = {} }) {
-  const set = (name, value) => setValues({ ...values, [name]: value });
+  const shown = shownFields(fields, values);
+  const set = (name, value) => setValues(withValue(values, name, value));
   const input = (f) =>
     f.kind === "bool" ? (
       <label key={f.name} className="check">
@@ -350,10 +353,10 @@ function OptionFields({ fields, values, setValues, extra = {}, locked = {} }) {
         <input value={String(values[f.name])} onChange={(e) => set(f.name, e.target.value)} />
       </label>
     );
-  const more = fields.filter((f) => f.more);
+  const more = shown.filter((f) => f.more);
   return (
     <>
-      {fields.filter((f) => !f.more).map(input)}
+      {shown.filter((f) => !f.more).map(input)}
       {more.length > 0 && (
         <details className="options">
           <summary>Options</summary>
@@ -365,7 +368,7 @@ function OptionFields({ fields, values, setValues, extra = {}, locked = {} }) {
 }
 
 /**
- * Draft's options (ask, model, effort, budget), under the bundle. Draft again
+ * Draft's options (ask, post, runner, model, effort, budget), under the bundle. Draft again
  * (`again`) sends force, so it says first what it overwrites (the drafts in
  * .factory/packets/ drafted from the idea, `<key>.md` and any drafted with
  * it), and that unsaved edits here are lost. While the idea has unsaved edits
@@ -403,14 +406,19 @@ function DraftForm({ bundleKey, again, dirty, ideaDirty, onStart, onCancel }) {
 }
 
 /**
- * Revise's comment box and its options (ask, model, effort, budget), under
- * the packet it revises; it starts a `revise` job on the draft's key, its
- * file name without `.md` (reviseTarget).
+ * Revise's comment box and its options (ask, post, runner, model, effort,
+ * budget), under the packet it revises; it starts a `revise` job on the
+ * draft's key, its file name without `.md` (reviseTarget). The runner starts
+ * on `runner`, the one that last worked on the draft, or Claude Code when it
+ * is null.
  */
-function ReviseForm({ dirty, onStart, onCancel }) {
+function ReviseForm({ runner, dirty, onStart, onCancel }) {
   const fields = workFields("revise");
   const [comment, setComment] = useState("");
-  const [values, setValues] = useState(() => initialValues(fields));
+  const [values, setValues] = useState(() => ({
+    ...initialValues(fields),
+    runner: runner ?? "claude",
+  }));
   const field = useRef(null);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
   return (
@@ -472,7 +480,7 @@ function PostConfirm({ part, dirty, onPost, onCancel }) {
 
 /**
  * Build's options, under the part: post (ticked: push and open the PR, a
- * draft unless the run is PR_READY), force (after an earlier run), and model, effort, budget and repairs
+ * draft unless the run is PR_READY), force (after an earlier run), and runner, model, effort, budget and repairs
  * under "Options"; the button says "Build and open a PR" or "Build locally".
  * An earlier run is the part's `run`, or a worktree or branch the server says
  * a run of `issue` left: a run that stopped before writing its result.json
@@ -1185,6 +1193,7 @@ function PartButtons({
       </div>
       {action === "revise" && (
         <ReviseForm
+          runner={part.runner}
           dirty={dirty}
           onStart={({ comment, opts }) =>
             saveThenStart({ command: "revise", target, comment, opts }).then(
@@ -2008,7 +2017,7 @@ function estimateText(command, estimate) {
  * do, its estimate (stepEstimate: the median time and cost of the last
  * ESTIMATE_RUNS jobs of the command that ended well, with how many runs that
  * is, or "No earlier <command> runs to go by"), "Up to $<budget>" where the
- * step has a budget, and its options as the bundle view's forms offer them
+ * step has a budget (for Codex, that it has no spending cap), and its options as the bundle view's forms offer them
  * (build's force only after an earlier run or when one left a worktree or
  * branch; post has none), with a submit button and a cancel button: "Cancel, put it
  * back" when the dialog opened from a drop (`via` "drop"), "Cancel" when it
@@ -2083,8 +2092,10 @@ function StepBody({ plan, via = "drop", onStart, onApproved, onCancel, onInstead
           </ul>
           <p className="muted">
             {estimateText(command, plan.estimate)}
-            {"budget" in values &&
-              ` Up to $${values.budget}${command === "draft" ? " per round" : " for this run"}.`}
+            {values.runner === "codex"
+              ? " Codex has no spending cap."
+              : "budget" in values &&
+                ` Up to $${values.budget}${command === "draft" ? " per round" : " for this run"}.`}
           </p>
           <OptionFields
             fields={fields}

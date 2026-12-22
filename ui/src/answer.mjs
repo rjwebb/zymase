@@ -150,7 +150,7 @@ export function firstWaiting(jobs) {
 
 /**
  * The last `n` prose and tool items of a job's display items (displayItems()
- * in events.mjs): what Claude has done so far.
+ * in events.mjs): what the session has done so far.
  * @template {{ kind: string }} I
  * @param {I[]} items
  * @param {number} [n]
