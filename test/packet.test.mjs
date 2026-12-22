@@ -39,6 +39,8 @@ import {
   localImagesAllowed,
   packetSessionSettings,
   packetSessionTools,
+  partialAnswer,
+  partialDraftText,
   readDraft,
   removeLocalImage,
   renderDraft,
@@ -68,6 +70,69 @@ const good = {
   "No-op rules": "Stop if the page already shows a sentence on main.",
   "Found by": "A user report, commit 2f905ae.",
 };
+
+describe("partialAnswer", () => {
+  it("is null until the packets begin", () => {
+    for (const json of ["", "{", '{"pack', '{"packets"', '{"packets":', '{"questions":["a"]', "no"])
+      expect(partialAnswer(json), json).toBeNull();
+    expect(partialAnswer('{"packets":[')).toEqual({ packets: [] });
+  });
+
+  it("closes a string cut in the middle, dropping a cut escape", () => {
+    const one = (/** @type {string} */ rest) => partialAnswer(`{"packets":[{"title":"${rest}`);
+    expect(one("Dead ma")).toEqual({ packets: [{ title: "Dead ma" }] });
+    expect(one("A \\")).toEqual({ packets: [{ title: "A " }] });
+    expect(one("A \\u00e")).toEqual({ packets: [{ title: "A " }] });
+    expect(one('A \\"b\\" {[')).toEqual({ packets: [{ title: 'A "b" {[' }] });
+  });
+
+  it("drops a dangling key, colon, comma or half-written literal", () => {
+    const want = { packets: [{ title: "One" }] };
+    for (const rest of ["", ",", ',"sec', ',"sections"', ',"sections":', ',"x":tru', ',"x":1'])
+      expect(partialAnswer(`{"packets":[{"title":"One"${rest}`), rest).toEqual(want);
+  });
+
+  it("reads the sections so far, and each packet begun", () => {
+    const start = '{"packets":[{"title":"One","sections":{"What happens":"It\\nbreaks"';
+    const packet = { title: "One", sections: { "What happens": "It\nbreaks" } };
+    expect(partialAnswer(start)).toEqual({ packets: [packet] });
+    expect(partialAnswer(`${start},"Wh`)).toEqual({ packets: [packet] });
+    expect(partialAnswer(`${start},"Why":"Bec`)).toEqual({
+      packets: [{ ...packet, sections: { ...packet.sections, Why: "Bec" } }],
+    });
+    expect(partialAnswer(`${start}},"reproduced":"fails"},{"title":"Tw`)).toEqual({
+      packets: [packet, { title: "Tw" }],
+    });
+  });
+
+  it("parses every prefix of an answer once its packets begin, ending with the whole", () => {
+    const title = 'A "q" \\ \u0001 é\n';
+    const answer = {
+      packets: [{ title, sections: good, reproduced: "fails", n: [1, true, null] }],
+      questions: ["Why?"],
+    };
+    const json = JSON.stringify(answer, null, 1);
+    for (let end = json.indexOf("[") + 1; end <= json.length; end++)
+      expect(partialAnswer(json.slice(0, end)), json.slice(0, end)).not.toBeNull();
+    expect(partialAnswer(json)).toEqual({ packets: [{ title, sections: good }] });
+  });
+});
+
+describe("partialDraftText", () => {
+  it("is the title and the sections so far, in order, with no marker", () => {
+    expect(
+      partialDraftText({ title: "One", sections: { Why: "Because", "What happens": "It breaks" } }),
+    ).toBe("# One\n\n## What happens\n\nIt breaks\n\n## Why\n\nBecause\n");
+  });
+
+  it("leaves out what has not started", () => {
+    expect(partialDraftText({})).toBe("");
+    expect(partialDraftText({ title: "One" })).toBe("# One\n");
+    expect(partialDraftText({ sections: { Why: "Because", Scope: "" } })).toBe(
+      "## Why\n\nBecause\n",
+    );
+  });
+});
 
 describe("draft file", () => {
   it("round-trips, with the issue marker and title kept out of the body", () => {
@@ -1193,6 +1258,16 @@ describe("packet's arguments", () => {
       const plain = run("draft", "slow pages", "--force", "--no-ask");
       expect(plain.status, plain.stderr).toBe(0);
       expect(passed("--effort")).toBeUndefined();
+    });
+
+    it("streams the answer of draft and revise sessions", () => {
+      const drafted = run("draft", "stream it", "--no-ask");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(readFileSync(argv, "utf8").split("\n")).toContain("--include-partial-messages");
+
+      const revised = run("revise", "stream-it", "shorter", "--no-ask");
+      expect(revised.status, revised.stderr).toBe(0);
+      expect(readFileSync(argv, "utf8").split("\n")).toContain("--include-partial-messages");
     });
 
     it("runs draft and revise sessions with hooks and project MCP servers turned off", () => {

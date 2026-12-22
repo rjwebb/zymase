@@ -4,6 +4,7 @@ import {
   displayItems,
   isAtBottom,
   jumpLabel,
+  latestDraft,
   sortJobs,
   steps,
   stepText,
@@ -42,6 +43,25 @@ const sequence = [
     event: { type: "result", subtype: "success", total_cost_usd: 0.42 },
   },
 ];
+
+describe("latestDraft", () => {
+  const first = { type: "draft", drafts: [{ title: "On", text: "# On\n" }], at: 1 };
+  const second = { type: "draft", drafts: [{ title: "One", text: "# One\n" }], at: 2 };
+
+  it("is the last draft event's drafts, or null when there is none", () => {
+    expect(latestDraft([])).toBeNull();
+    expect(latestDraft(sequence)).toBeNull();
+    // The job view's events may have gaps.
+    expect(latestDraft([first, undefined, second, ...sequence])).toBe(second.drafts);
+  });
+
+  it("shows no item or step for a draft event", () => {
+    expect(displayItems([first, ...sequence, second])).toEqual(displayItems(sequence));
+    expect(steps([first, ...sequence, second], { startedAt: 0 })).toEqual(
+      steps(sequence, { startedAt: 0 }),
+    );
+  });
+});
 
 describe("displayItems", () => {
   it("turns a stream-json sequence into prose, tool lines with results, and the cost", () => {
